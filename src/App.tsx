@@ -1,0 +1,2147 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {
+  ChevronLeft,
+  LayoutGrid,
+  LogIn,
+  LogOut,
+  Moon,
+  RefreshCw,
+  Sun,
+  User as UserIcon,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import {AdminView} from './components/AdminView';
+import {AnalysisView} from './components/AnalysisView';
+import {
+  InAppUpdateState,
+  LoginView,
+  ProfileView,
+  UpdateDownloadModal,
+} from './components/AuthAndProfileViews';
+import {BasculeTollsView} from './components/BasculeTollsView';
+import {DailyClosingView} from './components/DailyClosingView';
+import {
+  BasculeTollIcon,
+  ClientGpsIcon,
+  DailyClosingIcon,
+  ExtraShiftIcon,
+  FleetAdminIcon,
+  OilBeakerIcon,
+  RecordsLedgerIcon,
+  RouteAllowanceIcon,
+  SettlementWalletIcon,
+  TankerTruckIcon,
+} from './components/FleetIcons';
+import {HomeLauncherView} from './components/HomeLauncherView';
+import {LocationsView} from './components/LocationsView';
+import {RecordsView} from './components/RecordsView';
+import {SettlementView} from './components/SettlementView';
+import {ExtraDayFormView, TripFormView} from './components/TripsAndExtraView';
+import {
+  AppState,
+  BasculeTollEntry,
+  BasculeTollLedger,
+  ClientLocation,
+  DailyClosingRecord,
+  ExtraDay,
+  QueuedMutation,
+  RecordsSubView,
+  TabId,
+  Trip,
+} from './types';
+import {
+  computeSafeMergeDiff,
+  downloadBackupJson,
+  FullBackupPayload,
+  parseAndValidateBackup,
+  SafeMergeDiff,
+} from './utils/backupRestore';
+import {exportExtraDaysExcelReport, exportTripsExcelReport} from './utils/excelExport';
+import {
+  APP_CONFIG,
+  apiPost,
+  compareAppVersions,
+  getCurrentAppVersion,
+  getCurrentGpsCoordinates,
+  getTodayDateString,
+  newRequestId,
+  normalizePhone,
+  sleep,
+} from './utils/sheetsApi';
+
+const BRAND_LOGO_URL = '/assets/aistudio/logo_a5e4a73f.PNG';
+
+const EMPTY_STATE: AppState = {
+  user: null,
+  accounts: [],
+  trips: [],
+  extraDays: [],
+  settlements: [],
+  monthlySummary: [],
+  summaryMonth: getTodayDateString().slice(0, 7),
+  adminKpis: null,
+  savedPlaces: [],
+  savedClients: [],
+  clientLocations: [],
+  tripCount: 0,
+  tripAllowanceTotal: 0,
+  extraCount: 0,
+  pendingExtraCount: 0,
+  pendingExtraIds: [],
+  queueVersion: 0,
+  allowance: 50,
+};
+
+function loadCachedState(): AppState {
+  try {
+    const saved = JSON.parse(localStorage.getItem(APP_CONFIG.cacheKey) || 'null');
+    if (saved && typeof saved === 'object') {
+      delete saved.analyses;
+      return {...EMPTY_STATE, ...saved};
+    }
+  } catch {
+    // Ignore parse failures
+  }
+  return EMPTY_STATE;
+}
+
+function loadMutationQueue(): QueuedMutation[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(APP_CONFIG.queueKey) || '[]');
+    if (!Array.isArray(saved)) return [];
+    return saved.filter(
+      (item) =>
+        !(
+          (item.action === 'review_records' && item.payload?.type === 'trip') ||
+          (item.action === 'add_trip' && item.status === 'failed')
+        )
+    );
+  } catch {
+    return [];
+  }
+}
+
+function loadDailyClosings(): DailyClosingRecord[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(APP_CONFIG.dailyClosingKey) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+const EMPTY_BASCULE_LEDGER: BasculeTollLedger = {
+  fixedCustody: 0,
+  currentBalance: 0,
+  entries: [],
+};
+
+function getBasculeLedgerKey(phone?: string): string {
+  return `${APP_CONFIG.basculeTollsPrefix}${normalizePhone(phone) || 'default'}`;
+}
+
+function loadBasculeLedger(phone?: string): BasculeTollLedger {
+  try {
+    const raw = JSON.parse(
+      localStorage.getItem(getBasculeLedgerKey(phone)) || 'null'
+    );
+    if (raw && typeof raw === 'object') {
+      return {
+        fixedCustody: Number(raw.fixedCustody || 0),
+        currentBalance: Number(raw.currentBalance || 0),
+        entries: Array.isArray(raw.entries) ? raw.entries : [],
+      };
+    }
+  } catch {
+    // Ignore parse errors
+  }
+  return EMPTY_BASCULE_LEDGER;
+}
+
+export default function App() {
+  const [state, setState] = useState<AppState>(loadCachedState);
+  const [mutationQueue, setMutationQueue] = useState<QueuedMutation[]>(loadMutationQueue);
+  const [dailyClosings, setDailyClosings] = useState<DailyClosingRecord[]>(loadDailyClosings);
+  const [basculeLedger, setBasculeLedger] = useState<BasculeTollLedger>(() =>
+    loadBasculeLedger(loadCachedState().user?.phone)
+  );
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => {
+    return localStorage.getItem(APP_CONFIG.themeKey) === 'dark' ? 'dark' : 'light';
+  });
+
+  const [view, setView] = useState<'app' | 'auth' | 'profile'>('app');
+  const [activeTab, setActiveTab] = useState<TabId>('homeTab');
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [recordsSubView, setRecordsSubView] = useState<RecordsSubView>('home');
+  const [online, setOnline] = useState<boolean>(navigator.onLine);
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const [extraCurrentPage, setExtraCurrentPage] = useState(1);
+  const [summaryMonth, setSummaryMonth] = useState(getTodayDateString().slice(0, 7));
+
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [firstLoginMode, setFirstLoginMode] = useState(false);
+  const [recordsSyncReady, setRecordsSyncReady] = useState(false);
+  const [recordsSyncBusy, setRecordsSyncBusy] = useState(false);
+  const [recordsSyncError, setRecordsSyncError] = useState('');
+  const [recordsLastUpdate, setRecordsLastUpdate] = useState('');
+  const [syncStatusMessage, setSyncStatusMessage] = useState('حالة المزامنة جاهزة.');
+
+  const [toast, setToast] = useState<{
+    message: string;
+    kind: 'info' | 'success' | 'warning' | 'error';
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const queueSyncBusyRef = useRef(false);
+  const mutationChainRef = useRef<Promise<any>>(Promise.resolve());
+  const stateRef = useRef(state);
+  const queueRef = useRef(mutationQueue);
+
+  const [updateState, setUpdateState] = useState<InAppUpdateState | null>(null);
+  const pendingApkRef = useRef<{url: string; version: string} | null>(null);
+
+  useEffect(() => {
+    stateRef.current = state;
+    try {
+      localStorage.setItem(APP_CONFIG.cacheKey, JSON.stringify(state));
+    } catch {
+      // Ignore quota
+    }
+  }, [state]);
+
+  useEffect(() => {
+    queueRef.current = mutationQueue;
+    try {
+      localStorage.setItem(APP_CONFIG.queueKey, JSON.stringify(mutationQueue));
+    } catch {
+      // Ignore quota
+    }
+  }, [mutationQueue]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(APP_CONFIG.dailyClosingKey, JSON.stringify(dailyClosings));
+    } catch {
+      // Ignore quota
+    }
+  }, [dailyClosings]);
+
+  useEffect(() => {
+    setBasculeLedger(loadBasculeLedger(state.user?.phone));
+  }, [state.user?.phone]);
+
+  const updateBasculeLedger = useCallback(
+    (updater: (prev: BasculeTollLedger) => BasculeTollLedger) => {
+      const storageKey = getBasculeLedgerKey(stateRef.current.user?.phone);
+      setBasculeLedger((prev) => {
+        const next = updater(prev);
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(next));
+        } catch {
+          // Ignore quota
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (themeMode === 'dark') root.classList.add('dark');
+    else root.classList.remove('dark');
+    localStorage.setItem(APP_CONFIG.themeKey, themeMode);
+  }, [themeMode]);
+
+  const showToast = useCallback(
+    (
+      message: string,
+      kind: 'info' | 'success' | 'warning' | 'error' = 'info',
+      duration = 3000
+    ) => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      setToast({message, kind});
+      toastTimerRef.current = window.setTimeout(() => setToast(null), duration);
+    },
+    []
+  );
+
+  const sessionToken = () => localStorage.getItem(APP_CONFIG.sessionKey) || '';
+  const isAdmin = state.user?.role === 'admin';
+
+  const queueServerMutation = useCallback(<T,>(action: () => Promise<T>): Promise<T> => {
+    const next = mutationChainRef.current.then(action, action);
+    mutationChainRef.current = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }, []);
+
+  const pullState = useCallback(
+    async (
+      showMessage = false,
+      overrides?: {tripPage?: number; extraPage?: number; summaryMonth?: string}
+    ): Promise<boolean> => {
+      const token = sessionToken();
+      if (!token) {
+        setRecordsSyncReady(false);
+        setRecordsSyncBusy(false);
+        setRecordsSyncError('الجلسة غير نشطة.');
+        return false;
+      }
+      if (!navigator.onLine) {
+        setRecordsSyncReady(false);
+        setRecordsSyncBusy(false);
+        setRecordsSyncError('أنت غير متصل بالإنترنت.');
+        if (showMessage) {
+          showToast('أنت غير متصل. يتم عرض آخر بيانات محفوظة على هذا الجهاز.', 'warning');
+        }
+        return false;
+      }
+
+      setRecordsSyncBusy(true);
+      setRecordsSyncError('');
+      try {
+        const response = await apiPost<any>(
+          'get_state',
+          {
+            tripPage: overrides?.tripPage ?? currentPage,
+            extraPage: overrides?.extraPage ?? extraCurrentPage,
+            summaryMonth: overrides?.summaryMonth ?? summaryMonth,
+          },
+          token
+        );
+        if (!response?.ok || !response.data?.user) {
+          throw new Error(response?.error || 'تعذر تحميل البيانات.');
+        }
+        const data = response.data;
+        if (
+          Number(data.queueVersion) < 3 ||
+          !Array.isArray(data.monthlySummary) ||
+          !Array.isArray(data.settlements)
+        ) {
+          throw new Error(
+            'نسخة Google Apps Script المنشورة قديمة. حدّث Code.gs وانشر إصدارًا جديدًا.'
+          );
+        }
+
+        const trips: Trip[] = (Array.isArray(data.trips) ? data.trips : []).sort(
+          (a: Trip, b: Trip) =>
+            String(b.date || '').localeCompare(String(a.date || '')) ||
+            String(b.id || '').localeCompare(String(a.id || ''))
+        );
+        const extraDays: ExtraDay[] = (
+          Array.isArray(data.extraDays) ? data.extraDays : []
+        ).map((item: ExtraDay) => ({...item, status: item.status || 'pending'}));
+        const pendingExtraDays = extraDays.filter((item) => item.status === 'pending');
+
+        const nextState: AppState = {
+          user: data.user,
+          accounts: Array.isArray(data.accounts) ? data.accounts : [],
+          trips,
+          extraDays,
+          settlements: Array.isArray(data.settlements) ? data.settlements : [],
+          monthlySummary: Array.isArray(data.monthlySummary) ? data.monthlySummary : [],
+          summaryMonth: String(data.summaryMonth || summaryMonth),
+          adminKpis: data.adminKpis || null,
+          savedPlaces: Array.isArray(data.savedPlaces) ? data.savedPlaces : [],
+          savedClients: Array.isArray(data.savedClients) ? data.savedClients : [],
+          clientLocations: Array.isArray(data.clientLocations) ? data.clientLocations : [],
+          tripCount: Number(data.tripCount == null ? trips.length : data.tripCount),
+          tripAllowanceTotal: Number(data.tripAllowanceTotal || 0),
+          extraCount: Number(data.extraCount == null ? extraDays.length : data.extraCount),
+          pendingExtraCount: Number(
+            data.pendingExtraCount == null
+              ? pendingExtraDays.length
+              : data.pendingExtraCount
+          ),
+          pendingExtraIds: Array.isArray(data.pendingExtraIds) ? data.pendingExtraIds : [],
+          queueVersion: Number(data.queueVersion) || 0,
+          allowance: Number.isFinite(Number(data.allowance)) ? Number(data.allowance) : 50,
+        };
+        setState(nextState);
+        setRecordsSyncReady(true);
+        setRecordsSyncError('');
+        const timeStr = new Date().toLocaleTimeString('ar-EG', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        setRecordsLastUpdate(timeStr);
+        setSyncStatusMessage(`تم التحديث بنجاح (${timeStr})`);
+        if (showMessage) {
+          showToast('تم تحديث البيانات من Google Sheets.', 'success');
+        }
+        return true;
+      } catch (error: any) {
+        const msg = error?.message || 'تعذر تحميل بيانات الحساب من Google Sheets.';
+        setRecordsSyncReady(false);
+        setRecordsSyncError(msg);
+        setSyncStatusMessage(msg);
+        if (msg.startsWith('انتهت الجلسة') || msg === 'الحساب غير موجود.') {
+          localStorage.removeItem(APP_CONFIG.sessionKey);
+          setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
+          showToast('انتهت الجلسة. سجل الدخول مرة أخرى.', 'warning', 6000);
+        } else if (showMessage) {
+          showToast(msg, 'error', 5000);
+        }
+        return false;
+      } finally {
+        setRecordsSyncBusy(false);
+      }
+    },
+    [currentPage, extraCurrentPage, summaryMonth, showToast]
+  );
+
+  const syncMutationQueue = useCallback(async (): Promise<boolean> => {
+    const token = sessionToken();
+    const activeUser = stateRef.current.user;
+    if (queueSyncBusyRef.current || !navigator.onLine || !token || !activeUser) {
+      return false;
+    }
+    const ownerPhone = normalizePhone(activeUser.phone);
+    const hasQueued = queueRef.current.some(
+      (item) => normalizePhone(item.userPhone) === ownerPhone && item.status === 'queued'
+    );
+    if (!hasQueued) return false;
+    if (Number(stateRef.current.queueVersion) < 3) {
+      showToast(
+        'الطلبات ما زالت محفوظة على الجهاز. حدّث Code.gs وانشر الإصدار الجديد قبل المزامنة الآمنة.',
+        'error',
+        8000
+      );
+      return false;
+    }
+
+    queueSyncBusyRef.current = true;
+    let didSync = false;
+    try {
+      while (navigator.onLine) {
+        const item = queueRef.current.find(
+          (q) => normalizePhone(q.userPhone) === ownerPhone && q.status === 'queued'
+        );
+        if (!item) break;
+
+        setMutationQueue((prev) =>
+          prev.map((q) =>
+            q.requestId === item.requestId ? {...q, hasAttempted: true} : q
+          )
+        );
+
+        try {
+          const result = await queueServerMutation(() =>
+            apiPost<any>(item.action, item.payload, token, item.requestId)
+          );
+          setMutationQueue((prev) =>
+            prev.filter((q) => q.requestId !== item.requestId)
+          );
+          didSync = true;
+
+          if (item.action === 'review_records' && Array.isArray(result.updatedIds)) {
+            const verb = item.payload.status === 'approved' ? 'قبول' : 'رفض';
+            showToast(`تم تأكيد ${verb} ${result.updatedCount || 0} سجلًا في Google Sheets.`, 'success');
+          } else if (item.action === 'add_trip') {
+            showToast('تم تسجيل الرحلة في Google Sheets.', 'success');
+          } else if (item.action === 'add_extra_day') {
+            showToast('تم تسجيل اليوم الإضافي وهو الآن تحت مراجعة المشرف.', 'success');
+          } else if (item.action === 'add_settlement') {
+            showToast('تم حفظ تسوية العهدة في Google Sheets.', 'success');
+          } else if (item.action === 'add_location') {
+            showToast('تم حفظ موقع العميل في Google Sheets.', 'success');
+          }
+        } catch (error: any) {
+          const msg = error?.message || '';
+          const isTransient =
+            !navigator.onLine ||
+            /تعذر تأكيد|انتهت مهلة|انقطع الإنترنت|تعذر الاتصال|لم يصل تأكيد|راجع السجل|راجع سجل/.test(
+              msg
+            );
+          if (item.action === 'add_trip' && !isTransient) {
+            setMutationQueue((prev) =>
+              prev.filter((q) => q.requestId !== item.requestId)
+            );
+            await pullState(false);
+            showToast(`لم يتم تسجيل الرحلة: ${msg}`, 'error', 8000);
+            continue;
+          }
+          setMutationQueue((prev) =>
+            prev.map((q) =>
+              q.requestId === item.requestId
+                ? {...q, status: isTransient ? 'queued' : 'failed', error: msg}
+                : q
+            )
+          );
+          if (!isTransient) {
+            showToast(`تعذر إرسال طلب محفوظ: ${msg}`, 'error', 8000);
+          } else {
+            showToast(
+              'لم يصل تأكيد Google Sheets بعد. الطلب ما زال محفوظًا وستتم إعادة المحاولة تلقائيًا.',
+              'warning',
+              7000
+            );
+            break;
+          }
+        }
+      }
+      if (didSync) {
+        await pullState(false);
+      }
+      return didSync;
+    } finally {
+      queueSyncBusyRef.current = false;
+    }
+  }, [pullState, queueServerMutation, showToast]);
+
+  const enqueueMutation = useCallback(
+    (action: string, payload: Record<string, any>): boolean => {
+      const activeUser = stateRef.current.user;
+      if (!activeUser) {
+        setView('auth');
+        return false;
+      }
+      const requestId = newRequestId();
+      const item: QueuedMutation = {
+        requestId,
+        action,
+        payload,
+        userPhone: normalizePhone(activeUser.phone),
+        createdAt: new Date().toISOString(),
+        status: 'queued',
+        error: '',
+      };
+      if (
+        ['add_trip', 'add_extra_day', 'add_settlement', 'add_location'].includes(action)
+      ) {
+        item.localRecordId = `local_${requestId}`;
+      }
+      setMutationQueue((prev) => [...prev, item]);
+
+      const msg =
+        action === 'add_trip'
+          ? 'تم حفظ الرحلة على الجهاز؛ بانتظار مزامنتها مع Google Sheets.'
+          : action === 'add_settlement'
+            ? 'تم حفظ التسوية على الجهاز؛ ستُزامَن مع Google Sheets عند عودة الإنترنت.'
+            : action === 'add_location'
+              ? 'تم حفظ موقع العميل على الجهاز؛ سيُزامَن مع Google Sheets عند عودة الإنترنت.'
+              : 'تم حفظ الطلب؛ حالته معلّقة لحين تأكيده في Google Sheets.';
+      showToast(msg, 'warning', 3200);
+
+      if (navigator.onLine) {
+        window.setTimeout(() => {
+          syncMutationQueue().catch(() => {});
+        }, 50);
+      }
+      return true;
+    },
+    [showToast, syncMutationQueue]
+  );
+
+  const runMutation = useCallback(
+    (action: string, payload: Record<string, any>, successMessage: string) => {
+      return queueServerMutation(async () => {
+        if (!navigator.onLine) {
+          showToast('النت فاصل. افتح النت الأول وبعد كده سجل.', 'error', 6000);
+          return false;
+        }
+        try {
+          await apiPost(action, payload, sessionToken());
+          const refreshed = await pullState(false);
+          showToast(
+            refreshed
+              ? successMessage
+              : `${successMessage} لكن تعذر تحديث البيانات.`,
+            refreshed ? 'success' : 'warning',
+            6000
+          );
+          return true;
+        } catch (error: any) {
+          await pullState(false);
+          showToast(error?.message || 'تعذر تنفيذ العملية.', 'error', 6000);
+          return false;
+        }
+      });
+    },
+    [pullState, queueServerMutation, showToast]
+  );
+
+  // Initial sync & network listeners
+  useEffect(() => {
+    if (sessionToken() && navigator.onLine) {
+      pullState(false).then((ok) => {
+        if (ok) syncMutationQueue();
+      });
+    }
+    const onOnline = async () => {
+      setOnline(true);
+      await pullState(true);
+      await syncMutationQueue();
+    };
+    const onOffline = () => {
+      setOnline(false);
+      showToast(
+        'الاتصال انقطع. الرحلات والتسويات والمواقع الجديدة ستُحفظ على الجهاز وتُزامَن عند عودة الإنترنت.',
+        'warning',
+        7000
+      );
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    const interval = window.setInterval(() => {
+      if (navigator.onLine) syncMutationQueue();
+    }, 15000);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.clearInterval(interval);
+    };
+  }, [pullState, syncMutationQueue, showToast]);
+
+  const currentUserQueue = useMemo(() => {
+    const phone = normalizePhone(state.user?.phone);
+    return mutationQueue.filter((item) => normalizePhone(item.userPhone) === phone);
+  }, [mutationQueue, state.user]);
+
+  const buildQueuedLocalRecords = useCallback(
+    (action: string) => {
+      return currentUserQueue
+        .filter(
+          (item) =>
+            item.action === action && (item.status === 'queued' || item.status === 'failed')
+        )
+        .map((item) => {
+          const payload = item.payload || {};
+          const repPhone = normalizePhone(payload.repPhone || item.userPhone);
+          const acc = state.accounts.find((e) => normalizePhone(e.phone) === repPhone);
+          const repName =
+            acc?.name ||
+            (repPhone === normalizePhone(state.user?.phone) ? state.user?.name || '' : '');
+          return {
+            id: item.localRecordId || item.requestId,
+            queueRequestId: item.requestId,
+            ownerPhone: repPhone,
+            repPhone,
+            repName,
+            timestamp: payload.timestamp || item.createdAt,
+            date: payload.date || '',
+            place: payload.place || '',
+            client: payload.client || '',
+            clientName: payload.clientName || '',
+            mapsUrl: payload.mapsUrl || '',
+            lat: payload.lat,
+            lng: payload.lng,
+            notes: payload.notes || '',
+            createdByPhone: repPhone,
+            createdByName: repName,
+            createdAt: item.createdAt,
+            allowance: Number(payload.allowance ?? state.allowance),
+            reason: payload.reason || '',
+            proofData: payload.proofData || '',
+            status: (item.status === 'failed' ? 'sync-failed' : 'sync-pending') as any,
+            queueItemStatus: item.status,
+            isLocalQueue: true,
+          };
+        });
+    },
+    [currentUserQueue, state.accounts, state.allowance, state.user]
+  );
+
+  const queuedTrips = useMemo(() => buildQueuedLocalRecords('add_trip') as Trip[], [buildQueuedLocalRecords]);
+  const queuedExtraDays = useMemo(
+    () => buildQueuedLocalRecords('add_extra_day') as ExtraDay[],
+    [buildQueuedLocalRecords]
+  );
+  const queuedLocations = useMemo(
+    () => buildQueuedLocalRecords('add_location') as ClientLocation[],
+    [buildQueuedLocalRecords]
+  );
+  const queuedSettlements = useMemo(
+    () =>
+      currentUserQueue.filter(
+        (item) =>
+          item.action === 'add_settlement' &&
+          (item.status === 'queued' || item.status === 'failed')
+      ),
+    [currentUserQueue]
+  );
+
+  const allSavedPlaces = useMemo(() => {
+    const s = new Set([
+      ...state.savedPlaces,
+      ...queuedTrips.map((t) => t.place.trim()),
+      ...queuedLocations.map((l) => l.place.trim()),
+    ]);
+    return [...s].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ar'));
+  }, [state.savedPlaces, queuedTrips, queuedLocations]);
+
+  const allSavedClients = useMemo(() => {
+    const s = new Set([
+      ...state.savedClients,
+      ...queuedTrips.map((t) => t.client.trim()),
+      ...queuedLocations.map((l) => l.clientName.trim()),
+    ]);
+    return [...s].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ar'));
+  }, [state.savedClients, queuedTrips, queuedLocations]);
+
+  const hasSavedClientLocation = useCallback(
+    (clientName: string) => {
+      const norm = (val: string) =>
+        String(val || '')
+          .trim()
+          .replace(/\s+/g, ' ')
+          .toLocaleLowerCase('ar-EG');
+      const target = norm(clientName);
+      if (!target) return false;
+      const locs = [...queuedLocations, ...state.clientLocations];
+      return locs.some(
+        (l) => norm(l.clientName) === target && Boolean(String(l.mapsUrl || '').trim())
+      );
+    },
+    [queuedLocations, state.clientLocations]
+  );
+
+  const handleRegisterCurrentClientLocation = useCallback(
+    async (clientName: string): Promise<boolean> => {
+      const name = clientName.trim();
+      if (!name) throw new Error('أدخل اسم العميل أولًا.');
+      if (!state.user) {
+        setView('auth');
+        return false;
+      }
+      if (hasSavedClientLocation(name)) {
+        showToast('هذا العميل مسجل بالفعل في دليل المواقع.', 'warning');
+        return false;
+      }
+      const {lat, lng} = await getCurrentGpsCoordinates();
+      const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+      return enqueueMutation('add_location', {
+        clientName: name,
+        place: '',
+        mapsUrl,
+        lat: String(lat),
+        lng: String(lng),
+        notes: '',
+      });
+    },
+    [enqueueMutation, hasSavedClientLocation, showToast, state.user]
+  );
+
+  const fetchAllTrips = useCallback(async (from: string, to: string): Promise<Trip[]> => {
+    const res = await apiPost<{ok: boolean; trips: Trip[]; error?: string}>(
+      'list_trips',
+      {from: from || '2020-01-01', to: to || '2035-12-31'},
+      sessionToken()
+    );
+    return (res.trips || []).sort((a, b) =>
+      `${b.date}${b.timestamp}`.localeCompare(`${a.date}${a.timestamp}`)
+    );
+  }, []);
+
+  const fetchAllExtraDays = useCallback(
+    async (from: string, to: string): Promise<ExtraDay[]> => {
+      const res = await apiPost<{ok: boolean; extraDays: ExtraDay[]; error?: string}>(
+        'list_extra_days',
+        {from: from || '2020-01-01', to: to || '2035-12-31'},
+        sessionToken()
+      );
+      return (res.extraDays || []).map((i) => ({...i, status: i.status || 'pending'}));
+    },
+    []
+  );
+
+  const handleExportBackup = useCallback(async () => {
+    if (!navigator.onLine) {
+      showToast('اتصل بالإنترنت لتصدير نسخة احتياطية كاملة من Google Sheets.', 'warning', 5000);
+      return;
+    }
+    try {
+      const [allTrips, allExtraDays] = await Promise.all([
+        fetchAllTrips('2020-01-01', '2035-12-31'),
+        fetchAllExtraDays('2020-01-01', '2035-12-31'),
+      ]);
+      const payload: FullBackupPayload = {
+        format: 'tagaddod-fleet-backup-v1',
+        exportedAt: new Date().toISOString(),
+        exportedBy: stateRef.current.user?.name || stateRef.current.user?.phone || 'admin',
+        allowance: stateRef.current.allowance,
+        accounts: stateRef.current.accounts,
+        trips: allTrips,
+        extraDays: allExtraDays,
+        settlements: stateRef.current.settlements,
+        clientLocations: stateRef.current.clientLocations,
+        dailyClosings,
+        basculeLedger,
+      };
+      const filename = downloadBackupJson(payload);
+      showToast(
+        `تم تصدير النسخة الاحتياطية (${filename}): ${allTrips.length} رحلة، ${stateRef.current.accounts.length} حساب، ${stateRef.current.clientLocations.length} موقع.`,
+        'success',
+        6000
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر إنشاء النسخة الاحتياطية.', 'error', 6000);
+    }
+  }, [basculeLedger, dailyClosings, fetchAllExtraDays, fetchAllTrips, showToast]);
+
+  const handlePrepareRestoreBackup = useCallback(
+    async (
+      file: File
+    ): Promise<{backup: FullBackupPayload; diff: SafeMergeDiff}> => {
+      if (!navigator.onLine) {
+        throw new Error('اتصل بالإنترنت أولاً لمقارنة النسخة الاحتياطية مع السجلات الحالية.');
+      }
+      const rawText = await file.text();
+      const backup = parseAndValidateBackup(rawText);
+      const [allTrips, allExtraDays] = await Promise.all([
+        fetchAllTrips('2020-01-01', '2035-12-31'),
+        fetchAllExtraDays('2020-01-01', '2035-12-31'),
+      ]);
+      const diff = computeSafeMergeDiff(backup, {
+        accounts: stateRef.current.accounts,
+        trips: allTrips,
+        extraDays: allExtraDays,
+        settlements: stateRef.current.settlements,
+        clientLocations: stateRef.current.clientLocations,
+        dailyClosings,
+        basculeLedger,
+      });
+      return {backup, diff};
+    },
+    [basculeLedger, dailyClosings, fetchAllExtraDays, fetchAllTrips]
+  );
+
+  const handleExecuteRestoreBackup = useCallback(
+    async (
+      backup: FullBackupPayload,
+      diff: SafeMergeDiff,
+      onProgress: (done: number, total: number, label: string) => void
+    ): Promise<{addedCount: number; skippedCount: number; failedCount: number}> => {
+      const skippedCount =
+        diff.skippedCounts.accounts +
+        diff.skippedCounts.locations +
+        diff.skippedCounts.trips +
+        diff.skippedCounts.extraDays +
+        diff.skippedCounts.settlements +
+        diff.skippedCounts.dailyClosings +
+        diff.skippedCounts.basculeEntries;
+
+      const total =
+        diff.newAccounts.length +
+        diff.newLocations.length +
+        diff.newTrips.length +
+        diff.newExtraDays.length +
+        diff.newSettlements.length +
+        diff.newDailyClosings.length +
+        diff.newBasculeEntries.length;
+
+      let done = 0;
+      let addedCount = 0;
+      let failedCount = 0;
+
+      const step = (label: string) => {
+        done += 1;
+        onProgress(done, total, label);
+      };
+
+      const token = sessionToken();
+
+      await queueServerMutation(async () => {
+        for (const acc of diff.newAccounts) {
+          try {
+            await apiPost(
+              'add_account',
+              {name: acc.name, phone: acc.phone, role: acc.role},
+              token
+            );
+            addedCount += 1;
+          } catch {
+            failedCount += 1;
+          }
+          step(`إضافة حساب: ${acc.name}`);
+        }
+
+        for (const loc of diff.newLocations) {
+          try {
+            await apiPost(
+              'add_location',
+              {
+                clientName: loc.clientName,
+                place: loc.place || '',
+                mapsUrl: loc.mapsUrl,
+                lat: loc.lat != null ? String(loc.lat) : '',
+                lng: loc.lng != null ? String(loc.lng) : '',
+                notes: loc.notes || '',
+              },
+              token
+            );
+            addedCount += 1;
+          } catch {
+            failedCount += 1;
+          }
+          step(`إضافة موقع: ${loc.clientName}`);
+        }
+
+        for (const trip of diff.newTrips) {
+          try {
+            await apiPost(
+              'add_trip',
+              {
+                date: trip.date,
+                place: trip.place,
+                client: trip.client,
+                allowance: Number(trip.allowance || stateRef.current.allowance),
+                repPhone: normalizePhone(trip.ownerPhone || trip.repPhone),
+                timestamp: trip.timestamp || new Date().toISOString(),
+              },
+              token
+            );
+            addedCount += 1;
+          } catch {
+            failedCount += 1;
+          }
+          step(`إضافة رحلة: ${trip.date}`);
+        }
+
+        for (const ex of diff.newExtraDays) {
+          try {
+            await apiPost(
+              'add_extra_day',
+              {
+                date: ex.date,
+                reason: ex.reason,
+                repPhone: normalizePhone(ex.ownerPhone),
+                proofData: '',
+                proofName: '',
+                proofType: '',
+              },
+              token
+            );
+            addedCount += 1;
+          } catch {
+            failedCount += 1;
+          }
+          step(`إضافة يوم إضافي: ${ex.date}`);
+        }
+
+        for (const st of diff.newSettlements) {
+          try {
+            await apiPost(
+              'add_settlement',
+              {
+                date: st.date,
+                repPhone: normalizePhone(st.ownerPhone),
+                repName: st.repName,
+                receivedToday: Number(st.receivedToday || 0),
+                priorBalance: Number(st.priorBalance || 0),
+                expenses: Array.isArray(st.expenses) ? st.expenses : [],
+              },
+              token
+            );
+            addedCount += 1;
+          } catch {
+            failedCount += 1;
+          }
+          step(`إضافة تسوية: ${st.date}`);
+        }
+      });
+
+      if (diff.newDailyClosings.length > 0) {
+        setDailyClosings((prev) => {
+          const existingIds = new Set(prev.map((c) => c.id));
+          const additions = diff.newDailyClosings.filter((c) => !existingIds.has(c.id));
+          return [...additions, ...prev];
+        });
+        addedCount += diff.newDailyClosings.length;
+        done += diff.newDailyClosings.length;
+        onProgress(done, total, 'دمج التقفيل اليومي المحلي');
+      }
+
+      if (diff.newBasculeEntries.length > 0) {
+        updateBasculeLedger((prev) => {
+          const existingIds = new Set(prev.entries.map((e) => e.id));
+          const additions = diff.newBasculeEntries.filter((e) => !existingIds.has(e.id));
+          const nextFixed =
+            prev.fixedCustody > 0 ? prev.fixedCustody : backup.basculeLedger.fixedCustody;
+          return {
+            fixedCustody: nextFixed,
+            currentBalance: prev.currentBalance,
+            entries: [...additions, ...prev.entries],
+          };
+        });
+        addedCount += diff.newBasculeEntries.length;
+        done += diff.newBasculeEntries.length;
+        onProgress(done, total, 'دمج سجلات البسكول والكارتات');
+      }
+
+      await pullState(false);
+      showToast(
+        `اكتمل الدمج الآمن: تم إضافة ${addedCount} سجل جديد وتخطي ${skippedCount} سجل موجود مسبقاً.`,
+        failedCount > 0 ? 'warning' : 'success',
+        6000
+      );
+      return {addedCount, skippedCount, failedCount};
+    },
+    [pullState, queueServerMutation, showToast, updateBasculeLedger]
+  );
+
+  const handleOpenTab = (tab: TabId) => {
+    setMoreSheetOpen(false);
+    if (
+      [
+        'newTripTab',
+        'extraDayTab',
+        'locationsTab',
+        'recordsTab',
+        'settlementTab',
+        'adminTab',
+      ].includes(tab) &&
+      !state.user
+    ) {
+      setView('auth');
+      return;
+    }
+    if (tab === 'adminTab' && !isAdmin) {
+      showToast('هذه الصفحة متاحة للمشرف فقط.', 'error');
+      return;
+    }
+    setView('app');
+    setActiveTab(tab);
+    if (tab === 'recordsTab') {
+      setRecordsSubView('home');
+      setCurrentPage(1);
+      setExtraCurrentPage(1);
+      pullState(false, {tripPage: 1, extraPage: 1});
+    } else if (
+      ['extraDayTab', 'locationsTab', 'settlementTab', 'adminTab'].includes(tab)
+    ) {
+      pullState(false);
+    }
+  };
+
+  const handleLogin = async ({
+    phone,
+    password,
+    newPassword,
+    confirmPassword,
+  }: {
+    phone: string;
+    password: string;
+    newPassword: string;
+    confirmPassword: string;
+  }) => {
+    if (loginBusy) return;
+    if (!navigator.onLine) {
+      showToast('النت فاصل. افتح النت الأول وبعد كده سجل الدخول.', 'error', 6000);
+      return;
+    }
+    const normPhone = normalizePhone(phone);
+    if (normPhone.length < 10) {
+      showToast('من فضلك أدخل رقم تليفون صحيح.', 'warning');
+      return;
+    }
+    if (!firstLoginMode && !password) {
+      showToast('اكتب أي رقم سري للمتابعة.', 'warning');
+      return;
+    }
+    if (
+      firstLoginMode &&
+      (!/^[0-9]{4,}$/.test(newPassword) || newPassword !== confirmPassword)
+    ) {
+      showToast(
+        'الرقم السري يجب أن يتكون من 4 أرقام على الأقل، ويجب أن يتطابق مع التأكيد.',
+        'warning',
+        6000
+      );
+      return;
+    }
+
+    setLoginBusy(true);
+    try {
+      const res = await apiPost<any>(
+        'login',
+        {
+          phone: normPhone,
+          password: firstLoginMode ? '' : password,
+          newPassword: firstLoginMode ? newPassword : '',
+        },
+        ''
+      );
+      localStorage.setItem(APP_CONFIG.sessionKey, res.sessionToken);
+      setFirstLoginMode(false);
+      const loaded = await pullState(false);
+      if (!loaded) {
+        throw new Error('تم تسجيل الدخول، لكن تعذر تحميل بيانات الحساب.');
+      }
+      setView('app');
+      setActiveTab('homeTab');
+      showToast('تم تسجيل الدخول ومزامنة البيانات.', 'success');
+      await syncMutationQueue();
+    } catch (error: any) {
+      if (error?.code === 'FIRST_LOGIN') {
+        setFirstLoginMode(true);
+        showToast(
+          'أول دخول للحساب. أنشئ رقمًا سريًا من 4 أرقام على الأقل.',
+          'warning',
+          6500
+        );
+      } else {
+        showToast(error?.message || 'تعذر تسجيل الدخول.', 'error', 6000);
+      }
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const triggerApkDownload = () => {
+    if (!pendingApkRef.current?.url) return;
+    const link = document.createElement('a');
+    link.href = pendingApkRef.current.url;
+    link.download = `TAGADDOD-${pendingApkRef.current.version}.apk`;
+    link.rel = 'noopener';
+    document.body.append(link);
+    link.click();
+    link.remove();
+  };
+
+  const checkForUpdate = useCallback(
+    async (manual = true) => {
+      if (!navigator.onLine) {
+        if (manual) showToast('اتصل بالإنترنت لفحص آخر إصدار.', 'warning');
+        return;
+      }
+      try {
+        const res = await fetch(`${APP_CONFIG.updateCheckUrl}?t=${Date.now()}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) throw new Error('تعذر الوصول لملف التحديثات.');
+        const data = await res.json();
+        const latest = String(data.version || '').trim();
+        const apkUrl = String(data.apkUrl || '').trim();
+        const notes = String(data.notes || '').trim();
+        const current = getCurrentAppVersion();
+        const cmp = compareAppVersions(latest, current);
+        if (cmp === null) throw new Error('رقم الإصدار غير صالح.');
+
+        if (cmp > 0) {
+          pendingApkRef.current = apkUrl ? {url: apkUrl, version: latest} : null;
+          setUpdateState({
+            version: latest,
+            currentVersion: current,
+            notes,
+            apkUrl,
+            stage: 'prompt',
+            progress: 0,
+          });
+        } else if (manual) {
+          showToast(`أنت على أحدث إصدار بالفعل (v${current}).`, 'success', 5000);
+        }
+      } catch (error: any) {
+        if (manual) {
+          showToast(error?.message || 'تعذر فحص التحديث الآن.', 'error', 6000);
+        }
+      }
+    },
+    [showToast]
+  );
+
+  const installInAppUpdate = useCallback(async () => {
+    if (!updateState) return;
+    const targetVersion = updateState.version;
+    setUpdateState((prev) => (prev ? {...prev, stage: 'installing', progress: 18} : prev));
+
+    try {
+      // 1. مسح الكاش القديم لتحميل النسخة الجديدة بالكامل داخل التطبيق
+      if ('caches' in window) {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((k) => window.caches.delete(k)));
+      }
+      setUpdateState((prev) => (prev ? {...prev, progress: 48} : prev));
+
+      // 2. تحديث عامل الخدمة (Service Worker) إذا كان مسجلاً
+      if ('serviceWorker' in navigator) {
+        try {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg) {
+            await reg.update();
+            if (reg.waiting) {
+              reg.waiting.postMessage({type: 'SKIP_WAITING'});
+            }
+          }
+        } catch {
+          // Ignore SW update failure
+        }
+      }
+      setUpdateState((prev) => (prev ? {...prev, progress: 76} : prev));
+
+      // 3. سحب أحدث ملفات التطبيق من الخادم مباشرة
+      await Promise.allSettled([
+        fetch('./index.html', {cache: 'reload'}),
+        fetch(`${APP_CONFIG.updateCheckUrl}?t=${Date.now()}`, {cache: 'reload'}),
+      ]);
+
+      try {
+        localStorage.setItem(APP_CONFIG.appliedVersionKey, targetVersion);
+        localStorage.setItem(APP_CONFIG.justUpdatedKey, targetVersion);
+      } catch {
+        // Ignore storage errors
+      }
+
+      setUpdateState((prev) => (prev ? {...prev, progress: 100} : prev));
+      await sleep(450);
+
+      // إعادة تحميل فورية داخل التطبيق لتفعيل النسخة الجديدة
+      window.location.reload();
+    } catch {
+      try {
+        localStorage.setItem(APP_CONFIG.appliedVersionKey, targetVersion);
+      } catch {
+        // Ignore
+      }
+      setUpdateState((prev) => (prev ? {...prev, stage: 'completed', progress: 100} : prev));
+    }
+  }, [updateState]);
+
+  // فحص التحديث تلقائياً عند دخول المندوب + عرض إشعار اكتمال التثبيت بعد إعادة التحميل
+  useEffect(() => {
+    try {
+      const justUpdated = localStorage.getItem(APP_CONFIG.justUpdatedKey);
+      if (justUpdated) {
+        localStorage.removeItem(APP_CONFIG.justUpdatedKey);
+        setUpdateState({
+          version: justUpdated,
+          stage: 'completed',
+          progress: 100,
+        });
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((reg) => reg.update().catch(() => {}))
+        .catch(() => {});
+    }
+
+    const timer = window.setTimeout(() => {
+      if (navigator.onLine) {
+        void checkForUpdate(false);
+      }
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [checkForUpdate]);
+
+  const navItems: {
+    id: TabId;
+    label: string;
+    icon: React.ReactNode;
+    adminOnly?: boolean;
+    badge?: number;
+  }[] = [
+    {id: 'homeTab', label: 'القائمة الرئيسية', icon: <TankerTruckIcon className="w-4 h-4" />},
+    {id: 'analysisTab', label: 'تحليل العينات', icon: <OilBeakerIcon className="w-4 h-4" />},
+    {id: 'dailyClosingTab', label: 'تقفيل اليوم', icon: <DailyClosingIcon className="w-4 h-4" />},
+    {id: 'basculeTollsTab', label: 'البسكول والكارتات', icon: <BasculeTollIcon className="w-4 h-4" />},
+    {id: 'newTripTab', label: 'تسجيل بدل السفر', icon: <RouteAllowanceIcon className="w-4 h-4" />},
+    {id: 'extraDayTab', label: 'يوم عمل إضافي', icon: <ExtraShiftIcon className="w-4 h-4" />},
+    {id: 'locationsTab', label: 'مواقع العملاء', icon: <ClientGpsIcon className="w-4 h-4" />},
+    {id: 'settlementTab', label: 'تسوية العهدة', icon: <SettlementWalletIcon className="w-4 h-4" />},
+    {
+      id: 'recordsTab',
+      label: 'السجلات',
+      icon: <RecordsLedgerIcon className="w-4 h-4" />,
+      badge: isAdmin ? state.pendingExtraCount : 0,
+    },
+    {
+      id: 'adminTab',
+      label: 'إدارة النظام',
+      icon: <FleetAdminIcon className="w-4 h-4" />,
+      adminOnly: true,
+    },
+  ];
+
+  const mobileBottomTabs: {
+    id: TabId | 'more';
+    label: string;
+    icon: React.ReactNode;
+    badge?: number;
+  }[] = [
+    {id: 'homeTab', label: 'الرئيسية', icon: <TankerTruckIcon className="w-5 h-5" />},
+    {id: 'analysisTab', label: 'التحليل', icon: <OilBeakerIcon className="w-5 h-5" />},
+    {id: 'dailyClosingTab', label: 'تقفيل اليوم', icon: <DailyClosingIcon className="w-5 h-5" />},
+    {id: 'basculeTollsTab', label: 'البسكول', icon: <BasculeTollIcon className="w-5 h-5" />},
+    {
+      id: 'more',
+      label: 'المزيد',
+      icon: <LayoutGrid className="w-5 h-5" />,
+      badge: isAdmin ? state.pendingExtraCount : 0,
+    },
+  ];
+
+  const moreDrawerItems = navItems.filter(
+    (item) =>
+      [
+        'recordsTab',
+        'newTripTab',
+        'extraDayTab',
+        'locationsTab',
+        'settlementTab',
+        'adminTab',
+      ].includes(item.id) &&
+      (!item.adminOnly || isAdmin)
+  );
+  const isMoreTabActive =
+    moreSheetOpen ||
+    (view === 'app' &&
+      [
+        'recordsTab',
+        'newTripTab',
+        'extraDayTab',
+        'locationsTab',
+        'settlementTab',
+        'adminTab',
+      ].includes(activeTab));
+
+  const todayStr = getTodayDateString();
+  const todayTripsCount =
+    state.trips.filter((t) => t.date === todayStr).length +
+    queuedTrips.filter((t) => t.date === todayStr).length;
+  const todayClosingsCount = dailyClosings.filter((d) => d.date === todayStr).length;
+  const queuedPendingCount = currentUserQueue.filter((q) => q.status === 'queued').length;
+  const queuedFailedCount = currentUserQueue.filter((q) => q.status === 'failed').length;
+
+  return (
+    <div className="min-h-screen flex bg-[#EEF0F4] dark:bg-[#0D0A0B] text-[#1E1A18] dark:text-[#F5F2F0]">
+      {/* Executive Dark Fleet Command Sidebar */}
+      <aside className="hidden lg:flex w-68 shrink-0 flex-col justify-between border-e border-[#321720] bg-gradient-to-b from-[#230B13] via-[#1B0910] to-[#13070B] text-white sticky top-0 h-screen p-4">
+        <div className="space-y-5">
+          {/* Brand Header */}
+          <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-white/5 border border-white/10">
+            <img
+              src={BRAND_LOGO_URL}
+              alt="TAGADDOD"
+              referrerPolicy="no-referrer"
+              className="w-13 h-10 rounded-xl object-contain bg-white p-0.5 border border-amber-400/40 shrink-0"
+            />
+            <div className="min-w-0">
+              <strong className="block text-base font-extrabold text-white truncate">
+                مشغلي الحركة
+              </strong>
+              <span className="block text-[11px] font-semibold text-amber-300 truncate">
+                TAGADDOD · رجالة الدلتا
+              </span>
+            </div>
+          </div>
+
+          {/* Connection Status */}
+          <div
+            className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+              online
+                ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                : 'bg-red-500/15 border-red-400/30 text-red-300'
+            }`}
+          >
+            {online ? <Wifi className="w-4 h-4 shrink-0" /> : <WifiOff className="w-4 h-4 shrink-0" />}
+            <span>{online ? 'متصل · مزامنة نشطة' : 'أوفلاين · حفظ محلي'}</span>
+          </div>
+
+          {/* Navigation Links */}
+          <div className="space-y-1.5">
+            <span className="block px-3 text-[10px] font-bold uppercase tracking-wider text-white/45">
+              عمليات المندوب والأسطول
+            </span>
+            <nav className="space-y-1">
+              {navItems
+                .filter((item) => !item.adminOnly || isAdmin)
+                .map((item) => {
+                  const active = view === 'app' && activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleOpenTab(item.id)}
+                      className={`w-full px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl flex items-center justify-between gap-2 transition-all ${
+                        active
+                          ? 'bg-gradient-to-l from-[#6b102e] to-[#8f1840] text-white shadow-md ring-1 ring-amber-400/30'
+                          : 'text-white/75 hover:text-white hover:bg-white/8'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5 truncate">
+                        <span className={active ? 'text-amber-300' : 'text-white/60'}>
+                          {item.icon}
+                        </span>
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge && item.badge > 0 ? (
+                        <span className="px-1.5 py-0.5 text-[10px] font-mono-tabular bg-red-500 text-white rounded-md">
+                          {item.badge > 99 ? '99+' : item.badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+            </nav>
+          </div>
+        </div>
+
+        {/* Sidebar Footer: Theme + Update + Account */}
+        <div className="space-y-3 pt-4 border-t border-white/10">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              className="px-2.5 py-2.5 text-xs font-extrabold border border-amber-400/35 bg-white/10 hover:bg-white/15 text-white rounded-xl flex flex-col items-center justify-center gap-1 transition-colors"
+            >
+              {themeMode === 'dark' ? (
+                <Sun className="w-5 h-5 text-amber-300" />
+              ) : (
+                <Moon className="w-5 h-5 text-amber-300" />
+              )}
+              <span className="text-[11px]">
+                {themeMode === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => checkForUpdate(true)}
+              className="px-2.5 py-2.5 text-xs font-extrabold border border-white/15 bg-white/5 hover:bg-white/10 text-white rounded-xl flex flex-col items-center justify-center gap-1 transition-colors"
+            >
+              <RefreshCw className="w-5 h-5 text-amber-300" />
+              <span className="text-[11px]">تحديث الإصدار</span>
+            </button>
+          </div>
+
+          {state.user ? (
+            <div className="p-3 rounded-2xl bg-white/6 border border-white/10 space-y-2.5">
+              <div className="flex items-center gap-2.5">
+                {state.user.avatar ? (
+                  <img
+                    src={state.user.avatar}
+                    alt={state.user.name}
+                    className="w-9 h-9 rounded-full object-cover border border-amber-400/50 shrink-0"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-amber-400 text-[#1E1A18] text-xs font-extrabold flex items-center justify-center shrink-0">
+                    {state.user.name.slice(0, 2)}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white truncate">{state.user.name}</p>
+                  <p className="text-[11px] text-white/65 font-mono-tabular truncate">
+                    {state.user.phone} · {isAdmin ? 'مشرف' : 'مندوب'}
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setView('profile')}
+                  className="py-1.5 text-[11px] font-bold border border-white/20 hover:bg-white/10 text-white rounded-lg"
+                >
+                  حسابي
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (navigator.onLine && sessionToken()) {
+                      apiPost('logout', {}, sessionToken()).catch(() => {});
+                    }
+                    localStorage.removeItem(APP_CONFIG.sessionKey);
+                    setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
+                    setView('app');
+                    setActiveTab('homeTab');
+                    showToast('تم تسجيل الخروج.', 'success');
+                  }}
+                  className="py-1.5 text-[11px] font-bold text-red-200 bg-red-500/20 hover:bg-red-500/30 rounded-lg"
+                >
+                  خروج
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setView('auth')}
+              className="w-full py-2.5 text-xs font-extrabold text-[#1E1A18] bg-gradient-to-l from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 rounded-xl inline-flex items-center justify-center gap-1.5 shadow-sm"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>تسجيل دخول المندوب</span>
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Content Shell */}
+      <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-8">
+        {/* Compact Top Bar */}
+        <header className="h-16 px-3.5 sm:px-7 bg-white/95 dark:bg-[#141012]/95 backdrop-blur-xs border-b border-[#E5DDD5] dark:border-[#2C2428] sticky top-0 z-30 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src={BRAND_LOGO_URL}
+              alt="TAGADDOD"
+              referrerPolicy="no-referrer"
+              className="w-11 h-8 rounded-lg object-contain bg-white p-0.5 border border-[#E5DDD5] lg:hidden shrink-0"
+            />
+            <span className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+              {view === 'auth'
+                ? 'بوابة دخول المناديب'
+                : view === 'profile'
+                  ? 'بيانات الحساب'
+                  : navItems.find((n) => n.id === activeTab)?.label || 'مشغلي الحركة'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span
+              className={`lg:hidden px-1.5 py-1 rounded-md text-[10px] font-bold inline-flex items-center gap-1 ${
+                online
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                  : 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+              }`}
+            >
+              {online ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+              <span className="hidden xs:inline">{online ? 'متصل' : 'أوفلاين'}</span>
+            </span>
+
+            <button
+              type="button"
+              onClick={() => checkForUpdate(true)}
+              className="lg:hidden min-h-[46px] min-w-[48px] px-2 py-1 rounded-xl border border-emerald-600/30 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-800 dark:text-emerald-300 flex flex-col items-center justify-center gap-0.5 shadow-2xs"
+              aria-label="فحص تحديثات التطبيق"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span className="text-[9px] font-extrabold leading-none whitespace-nowrap">
+                تحديث
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              className="lg:hidden min-h-[46px] min-w-[50px] px-2 py-1 rounded-xl border border-[#7D0F2E]/25 dark:border-amber-400/35 bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 flex flex-col items-center justify-center gap-0.5 shadow-2xs"
+              aria-label="تبديل الوضع الليلي والنهاري"
+            >
+              {themeMode === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              <span className="text-[9px] font-extrabold leading-none whitespace-nowrap">
+                {themeMode === 'dark' ? 'نهاري' : 'ليلي'}
+              </span>
+            </button>
+
+            {state.user ? (
+              <div className="flex items-center gap-1.5 lg:hidden">
+                <button
+                  type="button"
+                  onClick={() => setView('profile')}
+                  className="p-2 rounded-lg border border-[#DDD4CA] dark:border-[#3A3035]"
+                  aria-label="حسابي"
+                >
+                  <UserIcon className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    localStorage.removeItem(APP_CONFIG.sessionKey);
+                    setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
+                    setView('app');
+                    setActiveTab('homeTab');
+                  }}
+                  className="p-2 rounded-lg bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300"
+                  aria-label="خروج"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              view !== 'auth' && (
+                <button
+                  type="button"
+                  onClick={() => setView('auth')}
+                  className="px-3 py-1.5 text-xs font-bold text-white bg-[#6b102e] hover:bg-[#881337] rounded-lg whitespace-nowrap shrink-0"
+                >
+                  دخول
+                </button>
+              )
+            )}
+
+            <button
+              type="button"
+              onClick={() => checkForUpdate(true)}
+              className="hidden lg:inline-flex px-3.5 py-1.5 text-xs font-bold border border-emerald-600/30 dark:border-emerald-500/40 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/35 dark:hover:bg-emerald-950/55 text-emerald-800 dark:text-emerald-300 rounded-lg items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>تحديث التطبيق</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleOpenTab('analysisTab')}
+              className="hidden lg:inline-flex px-3.5 py-1.5 text-xs font-bold text-white bg-[#6b102e] hover:bg-[#881337] rounded-lg items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <OilBeakerIcon className="w-3.5 h-3.5 text-amber-300" />
+              <span>تحليل عينة زيت</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Main Viewport */}
+        <main className="flex-1 p-4 sm:p-7 max-w-6xl w-full mx-auto">
+          {view === 'auth' ? (
+            <LoginView
+              accounts={state.accounts}
+              loginBusy={loginBusy}
+              firstLoginMode={firstLoginMode}
+              onLogin={handleLogin}
+              onCancel={() => {
+                setView('app');
+                setActiveTab('homeTab');
+              }}
+              onOpenAnalysis={() => handleOpenTab('analysisTab')}
+              onResetFirstLogin={() => setFirstLoginMode(false)}
+            />
+          ) : view === 'profile' && state.user ? (
+            <ProfileView
+              user={state.user}
+              onSaveProfile={(payload) =>
+                runMutation('update_profile', payload, 'تم تحديث بيانات الحساب بنجاح.')
+              }
+              onClose={() => setView('app')}
+              onToast={showToast}
+            />
+          ) : (
+            <>
+              {activeTab === 'homeTab' && (
+                <HomeLauncherView
+                  user={state.user}
+                  isAdmin={isAdmin}
+                  pendingExtraCount={state.pendingExtraCount}
+                  todayTripsCount={todayTripsCount}
+                  todayClosingsCount={todayClosingsCount}
+                  basculeCurrentBalance={basculeLedger.currentBalance}
+                  savedLocationsCount={state.clientLocations.length + queuedLocations.length}
+                  queuedPendingCount={queuedPendingCount}
+                  queuedFailedCount={queuedFailedCount}
+                  online={online}
+                  onSyncQueueNow={() => {
+                    if (queuedFailedCount > 0) {
+                      setMutationQueue((prev) =>
+                        prev.map((q) =>
+                          q.status === 'failed' ? {...q, status: 'queued', error: ''} : q
+                        )
+                      );
+                    }
+                    syncMutationQueue();
+                  }}
+                  onOpenTab={handleOpenTab}
+                  onOpenLogin={() => setView('auth')}
+                />
+              )}
+
+              {activeTab === 'analysisTab' && (
+                <AnalysisView
+                  repName={state.user?.name || ''}
+                  savedClients={allSavedClients}
+                  hasSavedClientLocation={hasSavedClientLocation}
+                  onRegisterClientLocation={handleRegisterCurrentClientLocation}
+                  onToast={showToast}
+                />
+              )}
+
+              {activeTab === 'dailyClosingTab' && (
+                <DailyClosingView
+                  user={state.user}
+                  isAdmin={isAdmin}
+                  accounts={state.accounts}
+                  savedClients={allSavedClients}
+                  records={dailyClosings}
+                  onSaveRecord={(record) => setDailyClosings((prev) => [record, ...prev])}
+                  onDeleteRecord={(id) => {
+                    setDailyClosings((prev) => prev.filter((r) => r.id !== id));
+                    showToast('تم حذف سجل تقفيل اليوم.', 'warning');
+                  }}
+                  onToast={showToast}
+                />
+              )}
+
+              {activeTab === 'basculeTollsTab' && (
+                <BasculeTollsView
+                  repName={state.user?.name || ''}
+                  savedClients={allSavedClients}
+                  ledger={basculeLedger}
+                  onSetFixedCustody={(amount) =>
+                    updateBasculeLedger((prev) => ({
+                      ...prev,
+                      fixedCustody: amount,
+                      currentBalance: amount,
+                    }))
+                  }
+                  onTopUpCustody={(amount) =>
+                    updateBasculeLedger((prev) => ({
+                      ...prev,
+                      fixedCustody: prev.fixedCustody + amount,
+                      currentBalance: prev.currentBalance + amount,
+                    }))
+                  }
+                  onAddEntry={(entry: BasculeTollEntry) =>
+                    updateBasculeLedger((prev) => ({
+                      ...prev,
+                      currentBalance: entry.balanceAfter,
+                      entries: [entry, ...prev.entries],
+                    }))
+                  }
+                  onDeleteEntry={(id) => {
+                    updateBasculeLedger((prev) => {
+                      const target = prev.entries.find((item) => item.id === id);
+                      if (!target) return prev;
+                      return {
+                        ...prev,
+                        currentBalance: prev.currentBalance + Number(target.totalDeducted || 0),
+                        entries: prev.entries.filter((item) => item.id !== id),
+                      };
+                    });
+                    showToast('تم حذف العملية وإرجاع قيمتها لرصيد العهدة.', 'warning');
+                  }}
+                  onToast={showToast}
+                />
+              )}
+
+              {activeTab === 'newTripTab' && state.user && (
+                <TripFormView
+                  user={state.user}
+                  isAdmin={isAdmin}
+                  accounts={state.accounts}
+                  allowance={state.allowance}
+                  savedPlaces={allSavedPlaces}
+                  savedClients={allSavedClients}
+                  clientLocations={[...queuedLocations, ...state.clientLocations]}
+                  trips={state.trips}
+                  recordsSyncReady={recordsSyncReady}
+                  currentUserQueue={currentUserQueue}
+                  onEnqueueTrip={(payload) => enqueueMutation('add_trip', payload)}
+                  onToast={showToast}
+                />
+              )}
+
+              {activeTab === 'extraDayTab' && state.user && (
+                <ExtraDayFormView
+                  user={state.user}
+                  isAdmin={isAdmin}
+                  accounts={state.accounts}
+                  onEnqueueExtraDay={(payload) => enqueueMutation('add_extra_day', payload)}
+                  onToast={showToast}
+                />
+              )}
+
+              {activeTab === 'locationsTab' && state.user && (
+                <LocationsView
+                  user={state.user}
+                  isAdmin={isAdmin}
+                  savedPlaces={allSavedPlaces}
+                  savedClients={allSavedClients}
+                  clientLocations={state.clientLocations}
+                  queuedLocations={queuedLocations}
+                  findQueueItem={(action, localId) =>
+                    currentUserQueue.find(
+                      (q) =>
+                        q.action === action &&
+                        q.localRecordId === localId &&
+                        (q.status === 'queued' || q.status === 'failed')
+                    ) || null
+                  }
+                  onEnqueueLocation={(payload) => enqueueMutation('add_location', payload)}
+                  onDeleteLocation={(id) =>
+                    runMutation('delete_location', {id}, 'تم حذف موقع العميل بنجاح.')
+                  }
+                  onRetryQueue={async (requestId) => {
+                    setMutationQueue((prev) =>
+                      prev.map((q) =>
+                        q.requestId === requestId ? {...q, status: 'queued', error: ''} : q
+                      )
+                    );
+                    await syncMutationQueue();
+                  }}
+                  onRemoveQueue={(requestId) => {
+                    setMutationQueue((prev) => prev.filter((q) => q.requestId !== requestId));
+                    showToast('تم إلغاء الطلب المعلّق.', 'warning');
+                  }}
+                  onSyncNow={() => pullState(true)}
+                  onToast={showToast}
+                />
+              )}
+
+              {activeTab === 'settlementTab' && state.user && (
+                <SettlementView
+                  user={state.user}
+                  isAdmin={isAdmin}
+                  accounts={state.accounts}
+                  settlements={state.settlements}
+                  queuedSettlements={queuedSettlements}
+                  onEnqueueSettlement={(payload) => enqueueMutation('add_settlement', payload)}
+                  onRetryQueue={async (requestId) => {
+                    setMutationQueue((prev) =>
+                      prev.map((q) =>
+                        q.requestId === requestId ? {...q, status: 'queued', error: ''} : q
+                      )
+                    );
+                    await syncMutationQueue();
+                  }}
+                  onRemoveQueue={(requestId) => {
+                    setMutationQueue((prev) => prev.filter((q) => q.requestId !== requestId));
+                    showToast('تم إلغاء التسوية المعلّقة.', 'warning');
+                  }}
+                  onToast={showToast}
+                />
+              )}
+
+              {activeTab === 'recordsTab' && state.user && (
+                <RecordsView
+                  user={state.user}
+                  isAdmin={isAdmin}
+                  subView={recordsSubView}
+                  onChangeSubView={setRecordsSubView}
+                  trips={state.trips}
+                  tripCount={state.tripCount}
+                  tripAllowanceTotal={state.tripAllowanceTotal}
+                  queuedTrips={queuedTrips}
+                  currentPage={currentPage}
+                  onChangeTripPage={async (nextPage) => {
+                    setCurrentPage(nextPage);
+                    await pullState(true, {tripPage: nextPage});
+                  }}
+                  extraDays={state.extraDays}
+                  extraCount={state.extraCount}
+                  pendingExtraCount={state.pendingExtraCount}
+                  pendingExtraIds={state.pendingExtraIds}
+                  queuedExtraDays={queuedExtraDays}
+                  extraCurrentPage={extraCurrentPage}
+                  onChangeExtraPage={async (nextPage) => {
+                    setExtraCurrentPage(nextPage);
+                    await pullState(true, {extraPage: nextPage});
+                  }}
+                  monthlySummary={state.monthlySummary}
+                  summaryMonth={summaryMonth}
+                  onChangeSummaryMonth={async (month) => {
+                    setSummaryMonth(month);
+                    await pullState(false, {summaryMonth: month});
+                  }}
+                  recordsSyncReady={recordsSyncReady}
+                  recordsSyncBusy={recordsSyncBusy}
+                  recordsSyncError={recordsSyncError}
+                  recordsLastUpdate={recordsLastUpdate}
+                  onSyncNow={async () => {
+                    const loaded = await pullState(true);
+                    if (loaded) await syncMutationQueue();
+                    return loaded;
+                  }}
+                  onDeleteTrip={(id) =>
+                    runMutation('delete_trip', {id}, 'تم حذف الرحلة بنجاح.')
+                  }
+                  onDeleteExtraDay={(id) =>
+                    runMutation('delete_extra_day', {id}, 'تم حذف اليوم الإضافي بنجاح.')
+                  }
+                  onBulkReviewExtra={async (status) => {
+                    const ids = state.pendingExtraIds.filter(
+                      (id) =>
+                        !currentUserQueue.some(
+                          (q) =>
+                            q.action === 'review_records' &&
+                            q.payload.type === 'extra' &&
+                            q.payload.ids.includes(id)
+                        )
+                    );
+                    if (!ids.length) {
+                      showToast('لا توجد سجلات معلّقة جديدة لإرسال القرار.', 'warning');
+                      return;
+                    }
+                    const verb = status === 'approved' ? 'قبول' : 'رفض';
+                    if (
+                      !confirm(
+                        `سيتم ${verb} ${ids.length} يوم إضافي معلّق دفعة واحدة. هل تريد المتابعة؟`
+                      )
+                    )
+                      return;
+                    enqueueMutation('review_records', {type: 'extra', ids, status});
+                  }}
+                  onSingleReviewExtra={(id, status) => {
+                    enqueueMutation('review_records', {
+                      type: 'extra',
+                      ids: [id],
+                      status,
+                    });
+                  }}
+                  onRetryFailedExtraReviews={async () => {
+                    setMutationQueue((prev) =>
+                      prev.map((q) =>
+                        q.action === 'review_records' &&
+                        q.payload.type === 'extra' &&
+                        q.status === 'failed'
+                          ? {...q, status: 'queued', error: ''}
+                          : q
+                      )
+                    );
+                    await syncMutationQueue();
+                  }}
+                  hasFailedExtraReviews={currentUserQueue.some(
+                    (q) =>
+                      q.action === 'review_records' &&
+                      q.payload.type === 'extra' &&
+                      q.status === 'failed'
+                  )}
+                  findQueuedReview={(type, recordId) =>
+                    currentUserQueue.find(
+                      (q) =>
+                        q.action === 'review_records' &&
+                        q.payload.type === type &&
+                        q.payload.ids.includes(recordId) &&
+                        (q.status === 'queued' || q.status === 'failed')
+                    ) || null
+                  }
+                  findQueuedRecord={(action, localId) =>
+                    currentUserQueue.find(
+                      (q) =>
+                        q.action === action &&
+                        q.localRecordId === localId &&
+                        (q.status === 'queued' || q.status === 'failed')
+                    ) || null
+                  }
+                  onRetryQueue={async (requestId) => {
+                    setMutationQueue((prev) =>
+                      prev.map((q) =>
+                        q.requestId === requestId ? {...q, status: 'queued', error: ''} : q
+                      )
+                    );
+                    await syncMutationQueue();
+                  }}
+                  onRemoveQueue={(requestId) => {
+                    setMutationQueue((prev) => prev.filter((q) => q.requestId !== requestId));
+                    showToast('تم إلغاء الطلب المعلّق.', 'warning');
+                  }}
+                  onExportTripsExcel={async (from, to) => {
+                    try {
+                      const count = await exportTripsExcelReport(from, to, sessionToken());
+                      showToast(`تم تصدير ${count} رحلة بنجاح.`, 'success');
+                    } catch (error: any) {
+                      showToast(error?.message || 'تعذر التصدير.', 'error', 6000);
+                    }
+                  }}
+                  onExportExtraExcel={async (from, to) => {
+                    try {
+                      await exportExtraDaysExcelReport(from, to, sessionToken());
+                      showToast('تم تصدير سجل الأيام الإضافية بنجاح.', 'success');
+                    } catch (error: any) {
+                      showToast(error?.message || 'تعذر التصدير.', 'error', 6000);
+                    }
+                  }}
+                  onFetchAllTrips={fetchAllTrips}
+                  onFetchAllExtraDays={fetchAllExtraDays}
+                  onToast={showToast}
+                />
+              )}
+
+              {activeTab === 'adminTab' && state.user && isAdmin && (
+                <AdminView
+                  user={state.user}
+                  accounts={state.accounts}
+                  allowance={state.allowance}
+                  adminKpis={state.adminKpis}
+                  monthlySummary={state.monthlySummary}
+                  summaryMonth={summaryMonth}
+                  trips={state.trips}
+                  extraDays={state.extraDays}
+                  queuedTrips={queuedTrips}
+                  queuedLocations={queuedLocations}
+                  clientLocationsCount={state.clientLocations.length}
+                  pendingExtraCount={state.pendingExtraCount}
+                  syncStatusMessage={syncStatusMessage}
+                  onChangeSummaryMonth={async (month) => {
+                    setSummaryMonth(month);
+                    await pullState(false, {summaryMonth: month});
+                  }}
+                  onSaveAllowance={(val) =>
+                    runMutation(
+                      'set_allowance',
+                      {allowance: val},
+                      'تم حفظ بدل السفر الافتراضي بنجاح.'
+                    )
+                  }
+                  onAddAccount={(payload) =>
+                    runMutation('add_account', payload, 'تم إضافة الحساب بنجاح.')
+                  }
+                  onResetPassword={(phone) =>
+                    runMutation('reset_password', {phone}, 'تمت إعادة ضبط كلمة السر.')
+                  }
+                  onDeleteAccount={(phone) =>
+                    runMutation('delete_account', {phone}, 'تم حذف الحساب بنجاح.')
+                  }
+                  onSyncNow={() => pullState(true)}
+                  onOpenPendingExtraReview={() => {
+                    setActiveTab('recordsTab');
+                    setRecordsSubView('extra');
+                    pullState(false);
+                  }}
+                  onExportBackup={handleExportBackup}
+                  onPrepareRestoreBackup={handlePrepareRestoreBackup}
+                  onExecuteRestoreBackup={handleExecuteRestoreBackup}
+                  onToast={showToast}
+                />
+              )}
+            </>
+          )}
+        </main>
+
+        <footer className="hidden lg:block text-center text-[11px] text-[#7A6F67] dark:text-[#8E837B] py-4">
+          TAGADDOD Fleet Operations · Structured by ALI RAGAB
+        </footer>
+      </div>
+
+      {/* Mobile "المزيد" Bottom Sheet Drawer */}
+      {moreSheetOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end"
+          onClick={() => setMoreSheetOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="المزيد من الخدمات"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full bg-white dark:bg-[#161214] border-t-2 border-amber-400/60 rounded-t-3xl px-5 pt-3 pb-7 space-y-4 shadow-2xl max-h-[82vh] overflow-y-auto"
+          >
+            <div className="w-12 h-1.5 rounded-full bg-[#D9D0C7] dark:bg-[#3A3035] mx-auto" />
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                  المزيد من الأقسام
+                </h2>
+                <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+                  اختر الصفحة المطلوبة للانتقال السريع
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMoreSheetOpen(false)}
+                className="p-2 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] text-[#1E1A18] dark:text-[#F5F2F0]"
+                aria-label="إغلاق"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2">
+              {moreDrawerItems.map((item) => {
+                const isSelected = view === 'app' && activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleOpenTab(item.id)}
+                    className={`w-full px-4 py-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-colors ${
+                      isSelected
+                        ? 'bg-[#FDF2F6] dark:bg-[#2C141E] border-[#6b102e]/40 text-[#6b102e] dark:text-amber-300 font-extrabold'
+                        : 'bg-[#FAF8F5] dark:bg-[#1E191B] border-[#E5DDD5] dark:border-[#2C2428] text-[#1E1A18] dark:text-[#F5F2F0] font-bold hover:border-[#6b102e]/30'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-3 min-w-0">
+                      <span
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          isSelected
+                            ? 'bg-[#6b102e] text-amber-300'
+                            : 'bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] text-[#6b102e] dark:text-amber-400'
+                        }`}
+                      >
+                        {item.icon}
+                      </span>
+                      <span className="text-sm truncate">{item.label}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-2 shrink-0">
+                      {item.badge && item.badge > 0 ? (
+                        <span className="px-2 py-0.5 text-xs font-extrabold font-mono-tabular bg-red-600 text-white rounded-full">
+                          {item.badge > 99 ? '99+' : item.badge}
+                        </span>
+                      ) : null}
+                      <ChevronLeft className="w-4 h-4 opacity-60" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Distinct High-Contrast Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="التنقل السريع"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-gradient-to-t from-[#3B0818] to-[#580C25] text-white/80 border-t-2 border-amber-400/50 shadow-[0_-6px_24px_rgba(35,11,19,0.28)] grid grid-cols-5 h-16 pb-safe px-1"
+      >
+        {mobileBottomTabs.map((item) => {
+          const active =
+            item.id === 'more'
+              ? isMoreTabActive
+              : view === 'app' && activeTab === item.id && !moreSheetOpen;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                if (item.id === 'more') {
+                  setMoreSheetOpen((prev) => !prev);
+                } else {
+                  handleOpenTab(item.id);
+                }
+              }}
+              className={`relative flex flex-col items-center justify-center gap-0.5 my-1 rounded-xl transition-all ${
+                active
+                  ? 'bg-white/15 text-amber-300 font-extrabold ring-1 ring-amber-400/40'
+                  : 'text-white/80 hover:text-white font-semibold'
+              }`}
+            >
+              {item.icon}
+              <span className="text-[10px] tracking-tight truncate max-w-full px-1">
+                {item.label}
+              </span>
+              {item.badge && item.badge > 0 ? (
+                <span className="absolute top-0.5 start-1/2 translate-x-2 px-1 min-w-[16px] h-4 text-[9px] font-bold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center ring-1 ring-[#3B0818]">
+                  {item.badge > 99 ? '99+' : item.badge}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white shadow-lg max-w-[92vw] text-center ${
+            toast.kind === 'success'
+              ? 'bg-emerald-700'
+              : toast.kind === 'warning'
+                ? 'bg-amber-700'
+                : toast.kind === 'error'
+                  ? 'bg-red-700'
+                  : 'bg-[#1E1A18]'
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
+
+      <UpdateDownloadModal
+        updateState={updateState}
+        onStartInstall={installInAppUpdate}
+        onDownloadApkFallback={triggerApkDownload}
+        onClose={() => setUpdateState(null)}
+      />
+    </div>
+  );
+}

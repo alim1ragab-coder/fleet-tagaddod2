@@ -1,0 +1,592 @@
+import {useEffect, useMemo, useState} from 'react';
+import {
+  AlertTriangle,
+  Copy,
+  ExternalLink,
+  MapPin,
+  RefreshCw,
+  Search,
+  Trash2,
+} from 'lucide-react';
+import {Account, ClientLocation, QueuedMutation} from '../types';
+import {
+  checkGeolocationPermission,
+  getCurrentGpsCoordinates,
+  normalizePhone,
+} from '../utils/sheetsApi';
+import {ClientGpsIcon} from './FleetIcons';
+
+interface LocationsViewProps {
+  user: Account;
+  isAdmin: boolean;
+  savedPlaces: string[];
+  savedClients: string[];
+  clientLocations: ClientLocation[];
+  queuedLocations: ClientLocation[];
+  findQueueItem: (action: string, localId: string) => QueuedMutation | null;
+  onEnqueueLocation: (payload: {
+    clientName: string;
+    place: string;
+    mapsUrl: string;
+    lat: string;
+    lng: string;
+    notes: string;
+  }) => boolean;
+  onDeleteLocation: (id: string) => Promise<boolean>;
+  onRetryQueue: (requestId: string) => Promise<void>;
+  onRemoveQueue: (requestId: string) => void;
+  onSyncNow: () => Promise<boolean>;
+  onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
+}
+
+export function LocationsView({
+  user,
+  isAdmin,
+  savedPlaces,
+  savedClients,
+  clientLocations,
+  queuedLocations,
+  findQueueItem,
+  onEnqueueLocation,
+  onDeleteLocation,
+  onRetryQueue,
+  onRemoveQueue,
+  onSyncNow,
+  onToast,
+}: LocationsViewProps) {
+  const [clientName, setClientName] = useState('');
+  const [place, setPlace] = useState('');
+  const [mapsUrl, setMapsUrl] = useState('');
+  const [notes, setNotes] = useState('');
+  const [lat, setLat] = useState('');
+  const [lng, setLng] = useState('');
+  const [search, setSearch] = useState('');
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [gpsWarning, setGpsWarning] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const ensureLocationPromptOrWarn = async () => {
+      const perm = await checkGeolocationPermission();
+      if (!active) return;
+
+      if (perm === 'denied' || perm === 'unsupported') {
+        setGpsWarning(
+          'افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات أو فعّل أذونات الموقع للتطبيق حتى يتم حفظ موقع العميل.'
+        );
+        return;
+      }
+
+      if (perm === 'prompt') {
+        try {
+          await getCurrentGpsCoordinates();
+          if (active) setGpsWarning('');
+        } catch (err: any) {
+          if (active) {
+            setGpsWarning(
+              err?.message ||
+                'افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات أو فعّل أذونات الموقع للتطبيق.'
+            );
+          }
+        }
+      }
+    };
+
+    void ensureLocationPromptOrWarn();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filteredLocations = useMemo(() => {
+    const q = search.trim().toLocaleLowerCase('ar-EG');
+    const all = [...queuedLocations, ...clientLocations];
+    if (!q) return all;
+    return all.filter((loc) => {
+      const text = `${loc.clientName || ''} ${loc.place || ''} ${loc.notes || ''} ${
+        loc.createdByName || ''
+      }`.toLocaleLowerCase('ar-EG');
+      return text.includes(q);
+    });
+  }, [queuedLocations, clientLocations, search]);
+
+  const handleCaptureGps = async () => {
+    setGpsBusy(true);
+    try {
+      const coords = await getCurrentGpsCoordinates();
+      setGpsWarning('');
+      setLat(String(coords.lat));
+      setLng(String(coords.lng));
+      setMapsUrl(`https://www.google.com/maps?q=${coords.lat},${coords.lng}`);
+      onToast('تم التقاط موقعك الحالي بنجاح.', 'success');
+    } catch (error: any) {
+      const msg =
+        error?.message ||
+        'افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات أو فعّل أذونات الموقع للتطبيق.';
+      setGpsWarning(msg);
+      onToast(msg, 'warning', 7000);
+    } finally {
+      setGpsBusy(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = clientName.trim();
+    if (!trimmedName) {
+      onToast('أدخل اسم العميل أولًا.', 'warning');
+      return;
+    }
+
+    let finalUrl = mapsUrl.trim();
+    let finalLat = lat;
+    let finalLng = lng;
+
+    if (finalUrl && !/^https?:\/\//i.test(finalUrl)) {
+      onToast('رابط الخريطة يجب أن يبدأ بـ http:// أو https://', 'warning');
+      return;
+    }
+
+    setSaveBusy(true);
+    try {
+      if (!finalUrl && (!finalLat || !finalLng)) {
+        const coords = await getCurrentGpsCoordinates();
+        setGpsWarning('');
+        finalLat = String(coords.lat);
+        finalLng = String(coords.lng);
+        finalUrl = `https://www.google.com/maps?q=${coords.lat},${coords.lng}`;
+      } else if (!finalUrl && finalLat && finalLng) {
+        finalUrl = `https://www.google.com/maps?q=${finalLat},${finalLng}`;
+      }
+
+      const ok = onEnqueueLocation({
+        clientName: trimmedName,
+        place: place.trim(),
+        mapsUrl: finalUrl,
+        lat: finalLat,
+        lng: finalLng,
+        notes: notes.trim(),
+      });
+      if (ok) {
+        setClientName('');
+        setPlace('');
+        setMapsUrl('');
+        setNotes('');
+        setLat('');
+        setLng('');
+      }
+    } catch (error: any) {
+      const msg =
+        error?.message ||
+        'افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات أو فعّل أذونات الموقع للتطبيق.';
+      setGpsWarning(msg);
+      onToast(msg, 'warning', 7000);
+    } finally {
+      setSaveBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Add Client Location Form */}
+      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex items-center gap-3 pb-4 border-b border-[#EFEAE3] dark:border-[#2C2428]">
+          <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900 flex items-center justify-center text-teal-700 dark:text-teal-300">
+            <ClientGpsIcon className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+              حفظ موقع عميل جديد
+            </h2>
+            <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+              اكتب اسم العميل واضغط «حفظ موقع العميل» وسيتم تحديد موقعك GPS وحفظه تلقائياً فوراً
+            </p>
+          </div>
+        </div>
+
+        {gpsWarning && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-2xl bg-[#FDF2F6] dark:bg-[#2C141E] border border-[#7D0F2E]/40 dark:border-[#9B1D42] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5 text-xs font-bold text-[#6b102e] dark:text-amber-200 leading-relaxed">
+              <AlertTriangle className="w-4 h-4 text-[#7D0F2E] dark:text-amber-300 shrink-0 mt-0.5" />
+              <span>{gpsWarning}</span>
+            </div>
+            <button
+              type="button"
+              disabled={gpsBusy || saveBusy}
+              onClick={handleCaptureGps}
+              className="px-3.5 py-2 text-xs font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl whitespace-nowrap shrink-0"
+            >
+              {gpsBusy ? 'جاري الفحص...' : 'طلب الإذن / إعادة المحاولة'}
+            </button>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
+            <span>اسم العميل</span>
+            <input
+              type="text"
+              list="locClientsList"
+              maxLength={150}
+              required
+              value={clientName}
+              onChange={(e) => setClientName(e.target.value)}
+              placeholder="اسم العميل أو المصنع"
+              className="w-full px-3.5 py-2.5 text-sm bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+            />
+            <datalist id="locClientsList">
+              {savedClients.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+          </label>
+
+          <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
+            <span>المنطقة / المحافظة</span>
+            <input
+              type="text"
+              list="locPlacesList"
+              maxLength={150}
+              value={place}
+              onChange={(e) => setPlace(e.target.value)}
+              placeholder="مثال: طنطا / كفر الشيخ"
+              className="w-full px-3.5 py-2.5 text-sm bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+            />
+            <datalist id="locPlacesList">
+              {savedPlaces.map((p) => (
+                <option key={p} value={p} />
+              ))}
+            </datalist>
+          </label>
+
+          <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
+            <span>رابط خرائط جوجل (اختياري — يُملأ تلقائياً)</span>
+            <input
+              type="url"
+              dir="ltr"
+              value={mapsUrl}
+              onChange={(e) => setMapsUrl(e.target.value)}
+              placeholder="يُلتقط تلقائياً من GPS أو الصق رابط الخريطة"
+              className="w-full px-3.5 py-2.5 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+            />
+          </label>
+
+          <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
+            <span>ملاحظات الوصول (اختياري)</span>
+            <input
+              type="text"
+              maxLength={250}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="مثال: بجوار كوبري ... / مدخل الشحن الخلفي"
+              className="w-full px-3.5 py-2.5 text-sm bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+            />
+          </label>
+
+          <div className="sm:col-span-2 flex flex-wrap items-center gap-3 pt-1">
+            <button
+              type="button"
+              disabled={gpsBusy || saveBusy}
+              onClick={handleCaptureGps}
+              className="px-4 py-2.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#1E191B] hover:bg-[#EFEAE1] dark:hover:bg-[#2A2226] rounded-xl inline-flex items-center gap-1.5 min-h-[44px]"
+            >
+              <MapPin className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              <span>{gpsBusy ? 'جاري تحديد الموقع...' : 'تحديد موقعي الحالي (GPS)'}</span>
+            </button>
+
+            <button
+              type="submit"
+              disabled={saveBusy || gpsBusy}
+              className="flex-1 sm:flex-initial px-6 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl min-h-[44px]"
+            >
+              {saveBusy ? 'جاري تحديد الموقع وحفظ العميل...' : 'حفظ موقع العميل'}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Saved Locations List (Vertical Mobile Cards + Desktop Table) */}
+      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+              دليل مواقع العملاء المحفوظة
+            </h2>
+            <p className="text-xs text-[#6B625C] dark:text-[#A89E96] font-mono-tabular">
+              إجمالي المواقع المحفوظة: {clientLocations.length}
+              {queuedLocations.length ? ` · بانتظار المزامنة: ${queuedLocations.length}` : ''}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex-1 sm:w-64">
+              <Search className="w-4 h-4 text-neutral-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="ابحث باسم العميل أو المنطقة..."
+                className="w-full ps-9 pe-3 py-2 text-xs bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={syncBusy}
+              onClick={async () => {
+                setSyncBusy(true);
+                try {
+                  await onSyncNow();
+                } finally {
+                  setSyncBusy(false);
+                }
+              }}
+              className="px-3.5 py-2 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] min-h-[40px]"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncBusy ? 'animate-spin' : ''}`} />
+              <span>تحديث</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Vertical Cards View */}
+        <div className="block md:hidden space-y-3">
+          {filteredLocations.length === 0 ? (
+            <p className="py-8 text-center text-xs text-[#6B625C] dark:text-[#A89E96]">
+              لا توجد مواقع محفوظة مطابقة للبحث.
+            </p>
+          ) : (
+            filteredLocations.map((loc) => {
+              const queueItem = loc.isLocalQueue
+                ? findQueueItem('add_location', loc.id)
+                : null;
+              const canDelete =
+                isAdmin ||
+                normalizePhone(loc.createdByPhone) === normalizePhone(user.phone);
+              const hasValidUrl = Boolean(loc.mapsUrl && /^https?:\/\//i.test(loc.mapsUrl));
+
+              return (
+                <div
+                  key={`mob_${loc.id}`}
+                  className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <h3 className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+                        {loc.clientName}
+                      </h3>
+                      <p className="text-xs text-[#5E554F] dark:text-[#B5ABA3]">
+                        {loc.place || 'بدون منطقة'} · أضافه: {loc.createdByName || '—'}
+                      </p>
+                    </div>
+                    {canDelete && !loc.isLocalQueue && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!confirm(`هل تريد حذف موقع "${loc.clientName}"؟`)) return;
+                          await onDeleteLocation(loc.id);
+                        }}
+                        className="p-2 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 rounded-xl shrink-0"
+                        title="حذف الموقع"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {loc.notes && (
+                    <p className="text-xs text-[#6B625C] dark:text-[#A89E96] bg-white dark:bg-[#161214] px-3 py-2 rounded-xl border border-[#EFEAE3] dark:border-[#2A2226]">
+                      {loc.notes}
+                    </p>
+                  )}
+
+                  {loc.isLocalQueue && queueItem && (
+                    <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                      <span className="font-semibold text-amber-700 dark:text-amber-400">
+                        {queueItem.status === 'failed' ? 'تعذر الإرسال' : 'بانتظار المزامنة'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onRetryQueue(queueItem.requestId)}
+                          className="px-2.5 py-1 text-xs font-bold bg-neutral-200 dark:bg-neutral-800 rounded-lg"
+                        >
+                          إعادة
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveQueue(queueItem.requestId)}
+                          className="px-2.5 py-1 text-xs font-bold text-red-600"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {hasValidUrl && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <a
+                        href={loc.mapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 py-2.5 px-3 text-xs font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] rounded-xl inline-flex items-center justify-center gap-1.5 min-h-[42px]"
+                      >
+                        <span>فتح الخريطة</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(loc.mapsUrl);
+                            onToast('تم نسخ رابط الموقع.', 'success');
+                          } catch {
+                            onToast('تعذر النسخ التلقائي.', 'warning');
+                          }
+                        }}
+                        className="py-2.5 px-3.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] bg-white dark:bg-[#161214] rounded-xl text-[#3D3631] dark:text-[#D5CCC4] inline-flex items-center gap-1.5 min-h-[42px]"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>نسخ</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto border border-[#E5DDD5] dark:border-[#2C2428] rounded-xl">
+          <table className="w-full text-start border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr className="bg-[#FAF8F5] dark:bg-[#1E191B] border-b border-[#E5DDD5] dark:border-[#2C2428] text-[11px] font-bold text-[#5E554F] dark:text-[#A89E96]">
+                <th className="py-3 px-3.5 text-start">العميل</th>
+                <th className="py-3 px-3.5 text-start">المنطقة</th>
+                <th className="py-3 px-3.5 text-start">ملاحظات</th>
+                <th className="py-3 px-3.5 text-start">أضيف بواسطة</th>
+                <th className="py-3 px-3.5 text-start">الخريطة</th>
+                <th className="py-3 px-3.5 text-end">إجراء</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
+              {filteredLocations.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-xs text-[#6B625C]">
+                    لا توجد مواقع محفوظة مطابقة للبحث.
+                  </td>
+                </tr>
+              ) : (
+                filteredLocations.map((loc) => {
+                  const queueItem = loc.isLocalQueue
+                    ? findQueueItem('add_location', loc.id)
+                    : null;
+                  const canDelete =
+                    isAdmin ||
+                    normalizePhone(loc.createdByPhone) === normalizePhone(user.phone);
+                  return (
+                    <tr
+                      key={loc.id}
+                      className="hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B]/60 transition-colors"
+                    >
+                      <td className="py-3 px-3.5 font-bold text-[#1E1A18] dark:text-[#F5F2F0] whitespace-nowrap">
+                        {loc.clientName}
+                      </td>
+                      <td className="py-3 px-3.5 text-[#5E554F] dark:text-[#B5ABA3] whitespace-nowrap">
+                        {loc.place || '—'}
+                      </td>
+                      <td className="py-3 px-3.5 text-[#5E554F] dark:text-[#B5ABA3] max-w-xs truncate">
+                        {loc.notes || '—'}
+                      </td>
+                      <td className="py-3 px-3.5 text-xs text-[#6B625C] dark:text-[#A89E96] whitespace-nowrap">
+                        {loc.createdByName || '—'}
+                      </td>
+                      <td className="py-3 px-3.5 whitespace-nowrap">
+                        {loc.mapsUrl && /^https?:\/\//i.test(loc.mapsUrl) ? (
+                          <div className="flex items-center gap-1.5">
+                            <a
+                              href={loc.mapsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1.5 text-[11px] font-bold text-white bg-[#6b102e] hover:bg-[#881337] rounded-lg inline-flex items-center gap-1"
+                            >
+                              <span>فتح</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(loc.mapsUrl);
+                                  onToast('تم نسخ رابط الموقع.', 'success');
+                                } catch {
+                                  onToast('تعذر النسخ التلقائي.', 'warning');
+                                }
+                              }}
+                              className="p-1.5 border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg text-[#5E554F] dark:text-[#B5ABA3] hover:text-[#1E1A18]"
+                              title="نسخ الرابط"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="py-3 px-3.5 text-end whitespace-nowrap">
+                        {loc.isLocalQueue && queueItem ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                              {queueItem.status === 'failed'
+                                ? 'تعذر الإرسال'
+                                : 'بانتظار المزامنة'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onRetryQueue(queueItem.requestId)}
+                              className="px-2 py-1 text-[11px] font-bold bg-neutral-200 dark:bg-neutral-800 rounded"
+                            >
+                              إعادة
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onRemoveQueue(queueItem.requestId)}
+                              className="px-2 py-1 text-[11px] font-bold text-red-600"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        ) : canDelete ? (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!confirm(`هل تريد حذف موقع "${loc.clientName}"؟`)) return;
+                              await onDeleteLocation(loc.id);
+                            }}
+                            className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg"
+                            title="حذف الموقع"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        ) : (
+                          <span className="text-xs text-[#857A72]">محفوظ</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

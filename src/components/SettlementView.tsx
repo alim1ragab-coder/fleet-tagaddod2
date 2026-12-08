@@ -1,0 +1,500 @@
+import {useState} from 'react';
+import {Plus, Share2, Trash2} from 'lucide-react';
+import {Account, QueuedMutation, Settlement, SettlementExpense} from '../types';
+import {generateAndShareSettlementImage} from '../utils/canvasShare';
+import {formatMoney, getTodayDateString, normalizePhone} from '../utils/sheetsApi';
+import {SettlementWalletIcon} from './FleetIcons';
+
+interface SettlementViewProps {
+  user: Account;
+  isAdmin: boolean;
+  accounts: Account[];
+  settlements: Settlement[];
+  queuedSettlements: QueuedMutation[];
+  onEnqueueSettlement: (payload: {
+    date: string;
+    repPhone: string;
+    repName: string;
+    receivedToday: number;
+    priorBalance: number;
+    expenses: SettlementExpense[];
+  }) => boolean;
+  onRetryQueue: (requestId: string) => Promise<void>;
+  onRemoveQueue: (requestId: string) => void;
+  onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
+}
+
+interface DraftExpenseRow {
+  id: string;
+  name: string;
+  amount: string;
+  gratuity: string;
+}
+
+export function SettlementView({
+  user,
+  isAdmin,
+  accounts,
+  settlements,
+  queuedSettlements,
+  onEnqueueSettlement,
+  onRetryQueue,
+  onRemoveQueue,
+  onToast,
+}: SettlementViewProps) {
+  const settlementReps = isAdmin ? accounts.filter((a) => a.role === 'rep') : [user];
+  const [date, setDate] = useState(getTodayDateString);
+  const [repPhone, setRepPhone] = useState(settlementReps[0]?.phone || user.phone);
+  const [receivedToday, setReceivedToday] = useState('0');
+  const [priorBalance, setPriorBalance] = useState('0');
+  const [rows, setRows] = useState<DraftExpenseRow[]>([
+    {id: 'row-1', name: '', amount: '', gratuity: ''},
+  ]);
+  const [shareBusy, setShareBusy] = useState(false);
+
+  const receivedNum = Math.max(0, Number(receivedToday || 0) || 0);
+  const priorNum = Math.max(0, Number(priorBalance || 0) || 0);
+  const totalCash = receivedNum + priorNum;
+  const spent = rows.reduce((sum, row) => {
+    const a = Number(row.amount || 0);
+    const g = Number(row.gratuity || 0);
+    return (
+      sum +
+      (Number.isFinite(a) && a >= 0 ? a : 0) +
+      (Number.isFinite(g) && g >= 0 ? g : 0)
+    );
+  }, 0);
+  const remaining = totalCash - spent;
+
+  const collectForm = () => {
+    const selectedPhone = isAdmin ? repPhone || user.phone : user.phone;
+    if (!date) throw new Error('اختر تاريخ التسوية.');
+    if (!selectedPhone) throw new Error('اختر المندوب.');
+    const rec = Number(receivedToday || 0);
+    const prior = Number(priorBalance || 0);
+    if (!Number.isFinite(rec) || rec < 0 || !Number.isFinite(prior) || prior < 0) {
+      throw new Error('أدخل مبالغ صحيحة غير سالبة للمبلغ المستلم والرصيد السابق.');
+    }
+    const expenses: SettlementExpense[] = [];
+    for (const r of rows) {
+      const n = r.name.trim();
+      const aStr = r.amount.trim();
+      const gStr = r.gratuity.trim();
+      if (!n && !aStr && !gStr) continue;
+      const a = Number(aStr);
+      const g = Number(gStr || 0);
+      if (
+        !n ||
+        !aStr ||
+        !Number.isFinite(a) ||
+        a < 0 ||
+        !Number.isFinite(g) ||
+        g < 0
+      ) {
+        throw new Error('أكمل البيان والمبلغ، وتأكد من صحة قيمة الإكرامية.');
+      }
+      expenses.push({name: n, amount: a, gratuity: g});
+    }
+    if (expenses.length > 100) {
+      throw new Error('لا يمكن إضافة أكثر من 100 بند في التسوية.');
+    }
+    const account = accounts.find(
+      (item) => normalizePhone(item.phone) === normalizePhone(selectedPhone)
+    );
+    const repName = account?.name || user.name;
+    return {
+      date,
+      repPhone: selectedPhone,
+      repName,
+      receivedToday: rec,
+      priorBalance: prior,
+      expenses,
+    };
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const payload = collectForm();
+      const ok = onEnqueueSettlement(payload);
+      if (ok) {
+        setReceivedToday('0');
+        setPriorBalance('0');
+        setRows([{id: `row-${Date.now()}`, name: '', amount: '', gratuity: ''}]);
+      }
+    } catch (error: any) {
+      onToast(error?.message || 'راجع بيانات التسوية.', 'warning', 6000);
+    }
+  };
+
+  const handleShareImage = async () => {
+    setShareBusy(true);
+    try {
+      const payload = collectForm();
+      const outcome = await generateAndShareSettlementImage(payload);
+      if (outcome === 'shared') onToast('تمت مشاركة صورة التسوية.', 'success');
+      else if (outcome === 'downloaded')
+        onToast('تم حفظ صورة التسوية على الجهاز.', 'success');
+    } catch (error: any) {
+      onToast(error?.message || 'تعذر تجهيز صورة التسوية.', 'error', 6000);
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const queuedRows: Settlement[] = queuedSettlements.map((item) => {
+    const p = item.payload || {};
+    const phone = normalizePhone(p.repPhone || item.userPhone);
+    const acc = accounts.find((entry) => normalizePhone(entry.phone) === phone);
+    const rec = Number(p.receivedToday || 0);
+    const prior = Number(p.priorBalance || 0);
+    const exps = Array.isArray(p.expenses) ? p.expenses : [];
+    const total = rec + prior;
+    const sp = exps.reduce(
+      (s: number, e: any) => s + Number(e.amount || 0) + Number(e.gratuity || 0),
+      0
+    );
+    return {
+      id: item.localRecordId || item.requestId,
+      date: p.date || '',
+      repName: acc?.name || user.name,
+      receivedToday: rec,
+      priorBalance: prior,
+      totalCash: total,
+      expenses: exps,
+      spent: sp,
+      remaining: total - sp,
+      createdAt: item.createdAt,
+      localQueueItem: item,
+    };
+  });
+
+  const allSettlements = [
+    ...queuedRows,
+    ...settlements.map((s) => ({...s, localQueueItem: null})),
+  ].sort(
+    (a, b) =>
+      String(b.date || '').localeCompare(String(a.date || '')) ||
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+  );
+
+  return (
+    <div className="space-y-6">
+      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex items-center gap-3 pb-4 border-b border-[#EFEAE3] dark:border-[#2C2428]">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 flex items-center justify-center text-emerald-700 dark:text-emerald-300">
+            <SettlementWalletIcon className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+              تسوية العهدة
+            </h2>
+            <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+              تُحفظ التسوية على الجهاز عند انقطاع الإنترنت، ثم تُزامَن مع Google Sheets تلقائياً
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSave} className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
+              <span>التاريخ</span>
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+              />
+            </label>
+
+            <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
+              <span>اسم المندوب</span>
+              <select
+                required
+                disabled={!isAdmin}
+                value={isAdmin ? repPhone : user.phone}
+                onChange={(e) => setRepPhone(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70"
+              >
+                {(settlementReps.length ? settlementReps : [user]).map((acc) => (
+                  <option key={acc.phone} value={acc.phone}>
+                    {acc.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
+              <span>المبلغ المستلم اليوم (جنيه)</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={receivedToday}
+                onChange={(e) => setReceivedToday(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+              />
+            </label>
+
+            <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
+              <span>المتبقي من رحلات سابقة (جنيه)</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={priorBalance}
+                onChange={(e) => setPriorBalance(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+              />
+            </label>
+          </div>
+
+          {/* Dynamic Expense Rows */}
+          <div className="space-y-3 pt-2 border-t border-[#EFEAE3] dark:border-[#2C2428]">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+                المبالغ المصروفة
+              </h3>
+              <button
+                type="button"
+                onClick={() =>
+                  setRows((prev) => [
+                    ...prev,
+                    {id: `row-${Date.now()}-${prev.length}`, name: '', amount: '', gratuity: ''},
+                  ])
+                }
+                className="px-3 py-1.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg inline-flex items-center gap-1 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>إضافة بند</span>
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {rows.map((row) => (
+                <div
+                  key={row.id}
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428]"
+                >
+                  <label className="sm:col-span-5 space-y-1 text-[11px] font-bold text-[#5E554F] dark:text-[#A89E96]">
+                    <span>البيان</span>
+                    <input
+                      type="text"
+                      maxLength={150}
+                      value={row.name}
+                      onChange={(e) =>
+                        setRows((prev) =>
+                          prev.map((r) =>
+                            r.id === row.id ? {...r, name: e.target.value} : r
+                          )
+                        )
+                      }
+                      placeholder="مثال: مصنع التونكايا / بنزين / كارتة"
+                      className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
+                    />
+                  </label>
+
+                  <label className="sm:col-span-3 space-y-1 text-[11px] font-bold text-[#5E554F] dark:text-[#A89E96]">
+                    <span>المبلغ (جنيه)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={row.amount}
+                      onChange={(e) =>
+                        setRows((prev) =>
+                          prev.map((r) =>
+                            r.id === row.id ? {...r, amount: e.target.value} : r
+                          )
+                        )
+                      }
+                      placeholder="0.00"
+                      className="w-full px-3 py-2 text-xs sm:text-sm font-mono-tabular bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
+                    />
+                  </label>
+
+                  <label className="sm:col-span-3 space-y-1 text-[11px] font-bold text-[#5E554F] dark:text-[#A89E96]">
+                    <span>الإكرامية (جنيه)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={row.gratuity}
+                      onChange={(e) =>
+                        setRows((prev) =>
+                          prev.map((r) =>
+                            r.id === row.id ? {...r, gratuity: e.target.value} : r
+                          )
+                        )
+                      }
+                      placeholder="0.00"
+                      className="w-full px-3 py-2 text-xs sm:text-sm font-mono-tabular bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
+                    />
+                  </label>
+
+                  <div className="sm:col-span-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRows((prev) =>
+                          prev.length > 1 ? prev.filter((r) => r.id !== row.id) : prev
+                        )
+                      }
+                      aria-label="حذف البند"
+                      className="p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Totals Summary Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428]">
+            <div>
+              <span className="block text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+                إجمالي المبلغ معك
+              </span>
+              <strong className="text-lg font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0]">
+                {formatMoney(totalCash)}
+              </strong>
+            </div>
+            <div>
+              <span className="block text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+                إجمالي المصروف اليوم
+              </span>
+              <strong className="text-lg font-extrabold font-mono-tabular text-amber-700 dark:text-amber-400">
+                {formatMoney(spent)}
+              </strong>
+            </div>
+            <div>
+              <span className="block text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+                المتبقي معك
+              </span>
+              <strong
+                className={`text-lg font-extrabold font-mono-tabular ${
+                  remaining < 0
+                    ? 'text-red-600 dark:text-red-400'
+                    : 'text-emerald-700 dark:text-emerald-400'
+                }`}
+              >
+                {formatMoney(remaining)}
+              </strong>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              className="px-6 py-2.5 text-sm font-bold text-white bg-[#6b102e] hover:bg-[#881337] rounded-xl"
+            >
+              حفظ التسوية
+            </button>
+            <button
+              type="button"
+              disabled={shareBusy}
+              onClick={handleShareImage}
+              className="px-5 py-2.5 text-sm font-bold border border-[#DDD4CA] dark:border-[#3A3035] bg-white dark:bg-[#1E191B] hover:bg-[#FAF8F5] dark:hover:bg-[#2A2226] rounded-xl inline-flex items-center gap-2"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>{shareBusy ? 'جاري تجهيز الصورة...' : 'مشاركة صورة التسوية'}</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Last 10 Settlements Table */}
+      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div>
+          <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+            التسويات المسجلة
+          </h2>
+          <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+            آخر 10 تسويات محفوظة في Google Sheets
+            {queuedRows.length ? ` · ${queuedRows.length} بانتظار المزامنة` : ''}
+          </p>
+        </div>
+
+        <div className="overflow-x-auto border border-[#E5DDD5] dark:border-[#2C2428] rounded-xl">
+          <table className="w-full text-start border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr className="bg-[#FAF8F5] dark:bg-[#1E191B] border-b border-[#E5DDD5] dark:border-[#2C2428] text-[11px] font-bold text-[#5E554F] dark:text-[#A89E96]">
+                <th className="py-3 px-3.5 text-start">التاريخ</th>
+                <th className="py-3 px-3.5 text-start">المندوب</th>
+                <th className="py-3 px-3.5 text-end">إجمالي المبلغ</th>
+                <th className="py-3 px-3.5 text-end">المصروف</th>
+                <th className="py-3 px-3.5 text-end">المتبقي</th>
+                <th className="py-3 px-3.5 text-end">الحالة</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
+              {allSettlements.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-xs text-[#6B625C]">
+                    لا توجد تسويات مسجلة بعد.
+                  </td>
+                </tr>
+              ) : (
+                allSettlements.map((s) => (
+                  <tr key={s.id} className="hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B]/60">
+                    <td className="py-3 px-3.5 font-mono-tabular whitespace-nowrap">
+                      {s.date}
+                    </td>
+                    <td className="py-3 px-3.5 font-semibold whitespace-nowrap">
+                      {s.repName}
+                    </td>
+                    <td className="py-3 px-3.5 text-end font-mono-tabular whitespace-nowrap">
+                      {formatMoney(s.totalCash)}
+                    </td>
+                    <td className="py-3 px-3.5 text-end font-mono-tabular whitespace-nowrap">
+                      {formatMoney(s.spent)}
+                    </td>
+                    <td className="py-3 px-3.5 text-end font-mono-tabular font-bold whitespace-nowrap">
+                      {formatMoney(s.remaining)}
+                    </td>
+                    <td className="py-3 px-3.5 text-end whitespace-nowrap">
+                      {s.localQueueItem ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                            {s.localQueueItem.status === 'failed'
+                              ? 'تعذرت المزامنة'
+                              : 'بانتظار المزامنة'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onRetryQueue(s.localQueueItem!.requestId)}
+                            className="px-2 py-1 text-[11px] font-bold bg-neutral-200 dark:bg-neutral-800 rounded"
+                          >
+                            إعادة
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRemoveQueue(s.localQueueItem!.requestId)}
+                            className="px-2 py-1 text-[11px] font-bold text-red-600"
+                          >
+                            إلغاء
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
+                          محفوظة في الشيت
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

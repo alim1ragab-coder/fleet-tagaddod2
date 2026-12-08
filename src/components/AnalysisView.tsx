@@ -1,0 +1,431 @@
+import {useState} from 'react';
+import {AlertCircle, MapPin, Share2} from 'lucide-react';
+import {LabSampleResult} from '../types';
+import {generateAndShareAnalysisImage} from '../utils/canvasShare';
+
+interface AnalysisViewProps {
+  repName: string;
+  savedClients: string[];
+  hasSavedClientLocation: (clientName: string) => boolean;
+  onRegisterClientLocation: (clientName: string) => Promise<boolean>;
+  onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
+}
+
+const cleanFloat = (v: number) => Math.round((Number(v || 0) + Number.EPSILON) * 1e9) / 1e9;
+
+export function AnalysisView({
+  repName,
+  savedClients,
+  hasSavedClientLocation,
+  onRegisterClientLocation,
+  onToast,
+}: AnalysisViewProps) {
+  const [clientName, setClientName] = useState('');
+  const [acids, setAcids] = useState('');
+  const [emptyWeight, setEmptyWeight] = useState('');
+  const [beforeBoil, setBeforeBoil] = useState('');
+  const [afterBoil, setAfterBoil] = useState('');
+  const [sedimentWeight, setSedimentWeight] = useState('');
+
+  const [calculatedResult, setCalculatedResult] = useState<LabSampleResult | null>(null);
+  const [validationError, setValidationError] = useState('');
+  const [shareBusy, setShareBusy] = useState(false);
+  const [locBusy, setLocBusy] = useState(false);
+  const [gpsWarning, setGpsWarning] = useState('');
+
+  const toNum = (raw: string) => {
+    const v = Number(raw);
+    return Number.isFinite(v) ? v : 0;
+  };
+
+  const validateLabInputs = (): string => {
+    const acidsRaw = acids.trim();
+    const emptyRaw = emptyWeight.trim();
+    const beforeRaw = beforeBoil.trim();
+    const afterRaw = afterBoil.trim();
+    const sedimentRaw = sedimentWeight.trim();
+
+    const acidsVal = toNum(acids);
+    const emptyVal = toNum(emptyWeight);
+    const beforeVal = toNum(beforeBoil);
+    const afterVal = toNum(afterBoil);
+    const sedimentVal = toNum(sedimentWeight);
+
+    if ([acidsVal, emptyVal, beforeVal, afterVal, sedimentVal].some((v) => v < 0)) {
+      return 'لا يمكن إدخال قيم سالبة في الأوزان أو الأحماض.';
+    }
+    if (acidsRaw && acidsVal > 100) {
+      return 'نسبة الأحماض غير منطقية (يجب أن تكون بين 0% و 100%).';
+    }
+    if (!emptyRaw || !beforeRaw) {
+      return 'من فضلك أدخل وزن البيكر فارغ ووزن البيكر مليان أولًا.';
+    }
+    if (beforeVal <= emptyVal) {
+      return 'خطأ في الأوزان: وزن البيكر مليان يجب أن يكون أكبر من وزن البيكر فارغ.';
+    }
+    if (afterRaw && afterVal > beforeVal) {
+      return 'خطأ في الأوزان: وزن البيكر بعد الغليان لا يمكن أن يكون أكبر من وزنه قبل الغليان.';
+    }
+    if (afterRaw && afterVal < emptyVal) {
+      return 'خطأ في الأوزان: وزن البيكر بعد الغليان أقل من وزن البيكر فارغ.';
+    }
+    if (sedimentRaw && sedimentVal < emptyVal) {
+      return 'خطأ في الأوزان: وزن الرواسب في البيكر أقل من وزن البيكر فارغ.';
+    }
+    if (sedimentRaw && sedimentVal > beforeVal) {
+      return 'خطأ في الأوزان: وزن الرواسب في البيكر أكبر من وزن البيكر مليان.';
+    }
+    if (sedimentRaw && afterRaw && sedimentVal > afterVal) {
+      return 'خطأ في الأوزان: وزن الرواسب في البيكر أكبر من وزن البيكر بعد الغليان.';
+    }
+    return '';
+  };
+
+  const computeAnalysis = (): LabSampleResult => {
+    const resolvedClient = clientName.trim() || 'عميل بدون اسم';
+    const acidsInput = toNum(acids);
+    const emptyVal = toNum(emptyWeight);
+    const beforeVal = toNum(beforeBoil);
+    const afterVal = toNum(afterBoil);
+    const sedimentVal = toNum(sedimentWeight);
+
+    const sampleDenom = cleanFloat(beforeVal - emptyVal);
+    const waterDiff = cleanFloat(beforeVal - afterVal);
+    const sedimentDiff = cleanFloat(sedimentVal - emptyVal);
+
+    const waterPct =
+      sampleDenom !== 0 ? Math.max(0, cleanFloat((waterDiff / sampleDenom) * 100)) : 0;
+    const sedimentPct =
+      sampleDenom !== 0 ? Math.max(0, cleanFloat((sedimentDiff / sampleDenom) * 100)) : 0;
+    const acidPct = Math.max(0, cleanFloat(acidsInput));
+
+    const acidPenalty = acidPct > 3 ? cleanFloat((acidPct - 3) * 10) : 0;
+    const wsSum = cleanFloat(waterPct + sedimentPct);
+    const wsPenalty = wsSum > 2 ? cleanFloat((wsSum - 2) * 10) : 0;
+    const deductionPerTon = Math.round(cleanFloat(acidPenalty + wsPenalty));
+
+    return {
+      clientName: resolvedClient,
+      emptyWeight: emptyVal,
+      beforeBoil: beforeVal,
+      afterBoil: afterVal,
+      sedimentWeight: sedimentVal,
+      waterPct,
+      sedimentPct,
+      acidPct,
+      deductionPerTon,
+    };
+  };
+
+  const result = calculatedResult;
+
+  const handleCalculate = () => {
+    const err = validateLabInputs();
+    if (err) {
+      setCalculatedResult(null);
+      setValidationError(err);
+      onToast(err, 'error', 5000);
+      return;
+    }
+    setValidationError('');
+    setCalculatedResult(computeAnalysis());
+    onToast('تم حساب نتائج التحليل.', 'success');
+  };
+
+  const handleShare = async () => {
+    const err = validateLabInputs();
+    if (err) {
+      setCalculatedResult(null);
+      setValidationError(err);
+      onToast(err, 'error', 5000);
+      return;
+    }
+    if (!calculatedResult) {
+      onToast('اضغط «احسب التحليل» أولًا قبل المشاركة.', 'warning');
+      return;
+    }
+    setShareBusy(true);
+    try {
+      const outcome = await generateAndShareAnalysisImage(
+        calculatedResult,
+        clientName.trim().length > 0,
+        repName
+      );
+      onToast(
+        outcome === 'shared'
+          ? 'تمت مشاركة صورة التحليل بنجاح.'
+          : 'تم حفظ صورة التحليل على الجهاز.',
+        'success'
+      );
+    } catch (error: any) {
+      onToast(error?.message || 'تعذر تجهيز صورة التحليل.', 'error', 6000);
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const handleSaveClientLocation = async () => {
+    const trimmed = clientName.trim();
+    if (!calculatedResult) {
+      onToast('احسب التحليل أولًا.', 'warning');
+      return;
+    }
+    if (!trimmed) {
+      onToast('اكتب اسم العميل أولًا.', 'warning');
+      return;
+    }
+    if (hasSavedClientLocation(trimmed)) {
+      onToast('هذا العميل مسجل بالفعل في دليل المواقع.', 'warning');
+      return;
+    }
+    setLocBusy(true);
+    setGpsWarning('');
+    try {
+      await onRegisterClientLocation(trimmed);
+    } catch (error: any) {
+      const msg =
+        error?.message ||
+        'افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات أو فعّل أذونات الموقع للتطبيق.';
+      setGpsWarning(msg);
+      onToast(msg, 'warning', 7000);
+    } finally {
+      setLocBusy(false);
+    }
+  };
+
+  const handleClear = () => {
+    setClientName('');
+    setAcids('');
+    setEmptyWeight('');
+    setBeforeBoil('');
+    setAfterBoil('');
+    setSedimentWeight('');
+    setCalculatedResult(null);
+    setValidationError('');
+    onToast('تم تفريغ حقول التحليل.', 'success');
+  };
+
+  const showSaveLocationPrompt =
+    Boolean(calculatedResult) &&
+    Boolean(clientName.trim()) &&
+    !hasSavedClientLocation(clientName.trim());
+
+  return (
+    <section className="max-w-[560px] mx-auto bg-[#ECEAEF] dark:bg-[#191417] border-[1.5px] border-[#7D0F2E] dark:border-[#9B1D42] rounded-[26px] p-5 sm:p-7 shadow-md space-y-4">
+      {/* Header Title + Subtle Divider */}
+      <div className="text-center pb-1">
+        <h2 className="text-2xl font-extrabold text-[#7D0F2E] dark:text-amber-400">
+          تحليل عينة
+        </h2>
+        <div className="mx-auto w-3/4 h-px bg-[#DFC7CF] dark:bg-[#3D252D] mt-2.5" />
+      </div>
+
+      {/* Stacked Top Fields: اسم العميل + الأحماض (%) */}
+      <div className="space-y-3">
+        <label className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
+          <span className="block">اسم العميل</span>
+          <input
+            type="text"
+            list="labClientsDatalist"
+            value={clientName}
+            onChange={(e) => {
+              setClientName(e.target.value);
+              setCalculatedResult(null);
+            }}
+            placeholder="اسم العميل"
+            className="w-full px-4 py-3 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+          />
+          <datalist id="labClientsDatalist">
+            {savedClients.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </label>
+
+        <label className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
+          <span className="block">الأحماض (%)</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            dir="ltr"
+            value={acids}
+            onChange={(e) => {
+              setAcids(e.target.value);
+              setCalculatedResult(null);
+              setValidationError('');
+            }}
+            placeholder="0"
+            className="w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-left text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+          />
+        </label>
+      </div>
+
+      {/* 2x2 Beaker Weights Panel */}
+      <div className="bg-[#E2D9DE] dark:bg-[#231B1F] rounded-2xl p-3 sm:p-3.5">
+        <div className="grid grid-cols-2 gap-3">
+          {[
+            {label: 'وزن البيكر فارغ', val: emptyWeight, setter: setEmptyWeight},
+            {label: 'وزن البيكر مليان', val: beforeBoil, setter: setBeforeBoil},
+            {label: 'وزن البيكر بعد الغليان', val: afterBoil, setter: setAfterBoil},
+            {label: 'وزن الرواسب في البيكر', val: sedimentWeight, setter: setSedimentWeight},
+          ].map((field) => (
+            <label
+              key={field.label}
+              className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl p-3 sm:p-3.5 flex flex-col items-center justify-between gap-2.5 text-center"
+            >
+              <span className="text-xs sm:text-[13px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] leading-snug">
+                {field.label}
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                dir="ltr"
+                value={field.val}
+                onChange={(e) => {
+                  field.setter(e.target.value);
+                  setCalculatedResult(null);
+                  setValidationError('');
+                }}
+                placeholder="0"
+                className="w-full py-2 px-3 text-center text-sm sm:text-base font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#1E191B] border border-[#DED9DF] dark:border-[#342A2E] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {validationError && (
+        <div
+          role="alert"
+          className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-bold text-red-700 dark:text-red-300 flex items-center gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{validationError}</span>
+        </div>
+      )}
+
+      {/* Centered Calculate Button */}
+      <div className="flex justify-center pt-0.5">
+        <button
+          type="button"
+          onClick={handleCalculate}
+          className="px-10 py-2.5 text-sm sm:text-base font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] rounded-2xl shadow-sm transition-colors"
+        >
+          احسب التحليل
+        </button>
+      </div>
+
+      {/* 3-Column Results Panel */}
+      <div className="bg-[#E2D9DE] dark:bg-[#231B1F] rounded-2xl p-3 grid grid-cols-3 gap-2.5 text-center">
+        <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
+          <span className="block text-[11px] sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
+            نسبة المياه
+          </span>
+          <b
+            dir="ltr"
+            className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
+          >
+            {result ? `${result.waterPct.toFixed(2)}%` : '0.00%'}
+          </b>
+        </div>
+        <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
+          <span className="block text-[11px] sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
+            نسبة الرواسب
+          </span>
+          <b
+            dir="ltr"
+            className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
+          >
+            {result ? `${result.sedimentPct.toFixed(2)}%` : '0.00%'}
+          </b>
+        </div>
+        <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
+          <span className="block text-[11px] sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
+            نسبة الأحماض
+          </span>
+          <b
+            dir="ltr"
+            className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
+          >
+            {result ? `${result.acidPct.toFixed(2)}%` : '0.00%'}
+          </b>
+        </div>
+      </div>
+
+      {/* Centered Burgundy Deduction Card */}
+      <div className="flex justify-center">
+        <div className="bg-[#7D0F2E] text-white rounded-2xl px-8 py-3.5 min-w-[220px] text-center shadow-md space-y-1">
+          <span className="block text-xs font-bold text-white/95">
+            الخصم بالطن (كجم/طن)
+          </span>
+          <b className="block text-2xl sm:text-3xl font-extrabold font-mono-tabular">
+            {result ? result.deductionPerTon : 0}
+          </b>
+        </div>
+      </div>
+
+      {/* Save Client Location Prompt (Harmonious Palette) */}
+      {showSaveLocationPrompt && (
+        <div className="p-3.5 rounded-2xl bg-[#E2D9DE] dark:bg-[#231B1F] border border-[#CBBBC4] dark:border-[#4D1E2F] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <span className="text-xs font-bold text-[#4D1022] dark:text-amber-200 flex items-center gap-1.5">
+              <MapPin className="w-4 h-4 text-[#7D0F2E] dark:text-amber-400 shrink-0" />
+              <span>العميل غير مسجل في دليل المواقع. سجّل موقعه الآن؟</span>
+            </span>
+            <button
+              type="button"
+              disabled={locBusy}
+              onClick={handleSaveClientLocation}
+              className="px-3.5 py-2 text-xs font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] disabled:opacity-50 rounded-xl whitespace-nowrap shrink-0"
+            >
+              {locBusy ? 'جاري الحفظ...' : 'تسجيل موقع العميل'}
+            </button>
+          </div>
+          {gpsWarning && (
+            <p className="text-[11px] font-bold text-[#7D0F2E] dark:text-amber-300 bg-white/75 dark:bg-[#191417] px-3 py-2 rounded-xl border border-[#7D0F2E]/30">
+              {gpsWarning}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Signature */}
+      <p
+        className="text-center text-[11px] font-bold text-[#4A433E] dark:text-[#A89E96]"
+        dir="ltr"
+      >
+        Programmed by .Ali Ragab - TAGADDOD
+      </p>
+
+      {/* Bottom Action Buttons Row */}
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <button
+          type="button"
+          disabled={shareBusy}
+          onClick={handleShare}
+          className="px-7 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] disabled:opacity-50 rounded-2xl inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
+        >
+          <Share2 className="w-4 h-4" />
+          <span>{shareBusy ? 'جاري تجهيز الصورة...' : 'مشاركة صورة التحليل'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleClear}
+          className="px-6 py-2.5 text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] bg-[#F6F5F8] dark:bg-[#261F23] hover:bg-[#EAE8EE] dark:hover:bg-[#32292E] border border-[#DEDAE0] dark:border-[#3A3035] rounded-2xl transition-colors"
+        >
+          تفريغ الحقول
+        </button>
+      </div>
+
+      {/* Footer Rule Note */}
+      <p className="text-center text-[11px] text-[#5E554F] dark:text-[#A89E96] leading-relaxed pt-1">
+        السماح للأحماض 3%، والسماح للمياه والرواسب معًا 2%. كل زيادة 1% تُحسب 10 كجم لكل طن.
+      </p>
+    </section>
+  );
+}

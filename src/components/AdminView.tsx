@@ -1,0 +1,864 @@
+import {useMemo, useState} from 'react';
+import {
+  BarChart3,
+  CheckCircle2,
+  DatabaseBackup,
+  Download,
+  KeyRound,
+  MapPin,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import {
+  Account,
+  AdminKpis,
+  ClientLocation,
+  ExtraDay,
+  MonthlySummaryRow,
+  Trip,
+} from '../types';
+import {FullBackupPayload, SafeMergeDiff} from '../utils/backupRestore';
+import {formatMoney, normalizePhone} from '../utils/sheetsApi';
+import {FleetAdminIcon} from './FleetIcons';
+
+interface AdminViewProps {
+  user: Account;
+  accounts: Account[];
+  allowance: number;
+  adminKpis: AdminKpis | null;
+  monthlySummary: MonthlySummaryRow[];
+  summaryMonth: string;
+  trips: Trip[];
+  extraDays: ExtraDay[];
+  queuedTrips: Trip[];
+  queuedLocations: ClientLocation[];
+  clientLocationsCount: number;
+  pendingExtraCount: number;
+  syncStatusMessage: string;
+  onChangeSummaryMonth: (month: string) => Promise<void>;
+  onSaveAllowance: (val: number) => Promise<boolean>;
+  onAddAccount: (payload: {
+    name: string;
+    phone: string;
+    role: 'rep' | 'admin';
+  }) => Promise<boolean>;
+  onResetPassword: (phone: string) => Promise<boolean>;
+  onDeleteAccount: (phone: string) => Promise<boolean>;
+  onSyncNow: () => Promise<boolean>;
+  onOpenPendingExtraReview: () => void;
+  onExportBackup: () => Promise<void>;
+  onPrepareRestoreBackup: (
+    file: File
+  ) => Promise<{backup: FullBackupPayload; diff: SafeMergeDiff}>;
+  onExecuteRestoreBackup: (
+    backup: FullBackupPayload,
+    diff: SafeMergeDiff,
+    onProgress: (done: number, total: number, label: string) => void
+  ) => Promise<{addedCount: number; skippedCount: number; failedCount: number}>;
+  onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
+}
+
+const PRIMARY_ADMIN_PHONE = '01276341407';
+
+export function AdminView({
+  user,
+  accounts,
+  allowance,
+  adminKpis,
+  monthlySummary,
+  summaryMonth,
+  trips,
+  extraDays,
+  queuedTrips,
+  queuedLocations,
+  clientLocationsCount,
+  pendingExtraCount,
+  syncStatusMessage,
+  onChangeSummaryMonth,
+  onSaveAllowance,
+  onAddAccount,
+  onResetPassword,
+  onDeleteAccount,
+  onSyncNow,
+  onOpenPendingExtraReview,
+  onExportBackup,
+  onPrepareRestoreBackup,
+  onExecuteRestoreBackup,
+  onToast,
+}: AdminViewProps) {
+  const [allowanceInput, setAllowanceInput] = useState(Number(allowance).toFixed(2));
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newRole, setNewRole] = useState<'rep' | 'admin'>('rep');
+  const [chartMetric, setChartMetric] = useState<'days' | 'allowance'>('days');
+  const [busy, setBusy] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<{
+    fileName: string;
+    backup: FullBackupPayload;
+    diff: SafeMergeDiff;
+  } | null>(null);
+  const [restoreProgress, setRestoreProgress] = useState<{
+    done: number;
+    total: number;
+    label: string;
+  } | null>(null);
+  const [lastRestoreResult, setLastRestoreResult] = useState<{
+    addedCount: number;
+    skippedCount: number;
+    failedCount: number;
+  } | null>(null);
+
+  const monthQueuedTrips = queuedTrips.filter(
+    (t) => !summaryMonth || String(t.date || '').slice(0, 7) === summaryMonth
+  );
+  const kpis = adminKpis || {
+    monthTripsCount: monthlySummary.reduce((s, r) => s + Number(r.days || 0), 0),
+    monthAllowanceTotal: monthlySummary.reduce((s, r) => s + Number(r.allowance || 0), 0),
+    locationsCount: clientLocationsCount,
+  };
+  const totalTrips = Number(kpis.monthTripsCount || 0) + monthQueuedTrips.length;
+  const totalAllowance =
+    Number(kpis.monthAllowanceTotal || 0) +
+    monthQueuedTrips.reduce((s, t) => s + Number(t.allowance || 0), 0);
+  const totalLocations =
+    Number(kpis.locationsCount ?? clientLocationsCount) + queuedLocations.length;
+
+  const repChartRows = useMemo(() => {
+    const map = new Map<string, {repName: string; repPhone: string; days: number; allowance: number}>();
+    for (const row of monthlySummary) {
+      const key = normalizePhone(row.repPhone) || row.repName;
+      map.set(key, {
+        repName: row.repName || row.repPhone,
+        repPhone: row.repPhone,
+        days: Number(row.days || 0),
+        allowance: Number(row.allowance || 0),
+      });
+    }
+    for (const qt of monthQueuedTrips) {
+      const key = normalizePhone(qt.ownerPhone || qt.repPhone) || qt.repName;
+      const prev = map.get(key) || {
+        repName: qt.repName || qt.ownerPhone || 'مندوب',
+        repPhone: qt.ownerPhone || '',
+        days: 0,
+        allowance: 0,
+      };
+      map.set(key, {
+        ...prev,
+        days: prev.days + 1,
+        allowance: prev.allowance + Number(qt.allowance || 0),
+      });
+    }
+    return [...map.values()].sort((a, b) =>
+      chartMetric === 'days' ? b.days - a.days : b.allowance - a.allowance
+    );
+  }, [monthlySummary, monthQueuedTrips, chartMetric]);
+
+  const maxRepValue = useMemo(() => {
+    const vals = repChartRows.map((r) => (chartMetric === 'days' ? r.days : r.allowance));
+    return Math.max(1, ...vals);
+  }, [repChartRows, chartMetric]);
+
+  const topPlaces = useMemo(() => {
+    const all = [...monthQueuedTrips, ...trips].filter(
+      (t) => !summaryMonth || String(t.date || '').slice(0, 7) === summaryMonth
+    );
+    const counts = new Map<string, number>();
+    for (const t of all) {
+      const place = String(t.place || '').trim();
+      if (!place) continue;
+      counts.set(place, (counts.get(place) || 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+  }, [monthQueuedTrips, trips, summaryMonth]);
+
+  const extraBreakdown = useMemo(() => {
+    const filtered = extraDays.filter(
+      (e) => !summaryMonth || String(e.date || '').slice(0, 7) === summaryMonth
+    );
+    return {
+      approved: filtered.filter((e) => e.status === 'approved').length,
+      pending: filtered.filter((e) => e.status === 'pending').length,
+      rejected: filtered.filter((e) => e.status === 'rejected').length,
+    };
+  }, [extraDays, summaryMonth]);
+
+  const currentIsPrimary = normalizePhone(user.phone) === PRIMARY_ADMIN_PHONE;
+
+  return (
+    <div className="space-y-6">
+      {/* KPIs Strip */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5">
+          <span className="text-xs font-semibold text-[#6B625C] dark:text-[#A89E96]">
+            رحلات الشهر
+          </span>
+          <strong className="mt-2 block text-2xl font-extrabold font-mono-tabular text-[#6b102e] dark:text-amber-400">
+            {totalTrips}
+          </strong>
+        </div>
+
+        <div className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5">
+          <span className="text-xs font-semibold text-[#6B625C] dark:text-[#A89E96]">
+            إجمالي بدلات الشهر
+          </span>
+          <strong className="mt-2 block text-2xl font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0]">
+            {formatMoney(totalAllowance)}
+          </strong>
+        </div>
+
+        <div className="bg-white dark:bg-[#161214] border border-red-200 dark:border-red-900/60 rounded-2xl p-5 flex flex-col justify-between gap-2">
+          <div>
+            <span className="text-xs font-semibold text-red-700 dark:text-red-400">
+              أيام إضافية للمراجعة
+            </span>
+            <strong className="mt-1 block text-2xl font-extrabold font-mono-tabular text-red-700 dark:text-red-400">
+              {pendingExtraCount}
+            </strong>
+          </div>
+          <button
+            type="button"
+            disabled={pendingExtraCount <= 0}
+            onClick={onOpenPendingExtraReview}
+            className="self-start px-3 py-1 text-[11px] font-bold bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-200 rounded-lg disabled:opacity-40"
+          >
+            مراجعة الآن
+          </button>
+        </div>
+
+        <div className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5">
+          <span className="text-xs font-semibold text-[#6B625C] dark:text-[#A89E96]">
+            مواقع العملاء المحفوظة
+          </span>
+          <strong className="mt-2 block text-2xl font-extrabold font-mono-tabular text-teal-700 dark:text-teal-400">
+            {totalLocations}
+          </strong>
+        </div>
+      </section>
+
+      {/* Feature #5: Monthly Performance Report & Visual Charts */}
+      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#EFEAE3] dark:border-[#2A2226]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-[#FDF2F6] dark:bg-[#2C141E] border border-[#F3D3DF] dark:border-[#4D1E2F] flex items-center justify-center text-[#6b102e] dark:text-amber-400">
+              <BarChart3 className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                تقرير الأداء الشهري والرسوم البيانية
+              </h2>
+              <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+                مقارنة نشاط المناديب وأكثر المناطق تجميعاً خلال الشهر
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="month"
+              value={summaryMonth}
+              onChange={(e) => onChangeSummaryMonth(e.target.value)}
+              className="px-3 py-1.5 text-xs font-mono-tabular font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
+            />
+            <div className="inline-flex rounded-lg border border-[#DDD4CA] dark:border-[#3A3035] overflow-hidden text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setChartMetric('days')}
+                className={`px-3 py-1.5 transition-colors ${
+                  chartMetric === 'days'
+                    ? 'bg-[#6b102e] text-white'
+                    : 'bg-transparent text-[#5E554F] dark:text-[#A89E96]'
+                }`}
+              >
+                الرحلات
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMetric('allowance')}
+                className={`px-3 py-1.5 transition-colors ${
+                  chartMetric === 'allowance'
+                    ? 'bg-[#6b102e] text-white'
+                    : 'bg-transparent text-[#5E554F] dark:text-[#A89E96]'
+                }`}
+              >
+                البدلات
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Rep Performance Horizontal Bar Chart */}
+          <div className="lg:col-span-7 space-y-3">
+            <h3 className="text-xs font-bold text-[#5E554F] dark:text-[#B5ABA3]">
+              أداء المناديب ({chartMetric === 'days' ? 'عدد الرحلات' : 'إجمالي بدل السفر'})
+            </h3>
+
+            {repChartRows.length === 0 ? (
+              <p className="text-xs text-[#6B625C] dark:text-[#A89E96] py-6 text-center bg-[#FAF8F5] dark:bg-[#1E191B] rounded-xl">
+                لا توجد رحلات مسجلة لهذا الشهر بعد.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {repChartRows.map((row) => {
+                  const val = chartMetric === 'days' ? row.days : row.allowance;
+                  const pct = Math.max(4, Math.round((val / maxRepValue) * 100));
+                  return (
+                    <div key={row.repPhone || row.repName} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+                          {row.repName}
+                        </span>
+                        <span className="font-mono-tabular font-bold text-[#6b102e] dark:text-amber-400 shrink-0">
+                          {row.days} رحلة · {formatMoney(row.allowance)}
+                        </span>
+                      </div>
+                      <div className="h-2.5 w-full bg-[#EFEAE3] dark:bg-[#261F23] rounded-full overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{
+                            width: `${pct}%`,
+                            background: 'linear-gradient(90deg, #6b102e, #d97706)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Top Regions + Extra Days Status Breakdown */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#ECE4DC] dark:border-[#2E262A] space-y-3">
+              <h3 className="text-xs font-bold text-[#1E1A18] dark:text-[#F5F2F0] flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-[#6b102e] dark:text-amber-400" />
+                <span>أكثر المناطق نشاطاً في الشهر</span>
+              </h3>
+              {topPlaces.length === 0 ? (
+                <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+                  تظهر المناطق هنا بعد مزامنة سجل الرحلات.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {topPlaces.map(([placeName, count]) => {
+                    const maxP = topPlaces[0][1] || 1;
+                    const pPct = Math.max(8, Math.round((count / maxP) * 100));
+                    return (
+                      <div key={placeName} className="space-y-1 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold truncate">{placeName}</span>
+                          <span className="font-mono-tabular font-bold text-[#6b102e] dark:text-amber-400">
+                            {count}
+                          </span>
+                        </div>
+                        <div className="h-1.5 bg-[#E7DFD5] dark:bg-[#2E262A] rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-teal-600 dark:bg-teal-400 rounded-full"
+                            style={{width: `${pPct}%`}}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#ECE4DC] dark:border-[#2E262A] space-y-2.5">
+              <h3 className="text-xs font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+                ملخص حالات الأيام الإضافية
+              </h3>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900">
+                  <span className="block text-[10px] text-emerald-800 dark:text-emerald-300">
+                    مقبول
+                  </span>
+                  <strong className="text-sm font-extrabold font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                    {extraBreakdown.approved}
+                  </strong>
+                </div>
+                <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900">
+                  <span className="block text-[10px] text-amber-800 dark:text-amber-300">
+                    معلّق
+                  </span>
+                  <strong className="text-sm font-extrabold font-mono-tabular text-amber-700 dark:text-amber-400">
+                    {extraBreakdown.pending}
+                  </strong>
+                </div>
+                <div className="p-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900">
+                  <span className="block text-[10px] text-red-800 dark:text-red-300">
+                    مرفوض
+                  </span>
+                  <strong className="text-sm font-extrabold font-mono-tabular text-red-700 dark:text-red-400">
+                    {extraBreakdown.rejected}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Default Allowance */}
+        <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            <FleetAdminIcon className="w-5 h-5 text-[#6b102e] dark:text-amber-400" />
+            <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+              بدل السفر الافتراضي
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex-1 min-w-[180px] space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
+              <span>قيمة البدل (جنيه)</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={allowanceInput}
+                onChange={(e) => setAllowanceInput(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                const val = Number(allowanceInput);
+                if (!Number.isFinite(val) || val < 0) {
+                  onToast('أدخل قيمة بدل صحيحة.', 'warning');
+                  return;
+                }
+                setBusy(true);
+                try {
+                  await onSaveAllowance(val);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="px-5 py-2.5 text-xs sm:text-sm font-bold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl h-[42px]"
+            >
+              حفظ البدل
+            </button>
+          </div>
+        </section>
+
+        {/* Sync Control */}
+        <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div>
+            <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+              مزامنة البيانات
+            </h2>
+            <p className="mt-1.5 text-xs text-[#6B625C] dark:text-[#A89E96] bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] rounded-xl p-3">
+              {syncStatusMessage}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onSyncNow}
+            className="self-start px-4 py-2 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl inline-flex items-center gap-1.5 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B]"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>مزامنة الآن</span>
+          </button>
+        </section>
+      </div>
+
+      {/* Add Account Form */}
+      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-center gap-2.5">
+          <UserPlus className="w-5 h-5 text-[#6b102e] dark:text-amber-400" />
+          <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+            إضافة مندوب أو مشرف
+          </h2>
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const phone = normalizePhone(newPhone);
+            if (!newName.trim() || phone.length < 10) {
+              onToast('أدخل اسمًا ورقم تليفون صحيحًا.', 'warning');
+              return;
+            }
+            setBusy(true);
+            try {
+              const ok = await onAddAccount({
+                name: newName.trim(),
+                phone,
+                role: newRole,
+              });
+              if (ok) {
+                setNewName('');
+                setNewPhone('');
+              }
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
+        >
+          <label className="space-y-1.5 text-xs font-bold">
+            <span>الاسم</span>
+            <input
+              type="text"
+              required
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="اسم المندوب"
+              className="w-full px-3 py-2 text-sm bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+            />
+          </label>
+          <label className="space-y-1.5 text-xs font-bold">
+            <span>رقم التليفون</span>
+            <input
+              type="tel"
+              inputMode="numeric"
+              required
+              value={newPhone}
+              onChange={(e) => setNewPhone(e.target.value)}
+              placeholder="01xxxxxxxxx"
+              className="w-full px-3 py-2 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+            />
+          </label>
+          <label className="space-y-1.5 text-xs font-bold">
+            <span>نوع الحساب</span>
+            <select
+              value={newRole}
+              onChange={(e) => setNewRole(e.target.value as 'rep' | 'admin')}
+              className="w-full px-3 py-2 text-sm bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+            >
+              <option value="rep">مندوب</option>
+              <option value="admin">مشرف</option>
+            </select>
+          </label>
+          <button
+            type="submit"
+            disabled={busy}
+            className="px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl h-[38px]"
+          >
+            إضافة الحساب
+          </button>
+        </form>
+      </section>
+
+      {/* Registered Accounts List */}
+      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
+        <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+          الحسابات المسجلة ({accounts.length})
+        </h2>
+
+        <ul className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
+          {accounts.map((account) => {
+            const isPrimary = normalizePhone(account.phone) === PRIMARY_ADMIN_PHONE;
+            const lockReset =
+              (isPrimary && !currentIsPrimary) ||
+              (account.role === 'admin' && !currentIsPrimary);
+            const lockDelete =
+              normalizePhone(account.phone) === normalizePhone(user.phone) ||
+              isPrimary ||
+              (account.role === 'admin' && !currentIsPrimary);
+
+            return (
+              <li
+                key={account.id}
+                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  {account.avatar ? (
+                    <img
+                      src={account.avatar}
+                      alt=""
+                      className="w-9 h-9 rounded-full object-cover border border-[#DDD4CA] shrink-0"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 font-bold text-xs flex items-center justify-center shrink-0">
+                      {account.name.slice(0, 2)}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+                      {account.name}
+                    </p>
+                    <p className="text-xs text-[#6B625C] dark:text-[#A89E96] font-mono-tabular">
+                      {account.phone} · {account.role === 'admin' ? 'مشرف' : 'مندوب'}
+                      {account.firstLogin ? ' · يحتاج لإنشاء رقم سري' : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={lockReset}
+                    onClick={async () => {
+                      if (
+                        !confirm(
+                          `سيتم إلغاء كلمة سر ${account.name}. عند الدخول التالي سيتعين عليه تعيين كلمة سر جديدة. هل تريد المتابعة؟`
+                        )
+                      )
+                        return;
+                      await onResetPassword(account.phone);
+                    }}
+                    className="px-3 py-1.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg inline-flex items-center gap-1 disabled:opacity-40"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>تصفير الرقم السري</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={lockDelete}
+                    onClick={async () => {
+                      if (!confirm(`تأكيد حذف حساب ${account.name}؟`)) return;
+                      await onDeleteAccount(account.phone);
+                    }}
+                    className="px-3 py-1.5 text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300 rounded-lg inline-flex items-center gap-1 disabled:opacity-40"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>حذف</span>
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      {/* Admin Backup & Safe Merge Restore */}
+      <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/30 dark:border-[#881337] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border border-[#6b102e]/20 flex items-center justify-center shrink-0">
+              <DatabaseBackup className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                النسخ الاحتياطي ونقل البيانات (دمج آمن)
+              </h2>
+              <p className="text-xs text-[#6B625C] dark:text-[#A89E96] mt-0.5">
+                تصدير نسخة كاملة من الحسابات والرحلات والأيام الإضافية والتسويات والمواقع، أو استرجاعها لبرنامج آخر — إضافة غير الموجود فقط دون استبدال الموجود.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            disabled={backupBusy || restoreBusy}
+            onClick={async () => {
+              setBackupBusy(true);
+              try {
+                await onExportBackup();
+              } finally {
+                setBackupBusy(false);
+              }
+            }}
+            className="py-3 px-4 text-xs sm:text-sm font-extrabold text-white bg-gradient-to-l from-[#6b102e] to-[#881337] hover:opacity-95 disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-2 shadow-sm min-h-[46px]"
+          >
+            <Download className="w-4 h-4 text-amber-300" />
+            <span>{backupBusy ? 'جاري تجهيز النسخة الاحتياطية...' : 'عمل نسخة احتياطية كاملة (JSON)'}</span>
+          </button>
+
+          <label
+            className={`py-3 px-4 text-xs sm:text-sm font-extrabold border-2 border-dashed border-[#6b102e]/40 dark:border-amber-400/40 bg-[#FDF2F6]/60 dark:bg-[#2C141E]/50 text-[#6b102e] dark:text-amber-300 hover:bg-[#FDF2F6] dark:hover:bg-[#2C141E] rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer min-h-[46px] ${
+              backupBusy || restoreBusy ? 'opacity-50 pointer-events-none' : ''
+            }`}
+          >
+            <Upload className="w-4 h-4" />
+            <span>استرجاع نسخة احتياطية (دمج آمن)</span>
+            <input
+              type="file"
+              accept=".json,application/json"
+              disabled={backupBusy || restoreBusy}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                setLastRestoreResult(null);
+                setBackupBusy(true);
+                try {
+                  const prepared = await onPrepareRestoreBackup(file);
+                  setPendingRestore({
+                    fileName: file.name,
+                    ...prepared,
+                  });
+                } catch (err: any) {
+                  onToast(err?.message || 'تعذر قراءة ملف النسخة الاحتياطية.', 'error', 6000);
+                } finally {
+                  setBackupBusy(false);
+                }
+              }}
+              className="hidden"
+            />
+          </label>
+        </div>
+
+        {/* Safe Merge Preview Panel */}
+        {pendingRestore && (() => {
+          const d = pendingRestore.diff;
+          const totalNew =
+            d.newAccounts.length +
+            d.newLocations.length +
+            d.newTrips.length +
+            d.newExtraDays.length +
+            d.newSettlements.length +
+            d.newDailyClosings.length +
+            d.newBasculeEntries.length;
+          const totalSkipped =
+            d.skippedCounts.accounts +
+            d.skippedCounts.locations +
+            d.skippedCounts.trips +
+            d.skippedCounts.extraDays +
+            d.skippedCounts.settlements +
+            d.skippedCounts.dailyClosings +
+            d.skippedCounts.basculeEntries;
+
+          return (
+            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-[#6b102e] dark:text-amber-300">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>معاينة الدمج الآمن — {pendingRestore.fileName}</span>
+                </div>
+                {!restoreBusy && (
+                  <button
+                    type="button"
+                    onClick={() => setPendingRestore(null)}
+                    className="p-1 text-[#6B625C] hover:text-[#1E1A18] dark:hover:text-white rounded-lg"
+                    aria-label="إلغاء المعاينة"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                <div className="p-2.5 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428]">
+                  <span className="text-[#6B625C] dark:text-[#A89E96] block">حسابات جديدة</span>
+                  <strong className="text-sm font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                    +{d.newAccounts.length}
+                  </strong>
+                  <span className="text-[10px] text-[#857A72] block">تخطي {d.skippedCounts.accounts}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428]">
+                  <span className="text-[#6B625C] dark:text-[#A89E96] block">رحلات جديدة</span>
+                  <strong className="text-sm font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                    +{d.newTrips.length}
+                  </strong>
+                  <span className="text-[10px] text-[#857A72] block">تخطي {d.skippedCounts.trips}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428]">
+                  <span className="text-[#6B625C] dark:text-[#A89E96] block">مواقع عملاء جديدة</span>
+                  <strong className="text-sm font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                    +{d.newLocations.length}
+                  </strong>
+                  <span className="text-[10px] text-[#857A72] block">تخطي {d.skippedCounts.locations}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428]">
+                  <span className="text-[#6B625C] dark:text-[#A89E96] block">إضافي / تسويات / محلي</span>
+                  <strong className="text-sm font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                    +{d.newExtraDays.length + d.newSettlements.length + d.newDailyClosings.length + d.newBasculeEntries.length}
+                  </strong>
+                  <span className="text-[10px] text-[#857A72] block">
+                    تخطي {d.skippedCounts.extraDays + d.skippedCounts.settlements + d.skippedCounts.dailyClosings + d.skippedCounts.basculeEntries}
+                  </span>
+                </div>
+              </div>
+
+              {restoreProgress && (
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-[11px] font-bold text-[#6b102e] dark:text-amber-300">
+                    <span>{restoreProgress.label}</span>
+                    <span className="font-mono-tabular">
+                      {restoreProgress.done} / {restoreProgress.total}
+                    </span>
+                  </div>
+                  <div className="w-full h-2.5 rounded-full bg-[#E5DDD5] dark:bg-[#2C2428] overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-600 transition-all duration-200 rounded-full"
+                      style={{
+                        width: `${
+                          restoreProgress.total > 0
+                            ? Math.min(100, Math.round((restoreProgress.done / restoreProgress.total) * 100))
+                            : 100
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] font-semibold text-[#5E554F] dark:text-[#B5ABA3]">
+                  {totalNew > 0
+                    ? `سيتم إضافة ${totalNew} سجل جديد وتخطي ${totalSkipped} سجل موجود مسبقاً دون المساس به.`
+                    : `جميع السجلات (${totalSkipped}) موجودة بالفعل — لا توجد بيانات جديدة للدمج.`}
+                </span>
+                <div className="flex items-center gap-2">
+                  {totalNew > 0 && (
+                    <button
+                      type="button"
+                      disabled={restoreBusy}
+                      onClick={async () => {
+                        setRestoreBusy(true);
+                        setRestoreProgress({done: 0, total: totalNew, label: 'بدء الدمج الآمن...'});
+                        try {
+                          const res = await onExecuteRestoreBackup(
+                            pendingRestore.backup,
+                            pendingRestore.diff,
+                            (done, total, label) => setRestoreProgress({done, total, label})
+                          );
+                          setLastRestoreResult(res);
+                          setPendingRestore(null);
+                          setRestoreProgress(null);
+                        } finally {
+                          setRestoreBusy(false);
+                        }
+                      }}
+                      className="px-4 py-2 text-xs font-extrabold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl"
+                    >
+                      {restoreBusy ? 'جاري الدمج...' : 'تأكيد الدمج الآمن الآن'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={restoreBusy}
+                    onClick={() => setPendingRestore(null)}
+                    className="px-3 py-2 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                  >
+                    إغلاق
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {lastRestoreResult && (
+          <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-900 text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>
+              اكتمل الدمج الآمن: تمت إضافة {lastRestoreResult.addedCount} سجل جديد، وتخطي{' '}
+              {lastRestoreResult.skippedCount} سجل موجود مسبقاً
+              {lastRestoreResult.failedCount > 0
+                ? `، وتعذر إرسال ${lastRestoreResult.failedCount} سجل.`
+                : '.'}
+            </span>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
