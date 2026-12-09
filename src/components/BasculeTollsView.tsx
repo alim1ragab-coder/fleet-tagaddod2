@@ -20,6 +20,7 @@ import {
   BasculeTollEntry,
   BasculeTollLedger,
   ProofPhotoItem,
+  Settlement,
   TollExpenseItem,
 } from '../types';
 import {
@@ -40,6 +41,7 @@ interface BasculeTollsViewProps {
   repName: string;
   savedClients: string[];
   ledger: BasculeTollLedger;
+  sheetCustodySettlements?: Settlement[];
   onSetFixedCustody: (amount: number) => void;
   onTopUpCustody: (amount: number) => void;
   onAddEntry: (entry: BasculeTollEntry) => void;
@@ -201,6 +203,7 @@ export function BasculeTollsView({
   repName,
   savedClients,
   ledger,
+  sheetCustodySettlements = [],
   onSetFixedCustody,
   onTopUpCustody,
   onAddEntry,
@@ -1273,6 +1276,82 @@ export function BasculeTollsView({
           </div>
         )}
       </section>
+
+      {/* Synced Custody Settlements from Google Sheets */}
+      {sheetCustodySettlements.length > 0 && (
+        <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                سجل العهدة المحفوظ في Google Sheets ({sheetCustodySettlements.length})
+              </h3>
+              <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+                آخر حركات البسكول والكارتات وتغذية العهدة المتزامنة سحابياً
+              </p>
+            </div>
+          </div>
+
+          <div className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
+            {sheetCustodySettlements.map((s) => (
+              <div key={s.id} className="py-3 space-y-1.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono-tabular font-bold text-[#6b102e] dark:text-amber-400">
+                      {s.date}
+                    </span>
+                    <span className="font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+                      {s.repName}
+                    </span>
+                    {s.receivedToday > 0 && (
+                      <span className="text-emerald-700 dark:text-emerald-400 font-bold font-mono-tabular">
+                        + تغذية {formatMoney(s.receivedToday)} ج
+                      </span>
+                    )}
+                    {s.spent > 0 && (
+                      <span className="text-rose-700 dark:text-rose-400 font-bold font-mono-tabular">
+                        - منصرف {formatMoney(s.spent)} ج
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-mono-tabular font-extrabold text-emerald-700 dark:text-emerald-400">
+                    المتبقي: {formatMoney(s.remaining)} ج
+                  </span>
+                </div>
+
+                {Array.isArray(s.expenses) && s.expenses.length > 0 && (
+                  <div className="flex flex-wrap gap-2 text-[11px] text-[#5E554F] dark:text-[#B5ABA3]">
+                    {s.expenses.map((exp, idx) => (
+                      <span
+                        key={`${s.id}_e_${idx}`}
+                        className="px-2 py-1 rounded-lg bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] inline-flex items-center gap-1.5"
+                      >
+                        <span>
+                          {exp.type === 'cards' ? 'كارتات' : 'بسكول'} {exp.name}:{' '}
+                          <strong className="font-mono-tabular">{formatMoney(exp.amount)} ج</strong>
+                        </span>
+                        {Array.isArray(exp.proofImages) &&
+                          exp.proofImages.map((img, iIdx) =>
+                            img.url ? (
+                              <a
+                                key={`${s.id}_img_${idx}_${iIdx}`}
+                                href={img.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[#6b102e] dark:text-amber-300 underline font-bold"
+                              >
+                                صورة {iIdx + 1}
+                              </a>
+                            ) : null
+                          )}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Proof Image Lightbox */}
       {lightboxImg && (

@@ -57,15 +57,17 @@ import {
   Trip,
 } from './types';
 import {
+  AnyBackupPayload,
   computeSafeMergeDiff,
   downloadBackupJson,
-  FullBackupPayload,
   parseAndValidateBackup,
   SafeMergeDiff,
+  SheetsBackupPayload,
 } from './utils/backupRestore';
 import {exportExtraDaysExcelReport, exportTripsExcelReport} from './utils/excelExport';
 import {
   APP_CONFIG,
+  apiGet,
   apiPost,
   compareAppVersions,
   getCurrentAppVersion,
@@ -84,6 +86,9 @@ const EMPTY_STATE: AppState = {
   trips: [],
   extraDays: [],
   settlements: [],
+  custodySettlements: [],
+  closeDays: [],
+  custodyBalances: {},
   monthlySummary: [],
   summaryMonth: getTodayDateString().slice(0, 7),
   adminKpis: null,
@@ -343,12 +348,22 @@ export default function App() {
         ).map((item: ExtraDay) => ({...item, status: item.status || 'pending'}));
         const pendingExtraDays = extraDays.filter((item) => item.status === 'pending');
 
+        const nextCustodyBalances: Record<string, number> =
+          data.custodyBalances && typeof data.custodyBalances === 'object'
+            ? data.custodyBalances
+            : {};
+
         const nextState: AppState = {
           user: data.user,
           accounts: Array.isArray(data.accounts) ? data.accounts : [],
           trips,
           extraDays,
           settlements: Array.isArray(data.settlements) ? data.settlements : [],
+          custodySettlements: Array.isArray(data.custodySettlements)
+            ? data.custodySettlements
+            : [],
+          closeDays: Array.isArray(data.closeDays) ? data.closeDays : [],
+          custodyBalances: nextCustodyBalances,
           monthlySummary: Array.isArray(data.monthlySummary) ? data.monthlySummary : [],
           summaryMonth: String(data.summaryMonth || summaryMonth),
           adminKpis: data.adminKpis || null,
@@ -368,6 +383,34 @@ export default function App() {
           allowance: Number.isFinite(Number(data.allowance)) ? Number(data.allowance) : 50,
         };
         setState(nextState);
+
+        // Sync user's custody balance from Google Sheets when no local custody mutation is queued
+        const userPhone = normalizePhone(data.user?.phone);
+        const hasPendingCustody = queueRef.current.some(
+          (q) =>
+            normalizePhone(q.userPhone) === userPhone &&
+            q.action === 'add_settlement' &&
+            q.payload?.isCustody === true &&
+            q.status === 'queued'
+        );
+        if (
+          !hasPendingCustody &&
+          userPhone &&
+          Object.prototype.hasOwnProperty.call(nextCustodyBalances, userPhone) &&
+          Number.isFinite(Number(nextCustodyBalances[userPhone]))
+        ) {
+          const serverBal = Number(nextCustodyBalances[userPhone]);
+          setBasculeLedger((prev) => {
+            if (prev.currentBalance === serverBal) return prev;
+            const next = {...prev, currentBalance: serverBal};
+            try {
+              localStorage.setItem(getBasculeLedgerKey(userPhone), JSON.stringify(next));
+            } catch {
+              // Ignore quota
+            }
+            return next;
+          });
+        }
         setRecordsSyncReady(true);
         setRecordsSyncError('');
         const timeStr = new Date().toLocaleTimeString('ar-EG', {
@@ -436,8 +479,23 @@ export default function App() {
         );
 
         try {
+          const isCustodyWithImages =
+            item.action === 'add_settlement' &&
+            item.payload?.isCustody === true &&
+            Array.isArray(item.payload?.expenses) &&
+            item.payload.expenses.some(
+              (exp: any) => Array.isArray(exp?.proofImages) && exp.proofImages.length > 0
+            );
           const result = await queueServerMutation(() =>
-            apiPost<any>(item.action, item.payload, token, item.requestId)
+            apiPost<any>(
+              item.action,
+              item.payload,
+              token,
+              item.requestId,
+              isCustodyWithImages
+                ? {sendTimeoutMs: 45000, maxPollAttempts: 45}
+                : undefined
+            )
           );
           setMutationQueue((prev) =>
             prev.filter((q) => q.requestId !== item.requestId)
@@ -451,8 +509,15 @@ export default function App() {
             showToast('تم تسجيل الرحلة في Google Sheets.', 'success');
           } else if (item.action === 'add_extra_day') {
             showToast('تم تسجيل اليوم الإضافي وهو الآن تحت مراجعة المشرف.', 'success');
+          } else if (item.action === 'add_close_day') {
+            showToast('تم حفظ تقفيل اليوم في Google Sheets.', 'success');
           } else if (item.action === 'add_settlement') {
-            showToast('تم حفظ تسوية العهدة في Google Sheets.', 'success');
+            showToast(
+              item.payload?.isCustody
+                ? 'تم حفظ مصاريف البسكول والعهدة في Google Sheets.'
+                : 'تم حفظ تسوية العهدة في Google Sheets.',
+              'success'
+            );
           } else if (item.action === 'add_location') {
             showToast('تم حفظ موقع العميل في Google Sheets.', 'success');
           }
@@ -526,11 +591,15 @@ export default function App() {
       const msg =
         action === 'add_trip'
           ? 'تم حفظ الرحلة على الجهاز؛ بانتظار مزامنتها مع Google Sheets.'
-          : action === 'add_settlement'
-            ? 'تم حفظ التسوية على الجهاز؛ ستُزامَن مع Google Sheets عند عودة الإنترنت.'
-            : action === 'add_location'
-              ? 'تم حفظ موقع العميل على الجهاز؛ سيُزامَن مع Google Sheets عند عودة الإنترنت.'
-              : 'تم حفظ الطلب؛ حالته معلّقة لحين تأكيده في Google Sheets.';
+          : action === 'add_close_day'
+            ? 'تم حفظ تقفيل اليوم وجاري مزامنته مع Google Sheets.'
+            : action === 'add_settlement'
+              ? payload?.isCustody
+                ? 'تم حفظ حركة العهدة محلياً وجاري مزامنتها مع Google Sheets.'
+                : 'تم حفظ التسوية على الجهاز؛ ستُزامَن مع Google Sheets عند عودة الإنترنت.'
+              : action === 'add_location'
+                ? 'تم حفظ موقع العميل على الجهاز؛ سيُزامَن مع Google Sheets عند عودة الإنترنت.'
+                : 'تم حفظ الطلب؛ حالته معلّقة لحين تأكيده في Google Sheets.';
       showToast(msg, 'warning', 3200);
 
       if (navigator.onLine) {
@@ -761,38 +830,47 @@ export default function App() {
       return;
     }
     try {
-      const [allTrips, allExtraDays] = await Promise.all([
-        fetchAllTrips('2020-01-01', '2035-12-31'),
-        fetchAllExtraDays('2020-01-01', '2035-12-31'),
-      ]);
-      const payload: FullBackupPayload = {
-        format: 'tagaddod-fleet-backup-v1',
-        exportedAt: new Date().toISOString(),
-        exportedBy: stateRef.current.user?.name || stateRef.current.user?.phone || 'admin',
-        allowance: stateRef.current.allowance,
-        accounts: stateRef.current.accounts,
-        trips: allTrips,
-        extraDays: allExtraDays,
-        settlements: stateRef.current.settlements,
-        clientLocations: stateRef.current.clientLocations,
-        dailyClosings,
-        basculeLedger,
+      const token = sessionToken();
+      const prep = await apiPost<{ok: boolean; backupToken: string; error?: string}>(
+        'prepare_backup',
+        {},
+        token,
+        '',
+        {sendTimeoutMs: 45000, maxPollAttempts: 45}
+      );
+      if (!prep?.ok || !prep.backupToken) {
+        throw new Error(prep?.error || 'تعذر تجهيز النسخة الاحتياطية على الخادم.');
+      }
+      const dl = await apiGet<{ok: boolean; backup?: SheetsBackupPayload; error?: string}>(
+        {action: 'download_backup', backupToken: prep.backupToken},
+        45000
+      );
+      if (!dl?.ok || !dl.backup) {
+        throw new Error(dl?.error || 'تعذر تنزيل ملف النسخة الاحتياطية.');
+      }
+      const payload: SheetsBackupPayload = {
+        ...dl.backup,
+        localData: {
+          dailyClosings,
+          basculeLedger,
+        },
       };
       const filename = downloadBackupJson(payload);
+      const d = payload.data;
       showToast(
-        `تم تصدير النسخة الاحتياطية (${filename}): ${allTrips.length} رحلة، ${stateRef.current.accounts.length} حساب، ${stateRef.current.clientLocations.length} موقع.`,
+        `تم تصدير النسخة الاحتياطية (${filename}): ${d.accounts.length} حساب، ${d.trips.length} رحلة، ${d.closeDays.length} تقفيل، ${d.clientLocations.length} موقع.`,
         'success',
-        6000
+        6500
       );
     } catch (err: any) {
       showToast(err?.message || 'تعذر إنشاء النسخة الاحتياطية.', 'error', 6000);
     }
-  }, [basculeLedger, dailyClosings, fetchAllExtraDays, fetchAllTrips, showToast]);
+  }, [basculeLedger, dailyClosings, showToast]);
 
   const handlePrepareRestoreBackup = useCallback(
     async (
       file: File
-    ): Promise<{backup: FullBackupPayload; diff: SafeMergeDiff}> => {
+    ): Promise<{backup: AnyBackupPayload; diff: SafeMergeDiff}> => {
       if (!navigator.onLine) {
         throw new Error('اتصل بالإنترنت أولاً لمقارنة النسخة الاحتياطية مع السجلات الحالية.');
       }
@@ -806,7 +884,9 @@ export default function App() {
         accounts: stateRef.current.accounts,
         trips: allTrips,
         extraDays: allExtraDays,
+        closeDays: stateRef.current.closeDays,
         settlements: stateRef.current.settlements,
+        custodySettlements: stateRef.current.custodySettlements,
         clientLocations: stateRef.current.clientLocations,
         dailyClosings,
         basculeLedger,
@@ -818,165 +898,228 @@ export default function App() {
 
   const handleExecuteRestoreBackup = useCallback(
     async (
-      backup: FullBackupPayload,
+      backup: AnyBackupPayload,
       diff: SafeMergeDiff,
       onProgress: (done: number, total: number, label: string) => void
     ): Promise<{addedCount: number; skippedCount: number; failedCount: number}> => {
-      const skippedCount =
-        diff.skippedCounts.accounts +
-        diff.skippedCounts.locations +
-        diff.skippedCounts.trips +
-        diff.skippedCounts.extraDays +
-        diff.skippedCounts.settlements +
-        diff.skippedCounts.dailyClosings +
-        diff.skippedCounts.basculeEntries;
-
-      const total =
-        diff.newAccounts.length +
-        diff.newLocations.length +
-        diff.newTrips.length +
-        diff.newExtraDays.length +
-        diff.newSettlements.length +
-        diff.newDailyClosings.length +
-        diff.newBasculeEntries.length;
-
-      let done = 0;
+      const token = sessionToken();
       let addedCount = 0;
+      let skippedCount = 0;
       let failedCount = 0;
 
-      const step = (label: string) => {
-        done += 1;
-        onProgress(done, total, label);
-      };
+      if (backup.format === 'tagaddod-sheets-backup') {
+        const localTotal = diff.newDailyClosings.length + diff.newBasculeEntries.length;
+        const totalSteps = 1 + localTotal;
+        onProgress(0, totalSteps, 'جاري الدمج الآمن على خادم Google Sheets...');
 
-      const token = sessionToken();
+        const serverPayload = {
+          format: backup.format,
+          schemaVersion: backup.schemaVersion,
+          exportedAt: backup.exportedAt,
+          data: backup.data,
+        };
 
-      await queueServerMutation(async () => {
-        for (const acc of diff.newAccounts) {
-          try {
-            await apiPost(
-              'add_account',
-              {name: acc.name, phone: acc.phone, role: acc.role},
-              token
-            );
-            addedCount += 1;
-          } catch {
-            failedCount += 1;
-          }
-          step(`إضافة حساب: ${acc.name}`);
+        const res = await queueServerMutation(() =>
+          apiPost<{
+            ok: boolean;
+            counts?: Record<string, {imported?: number; skipped?: number; updated?: number}>;
+            error?: string;
+          }>('import_backup', serverPayload, token, '', {
+            sendTimeoutMs: 45000,
+            maxPollAttempts: 45,
+          })
+        );
+
+        if (res?.counts) {
+          Object.values(res.counts).forEach((c) => {
+            addedCount += Number(c?.imported || 0) + Number(c?.updated || 0);
+            skippedCount += Number(c?.skipped || 0);
+          });
         }
+        onProgress(1, totalSteps, 'اكتمل الدمج السحابي على Google Sheets');
 
-        for (const loc of diff.newLocations) {
-          try {
-            await apiPost(
-              'add_location',
-              {
-                clientName: loc.clientName,
-                place: loc.place || '',
-                mapsUrl: loc.mapsUrl,
-                lat: loc.lat != null ? String(loc.lat) : '',
-                lng: loc.lng != null ? String(loc.lng) : '',
-                notes: loc.notes || '',
-              },
-              token
-            );
-            addedCount += 1;
-          } catch {
-            failedCount += 1;
-          }
-          step(`إضافة موقع: ${loc.clientName}`);
+        if (diff.newDailyClosings.length > 0) {
+          setDailyClosings((prev) => {
+            const existingIds = new Set(prev.map((c) => c.id));
+            const additions = diff.newDailyClosings.filter((c) => !existingIds.has(c.id));
+            return [...additions, ...prev];
+          });
+          addedCount += diff.newDailyClosings.length;
         }
+        skippedCount += diff.skippedCounts.dailyClosings;
 
-        for (const trip of diff.newTrips) {
-          try {
-            await apiPost(
-              'add_trip',
-              {
-                date: trip.date,
-                place: trip.place,
-                client: trip.client,
-                allowance: Number(trip.allowance || stateRef.current.allowance),
-                repPhone: normalizePhone(trip.ownerPhone || trip.repPhone),
-                timestamp: trip.timestamp || new Date().toISOString(),
-              },
-              token
-            );
-            addedCount += 1;
-          } catch {
-            failedCount += 1;
-          }
-          step(`إضافة رحلة: ${trip.date}`);
+        if (diff.newBasculeEntries.length > 0) {
+          updateBasculeLedger((prev) => {
+            const existingIds = new Set(prev.entries.map((e) => e.id));
+            const additions = diff.newBasculeEntries.filter((e) => !existingIds.has(e.id));
+            const localLedger = backup.localData?.basculeLedger;
+            const nextFixed =
+              prev.fixedCustody > 0
+                ? prev.fixedCustody
+                : Number(localLedger?.fixedCustody || 0);
+            return {
+              fixedCustody: nextFixed,
+              currentBalance: prev.currentBalance,
+              entries: [...additions, ...prev.entries],
+            };
+          });
+          addedCount += diff.newBasculeEntries.length;
         }
+        skippedCount += diff.skippedCounts.basculeEntries;
 
-        for (const ex of diff.newExtraDays) {
-          try {
-            await apiPost(
-              'add_extra_day',
-              {
-                date: ex.date,
-                reason: ex.reason,
-                repPhone: normalizePhone(ex.ownerPhone),
-                proofData: '',
-                proofName: '',
-                proofType: '',
-              },
-              token
-            );
-            addedCount += 1;
-          } catch {
-            failedCount += 1;
+        onProgress(totalSteps, totalSteps, 'اكتمل الدمج الآمن');
+      } else {
+        skippedCount =
+          diff.skippedCounts.accounts +
+          diff.skippedCounts.locations +
+          diff.skippedCounts.trips +
+          diff.skippedCounts.extraDays +
+          diff.skippedCounts.settlements +
+          diff.skippedCounts.dailyClosings +
+          diff.skippedCounts.basculeEntries;
+
+        const total =
+          diff.newAccounts.length +
+          diff.newLocations.length +
+          diff.newTrips.length +
+          diff.newExtraDays.length +
+          diff.newSettlements.length +
+          diff.newDailyClosings.length +
+          diff.newBasculeEntries.length;
+
+        let done = 0;
+        const step = (label: string) => {
+          done += 1;
+          onProgress(done, total, label);
+        };
+
+        await queueServerMutation(async () => {
+          for (const acc of diff.newAccounts) {
+            try {
+              await apiPost(
+                'add_account',
+                {name: acc.name, phone: acc.phone, role: acc.role},
+                token
+              );
+              addedCount += 1;
+            } catch {
+              failedCount += 1;
+            }
+            step(`إضافة حساب: ${acc.name}`);
           }
-          step(`إضافة يوم إضافي: ${ex.date}`);
-        }
 
-        for (const st of diff.newSettlements) {
-          try {
-            await apiPost(
-              'add_settlement',
-              {
-                date: st.date,
-                repPhone: normalizePhone(st.ownerPhone),
-                repName: st.repName,
-                receivedToday: Number(st.receivedToday || 0),
-                priorBalance: Number(st.priorBalance || 0),
-                expenses: Array.isArray(st.expenses) ? st.expenses : [],
-              },
-              token
-            );
-            addedCount += 1;
-          } catch {
-            failedCount += 1;
+          for (const loc of diff.newLocations) {
+            try {
+              await apiPost(
+                'add_location',
+                {
+                  clientName: loc.clientName,
+                  place: loc.place || '',
+                  mapsUrl: loc.mapsUrl,
+                  lat: loc.lat != null ? String(loc.lat) : '',
+                  lng: loc.lng != null ? String(loc.lng) : '',
+                  notes: loc.notes || '',
+                },
+                token
+              );
+              addedCount += 1;
+            } catch {
+              failedCount += 1;
+            }
+            step(`إضافة موقع: ${loc.clientName}`);
           }
-          step(`إضافة تسوية: ${st.date}`);
-        }
-      });
 
-      if (diff.newDailyClosings.length > 0) {
-        setDailyClosings((prev) => {
-          const existingIds = new Set(prev.map((c) => c.id));
-          const additions = diff.newDailyClosings.filter((c) => !existingIds.has(c.id));
-          return [...additions, ...prev];
+          for (const trip of diff.newTrips) {
+            try {
+              await apiPost(
+                'add_trip',
+                {
+                  date: trip.date,
+                  place: trip.place,
+                  client: trip.client,
+                  allowance: Number(trip.allowance || stateRef.current.allowance),
+                  repPhone: normalizePhone(trip.ownerPhone || trip.repPhone),
+                  timestamp: trip.timestamp || new Date().toISOString(),
+                },
+                token
+              );
+              addedCount += 1;
+            } catch {
+              failedCount += 1;
+            }
+            step(`إضافة رحلة: ${trip.date}`);
+          }
+
+          for (const ex of diff.newExtraDays) {
+            try {
+              await apiPost(
+                'add_extra_day',
+                {
+                  date: ex.date,
+                  reason: ex.reason,
+                  repPhone: normalizePhone(ex.ownerPhone),
+                  proofData: '',
+                  proofName: '',
+                  proofType: '',
+                },
+                token
+              );
+              addedCount += 1;
+            } catch {
+              failedCount += 1;
+            }
+            step(`إضافة يوم إضافي: ${ex.date}`);
+          }
+
+          for (const st of diff.newSettlements) {
+            try {
+              await apiPost(
+                'add_settlement',
+                {
+                  date: st.date,
+                  repPhone: normalizePhone(st.ownerPhone),
+                  repName: st.repName,
+                  receivedToday: Number(st.receivedToday || 0),
+                  priorBalance: Number(st.priorBalance || 0),
+                  expenses: Array.isArray(st.expenses) ? st.expenses : [],
+                },
+                token
+              );
+              addedCount += 1;
+            } catch {
+              failedCount += 1;
+            }
+            step(`إضافة تسوية: ${st.date}`);
+          }
         });
-        addedCount += diff.newDailyClosings.length;
-        done += diff.newDailyClosings.length;
-        onProgress(done, total, 'دمج التقفيل اليومي المحلي');
-      }
 
-      if (diff.newBasculeEntries.length > 0) {
-        updateBasculeLedger((prev) => {
-          const existingIds = new Set(prev.entries.map((e) => e.id));
-          const additions = diff.newBasculeEntries.filter((e) => !existingIds.has(e.id));
-          const nextFixed =
-            prev.fixedCustody > 0 ? prev.fixedCustody : backup.basculeLedger.fixedCustody;
-          return {
-            fixedCustody: nextFixed,
-            currentBalance: prev.currentBalance,
-            entries: [...additions, ...prev.entries],
-          };
-        });
-        addedCount += diff.newBasculeEntries.length;
-        done += diff.newBasculeEntries.length;
-        onProgress(done, total, 'دمج سجلات البسكول والكارتات');
+        if (diff.newDailyClosings.length > 0) {
+          setDailyClosings((prev) => {
+            const existingIds = new Set(prev.map((c) => c.id));
+            const additions = diff.newDailyClosings.filter((c) => !existingIds.has(c.id));
+            return [...additions, ...prev];
+          });
+          addedCount += diff.newDailyClosings.length;
+          done += diff.newDailyClosings.length;
+          onProgress(done, total, 'دمج التقفيل اليومي المحلي');
+        }
+
+        if (diff.newBasculeEntries.length > 0) {
+          updateBasculeLedger((prev) => {
+            const existingIds = new Set(prev.entries.map((e) => e.id));
+            const additions = diff.newBasculeEntries.filter((e) => !existingIds.has(e.id));
+            const nextFixed =
+              prev.fixedCustody > 0 ? prev.fixedCustody : backup.basculeLedger.fixedCustody;
+            return {
+              fixedCustody: nextFixed,
+              currentBalance: prev.currentBalance,
+              entries: [...additions, ...prev.entries],
+            };
+          });
+          addedCount += diff.newBasculeEntries.length;
+          done += diff.newBasculeEntries.length;
+          onProgress(done, total, 'دمج سجلات البسكول والكارتات');
+        }
       }
 
       await pullState(false);
@@ -1018,7 +1161,15 @@ export default function App() {
       setExtraCurrentPage(1);
       pullState(false, {tripPage: 1, extraPage: 1});
     } else if (
-      ['extraDayTab', 'locationsTab', 'settlementTab', 'adminTab'].includes(tab)
+      [
+        'extraDayTab',
+        'locationsTab',
+        'settlementTab',
+        'adminTab',
+        'dailyClosingTab',
+        'basculeTollsTab',
+      ].includes(tab) &&
+      state.user
     ) {
       pullState(false);
     }
@@ -1661,10 +1812,24 @@ export default function App() {
                   accounts={state.accounts}
                   savedClients={allSavedClients}
                   records={dailyClosings}
-                  onSaveRecord={(record) => setDailyClosings((prev) => [record, ...prev])}
+                  sheetCloseDays={state.closeDays}
+                  onSaveRecord={(record) => {
+                    setDailyClosings((prev) => [record, ...prev]);
+                    if (state.user) {
+                      enqueueMutation('add_close_day', {
+                        id: record.id,
+                        repPhone: state.user.phone,
+                        date: record.date,
+                        client: record.clientName || '',
+                        receivedQty: Math.round(Number(record.quantity) || 0),
+                        orderQty: Math.round(Number(record.orderedQuantity) || 0),
+                        vehicle: record.truckOwner,
+                      });
+                    }
+                  }}
                   onDeleteRecord={(id) => {
                     setDailyClosings((prev) => prev.filter((r) => r.id !== id));
-                    showToast('تم حذف سجل تقفيل اليوم.', 'warning');
+                    showToast('تم حذف سجل تقفيل اليوم من السجل المحلي.', 'warning');
                   }}
                   onToast={showToast}
                 />
@@ -1675,27 +1840,86 @@ export default function App() {
                   repName={state.user?.name || ''}
                   savedClients={allSavedClients}
                   ledger={basculeLedger}
-                  onSetFixedCustody={(amount) =>
+                  sheetCustodySettlements={state.custodySettlements}
+                  onSetFixedCustody={(amount) => {
                     updateBasculeLedger((prev) => ({
                       ...prev,
                       fixedCustody: amount,
                       currentBalance: amount,
-                    }))
-                  }
-                  onTopUpCustody={(amount) =>
+                    }));
+                    if (state.user) {
+                      enqueueMutation('add_settlement', {
+                        date: getTodayDateString(),
+                        repPhone: state.user.phone,
+                        repName: state.user.name,
+                        receivedToday: amount,
+                        priorBalance: 0,
+                        expenses: [],
+                        isCustody: true,
+                      });
+                    }
+                  }}
+                  onTopUpCustody={(amount) => {
+                    const prevBal = basculeLedger.currentBalance;
                     updateBasculeLedger((prev) => ({
                       ...prev,
                       fixedCustody: prev.fixedCustody + amount,
                       currentBalance: prev.currentBalance + amount,
-                    }))
-                  }
-                  onAddEntry={(entry: BasculeTollEntry) =>
+                    }));
+                    if (state.user) {
+                      enqueueMutation('add_settlement', {
+                        date: getTodayDateString(),
+                        repPhone: state.user.phone,
+                        repName: state.user.name,
+                        receivedToday: amount,
+                        priorBalance: prevBal,
+                        expenses: [],
+                        isCustody: true,
+                      });
+                    }
+                  }}
+                  onAddEntry={(entry: BasculeTollEntry) => {
                     updateBasculeLedger((prev) => ({
                       ...prev,
                       currentBalance: entry.balanceAfter,
                       entries: [entry, ...prev.entries],
-                    }))
-                  }
+                    }));
+                    if (state.user) {
+                      const expenses = [
+                        ...(entry.basculeItems || []).map((b) => ({
+                          name: b.clientName,
+                          amount: b.amount,
+                          gratuity: 0,
+                          type: 'pounds' as const,
+                          proofImages: (b.proofs || []).slice(0, 10).map((p) => ({
+                            dataUrl: p.dataUrl,
+                            name: p.name || 'bascule-proof.jpg',
+                            type: 'image/jpeg',
+                          })),
+                        })),
+                        ...(entry.tollItems || []).map((t) => ({
+                          name: t.label?.trim() || 'كارتات طريق',
+                          amount: t.amount,
+                          gratuity: 0,
+                          type: 'cards' as const,
+                          proofImages: (t.proofs || []).slice(0, 10).map((p) => ({
+                            dataUrl: p.dataUrl,
+                            name: p.name || 'toll-proof.jpg',
+                            type: 'image/jpeg',
+                          })),
+                        })),
+                      ];
+                      enqueueMutation('add_settlement', {
+                        date: entry.date,
+                        repPhone: state.user.phone,
+                        repName: state.user.name,
+                        receivedToday: 0,
+                        priorBalance: entry.balanceBefore,
+                        expenses,
+                        isCustody: true,
+                      });
+                    }
+                  }}
                   onDeleteEntry={(id) => {
                     updateBasculeLedger((prev) => {
                       const target = prev.entries.find((item) => item.id === id);
@@ -1706,7 +1930,7 @@ export default function App() {
                         entries: prev.entries.filter((item) => item.id !== id),
                       };
                     });
-                    showToast('تم حذف العملية وإرجاع قيمتها لرصيد العهدة.', 'warning');
+                    showToast('تم حذف العملية محلياً وإرجاع قيمتها لرصيد العهدة.', 'warning');
                   }}
                   onToast={showToast}
                 />

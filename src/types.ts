@@ -81,10 +81,19 @@ export interface ClientLocation {
   queueItemStatus?: 'queued' | 'failed';
 }
 
+export interface SettlementProofImage {
+  name: string;
+  url?: string;
+  dataUrl?: string;
+  type?: string;
+}
+
 export interface SettlementExpense {
   name: string;
   amount: number;
   gratuity: number;
+  type?: 'pounds' | 'cards' | 'other';
+  proofImages?: SettlementProofImage[];
 }
 
 export interface Settlement {
@@ -99,7 +108,21 @@ export interface Settlement {
   spent: number;
   remaining: number;
   createdAt?: string;
+  isCustody?: boolean;
   localQueueItem?: QueuedMutation | null;
+}
+
+export interface CloseDaySheetRecord {
+  id: string;
+  ownerPhone: string;
+  repName: string;
+  timestamp: string;
+  date: string;
+  client: string;
+  receivedQty: number;
+  orderQty: number;
+  vehicle: string;
+  createdAt?: string;
 }
 
 export interface MonthlySummaryRow {
@@ -134,6 +157,9 @@ export interface AppState {
   trips: Trip[];
   extraDays: ExtraDay[];
   settlements: Settlement[];
+  custodySettlements: Settlement[];
+  closeDays: CloseDaySheetRecord[];
+  custodyBalances: Record<string, number>;
   monthlySummary: MonthlySummaryRow[];
   summaryMonth: string;
   adminKpis: AdminKpis | null;

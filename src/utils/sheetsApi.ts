@@ -1,10 +1,10 @@
 export const APP_CONFIG = {
   appVersion: '2.0.0',
-  updateCheckUrl: './version.json',
+  updateCheckUrl: 'https://raw.githubusercontent.com/alim1ragab-coder/fleet-tagaddod2/refs/heads/main/app-update.json',
   appliedVersionKey: 'tagaddod_applied_version_v1',
   justUpdatedKey: 'tagaddod_just_updated_version_v1',
   sheetUrl:
-    'https://script.google.com/macros/s/AKfycbywmMQ33wbYcx-5Y9JgYM0nPzZ7o_HrmLZhPeBmBKKqUVn_2VmzImbga03h3eFAz686gg/exec',
+    'https://script.google.com/macros/s/AKfycbxNgdDU-VOv98ERf1K-ZlIso_oOIAuRQSpit4LssEt9H9CU_BLLVyPJCa4etz_AKNTEjg/exec',
   xlsxUrl: 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js',
   sessionKey: 'delta_session_token_v5',
   cacheKey: 'delta_state_cache_v5',
@@ -170,7 +170,8 @@ export async function apiPost<T = any>(
   action: string,
   payload: Record<string, any> = {},
   sessionTokenValue: string,
-  stableRequestId = ''
+  stableRequestId = '',
+  options?: {sendTimeoutMs?: number; maxPollAttempts?: number}
 ): Promise<T> {
   if (!navigator.onLine) {
     throw new Error('الإنترنت فاصل. افتح الإنترنت الأول وبعد كده سجل.');
@@ -186,7 +187,9 @@ export async function apiPost<T = any>(
 
   const body = {requestId, action, payload, sessionToken: sessionTokenValue};
   const controller = new AbortController();
-  const sendTimer = setTimeout(() => controller.abort(), 22000);
+  const sendTimeoutMs = options?.sendTimeoutMs ?? 22000;
+  const maxPollAttempts = options?.maxPollAttempts ?? 26;
+  const sendTimer = setTimeout(() => controller.abort(), sendTimeoutMs);
 
   let sentViaProxy = false;
   try {
@@ -238,7 +241,7 @@ export async function apiPost<T = any>(
     clearTimeout(sendTimer);
   }
 
-  for (let attempt = 0; attempt < 26; attempt += 1) {
+  for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
     if (!navigator.onLine) {
       throw new Error('انقطع الإنترنت قبل تأكيد التسجيل. راجع سجل الرحلات قبل إعادة المحاولة.');
     }

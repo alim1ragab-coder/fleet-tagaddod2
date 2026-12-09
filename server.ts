@@ -8,14 +8,14 @@ const __dirname = path.dirname(__filename);
 
 const SHEET_URL =
   process.env.TAGADDOD_SHEET_URL ||
-  'https://script.google.com/macros/s/AKfycbywmMQ33wbYcx-5Y9JgYM0nPzZ7o_HrmLZhPeBmBKKqUVn_2VmzImbga03h3eFAz686gg/exec';
+  'https://script.google.com/macros/s/AKfycbxNgdDU-VOv98ERf1K-ZlIso_oOIAuRQSpit4LssEt9H9CU_BLLVyPJCa4etz_AKNTEjg/exec';
 
 async function startServer() {
   const app = express();
   const port = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';
 
-  app.use(express.json({limit: '4mb'}));
+  app.use(express.json({limit: '15mb'}));
 
   // Server-side proxy for Google Apps Script to avoid iframe/CSP/JSONP issues in preview & web
   app.get('/api/sheets', async (req, res) => {

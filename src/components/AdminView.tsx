@@ -21,7 +21,7 @@ import {
   MonthlySummaryRow,
   Trip,
 } from '../types';
-import {FullBackupPayload, SafeMergeDiff} from '../utils/backupRestore';
+import {AnyBackupPayload, SafeMergeDiff} from '../utils/backupRestore';
 import {formatMoney, normalizePhone} from '../utils/sheetsApi';
 import {FleetAdminIcon} from './FleetIcons';
 
@@ -53,9 +53,9 @@ interface AdminViewProps {
   onExportBackup: () => Promise<void>;
   onPrepareRestoreBackup: (
     file: File
-  ) => Promise<{backup: FullBackupPayload; diff: SafeMergeDiff}>;
+  ) => Promise<{backup: AnyBackupPayload; diff: SafeMergeDiff}>;
   onExecuteRestoreBackup: (
-    backup: FullBackupPayload,
+    backup: AnyBackupPayload,
     diff: SafeMergeDiff,
     onProgress: (done: number, total: number, label: string) => void
   ) => Promise<{addedCount: number; skippedCount: number; failedCount: number}>;
@@ -100,7 +100,7 @@ export function AdminView({
   const [restoreBusy, setRestoreBusy] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<{
     fileName: string;
-    backup: FullBackupPayload;
+    backup: AnyBackupPayload;
     diff: SafeMergeDiff;
   } | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<{
@@ -708,29 +708,40 @@ export function AdminView({
         {/* Safe Merge Preview Panel */}
         {pendingRestore && (() => {
           const d = pendingRestore.diff;
-          const totalNew =
-            d.newAccounts.length +
-            d.newLocations.length +
-            d.newTrips.length +
-            d.newExtraDays.length +
-            d.newSettlements.length +
+          const extraOtherNew =
+            d.newExtraDaysCount +
+            d.newCloseDaysCount +
+            d.newSettlementsCount +
             d.newDailyClosings.length +
             d.newBasculeEntries.length;
+          const extraOtherSkipped =
+            d.skippedCounts.extraDays +
+            d.skippedCounts.closeDays +
+            d.skippedCounts.settlements +
+            d.skippedCounts.dailyClosings +
+            d.skippedCounts.basculeEntries;
+          const totalNew =
+            d.newAccountsCount +
+            d.newLocationsCount +
+            d.newTripsCount +
+            extraOtherNew;
           const totalSkipped =
             d.skippedCounts.accounts +
             d.skippedCounts.locations +
             d.skippedCounts.trips +
-            d.skippedCounts.extraDays +
-            d.skippedCounts.settlements +
-            d.skippedCounts.dailyClosings +
-            d.skippedCounts.basculeEntries;
+            extraOtherSkipped;
 
           return (
             <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] space-y-3">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-extrabold text-[#6b102e] dark:text-amber-300">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-[#6b102e] dark:text-amber-300">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span>معاينة الدمج الآمن — {pendingRestore.fileName}</span>
+                  {d.isNativeSheetsBackup && (
+                    <span className="px-2 py-0.5 text-[10px] rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
+                      نسخة Google Sheets أصلية
+                    </span>
+                  )}
                 </div>
                 {!restoreBusy && (
                   <button
@@ -748,31 +759,31 @@ export function AdminView({
                 <div className="p-2.5 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428]">
                   <span className="text-[#6B625C] dark:text-[#A89E96] block">حسابات جديدة</span>
                   <strong className="text-sm font-mono-tabular text-emerald-700 dark:text-emerald-400">
-                    +{d.newAccounts.length}
+                    +{d.newAccountsCount}
                   </strong>
                   <span className="text-[10px] text-[#857A72] block">تخطي {d.skippedCounts.accounts}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428]">
                   <span className="text-[#6B625C] dark:text-[#A89E96] block">رحلات جديدة</span>
                   <strong className="text-sm font-mono-tabular text-emerald-700 dark:text-emerald-400">
-                    +{d.newTrips.length}
+                    +{d.newTripsCount}
                   </strong>
                   <span className="text-[10px] text-[#857A72] block">تخطي {d.skippedCounts.trips}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428]">
                   <span className="text-[#6B625C] dark:text-[#A89E96] block">مواقع عملاء جديدة</span>
                   <strong className="text-sm font-mono-tabular text-emerald-700 dark:text-emerald-400">
-                    +{d.newLocations.length}
+                    +{d.newLocationsCount}
                   </strong>
                   <span className="text-[10px] text-[#857A72] block">تخطي {d.skippedCounts.locations}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428]">
-                  <span className="text-[#6B625C] dark:text-[#A89E96] block">إضافي / تسويات / محلي</span>
+                  <span className="text-[#6B625C] dark:text-[#A89E96] block">تقفيل / إضافي / تسويات</span>
                   <strong className="text-sm font-mono-tabular text-emerald-700 dark:text-emerald-400">
-                    +{d.newExtraDays.length + d.newSettlements.length + d.newDailyClosings.length + d.newBasculeEntries.length}
+                    +{extraOtherNew}
                   </strong>
                   <span className="text-[10px] text-[#857A72] block">
-                    تخطي {d.skippedCounts.extraDays + d.skippedCounts.settlements + d.skippedCounts.dailyClosings + d.skippedCounts.basculeEntries}
+                    تخطي {extraOtherSkipped}
                   </span>
                 </div>
               </div>
@@ -802,18 +813,22 @@ export function AdminView({
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <span className="text-[11px] font-semibold text-[#5E554F] dark:text-[#B5ABA3]">
-                  {totalNew > 0
+                  {totalNew > 0 || (d.isNativeSheetsBackup && d.newSettingsCount > 0)
                     ? `سيتم إضافة ${totalNew} سجل جديد وتخطي ${totalSkipped} سجل موجود مسبقاً دون المساس به.`
                     : `جميع السجلات (${totalSkipped}) موجودة بالفعل — لا توجد بيانات جديدة للدمج.`}
                 </span>
                 <div className="flex items-center gap-2">
-                  {totalNew > 0 && (
+                  {(totalNew > 0 || (d.isNativeSheetsBackup && d.newSettingsCount > 0)) && (
                     <button
                       type="button"
                       disabled={restoreBusy}
                       onClick={async () => {
                         setRestoreBusy(true);
-                        setRestoreProgress({done: 0, total: totalNew, label: 'بدء الدمج الآمن...'});
+                        setRestoreProgress({
+                          done: 0,
+                          total: Math.max(1, totalNew),
+                          label: 'بدء الدمج الآمن...',
+                        });
                         try {
                           const res = await onExecuteRestoreBackup(
                             pendingRestore.backup,

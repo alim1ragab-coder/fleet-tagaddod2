@@ -12,7 +12,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import {Account, DailyClosingRecord, ProofPhotoItem} from '../types';
+import {Account, CloseDaySheetRecord, DailyClosingRecord, ProofPhotoItem} from '../types';
 import {
   formatShareDate,
   formatTimestamp,
@@ -33,6 +33,7 @@ interface DailyClosingViewProps {
   accounts: Account[];
   savedClients: string[];
   records: DailyClosingRecord[];
+  sheetCloseDays?: CloseDaySheetRecord[];
   onSaveRecord: (record: DailyClosingRecord) => void;
   onDeleteRecord: (id: string) => void;
   onToast: (
@@ -98,6 +99,7 @@ export function DailyClosingView({
   accounts,
   savedClients,
   records,
+  sheetCloseDays = [],
   onSaveRecord,
   onDeleteRecord,
   onToast,
@@ -117,36 +119,74 @@ export function DailyClosingView({
 
   const [adminSelectedDate, setAdminSelectedDate] = useState(getTodayDateString);
 
+  const mergedAdminRecords = useMemo(() => {
+    const byId = new Set<string>();
+    const bySignature = new Set<string>();
+    const combined: (DailyClosingRecord & {syncedInSheet?: boolean})[] = [];
+
+    for (const s of sheetCloseDays) {
+      const id = String(s.id || '');
+      if (id) byId.add(id);
+      bySignature.add(`${s.date}|${s.client}|${s.receivedQty}|${s.vehicle}`);
+      combined.push({
+        id: id || `sheet_${s.date}_${s.client}_${s.receivedQty}`,
+        date: s.date,
+        clientName: s.client,
+        quantity: String(s.receivedQty),
+        orderedQuantity: String(s.orderQty),
+        truckOwner: s.vehicle,
+        repName: s.repName,
+        repPhone: s.ownerPhone,
+        invoiceDataUrl: '',
+        invoiceName: '',
+        invoicePhotos: [],
+        createdAt: s.createdAt || s.timestamp || s.date,
+        syncedInSheet: true,
+      });
+    }
+
+    for (const r of records) {
+      const sig = `${r.date}|${r.clientName || ''}|${Number(r.quantity) || 0}|${r.truckOwner || ''}`;
+      if ((r.id && byId.has(r.id)) || bySignature.has(sig)) continue;
+      combined.push({...r, syncedInSheet: false});
+    }
+
+    return combined.sort((a, b) =>
+      String(b.date || '').localeCompare(String(a.date || '')) ||
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    );
+  }, [sheetCloseDays, records]);
+
   const truckSuggestions = useMemo(() => {
     const repNames = new Set(
       accounts.map((a) => a.name.trim()).filter(Boolean)
     );
     const saved = savedTruckOwners.map((t) => t.trim()).filter(Boolean);
-    const fromRecords = records
+    const fromRecords = mergedAdminRecords
       .map((r) => (r.truckOwner || '').trim())
       .filter((name) => Boolean(name) && !repNames.has(name));
 
     return Array.from(new Set([...saved, ...fromRecords]));
-  }, [savedTruckOwners, records, accounts]);
+  }, [savedTruckOwners, mergedAdminRecords, accounts]);
 
   const clientSuggestions = useMemo(
     () =>
       Array.from(
         new Set([
           ...savedClients.map((c) => c.trim()),
-          ...records.map((r) => (r.clientName || '').trim()),
+          ...mergedAdminRecords.map((r) => (r.clientName || '').trim()),
         ])
       )
         .filter(Boolean)
         .sort((a, b) => a.localeCompare(b, 'ar')),
-    [savedClients, records]
+    [savedClients, mergedAdminRecords]
   );
 
   const adminDayRecords = useMemo(() => {
     if (!isAdmin) return [];
-    if (!adminSelectedDate) return records;
-    return records.filter((r) => r.date === adminSelectedDate);
-  }, [isAdmin, records, adminSelectedDate]);
+    if (!adminSelectedDate) return mergedAdminRecords;
+    return mergedAdminRecords.filter((r) => r.date === adminSelectedDate);
+  }, [isAdmin, mergedAdminRecords, adminSelectedDate]);
 
   const adminDayTotalQuantity = useMemo(
     () =>
@@ -195,16 +235,24 @@ export function DailyClosingView({
       onToast('اكتب اسم العميل أولاً.', 'warning');
       return false;
     }
-    if (!quantity.trim() || Number(quantity) <= 0) {
-      onToast('أدخل الكمية المستلمة بشكل صحيح.', 'warning');
+    if (!quantity.trim() || !Number.isInteger(Number(quantity)) || Number(quantity) <= 0) {
+      onToast('أدخل الكمية المستلمة كرقم صحيح أكبر من صفر.', 'warning');
       return false;
     }
     if (!truckOwner.trim()) {
       onToast('اكتب اسم صاحب العربية (عربية مين).', 'warning');
       return false;
     }
-    if (!orderedQuantity.trim() || Number(orderedQuantity) <= 0) {
-      onToast('أدخل الكمية اللي نازلة في الأوردر بشكل صحيح (حقل إجباري للمشرف).', 'warning', 4500);
+    if (
+      !orderedQuantity.trim() ||
+      !Number.isInteger(Number(orderedQuantity)) ||
+      Number(orderedQuantity) <= 0
+    ) {
+      onToast(
+        'أدخل الكمية اللي نازلة في الأوردر كرقم صحيح أكبر من صفر (حقل إجباري للمشرف).',
+        'warning',
+        4500
+      );
       return false;
     }
     if (invoicePhotos.length === 0) {
@@ -248,7 +296,7 @@ export function DailyClosingView({
     setBusy(true);
     try {
       const record: DailyClosingRecord = {
-        id: `dc_${Date.now()}`,
+        id: `close_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         date,
         clientName: clientName.trim(),
         quantity: quantity.trim(),
@@ -363,8 +411,8 @@ export function DailyClosingView({
               <input
                 type="number"
                 required
-                min="0.01"
-                step="any"
+                min="1"
+                step="1"
                 dir="ltr"
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
@@ -441,8 +489,8 @@ export function DailyClosingView({
                 id="dailyClosingOrderedQty"
                 type="number"
                 required
-                min="0.01"
-                step="any"
+                min="1"
+                step="1"
                 dir="ltr"
                 value={orderedQuantity}
                 onChange={(e) => setOrderedQuantity(e.target.value)}

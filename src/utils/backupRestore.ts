@@ -3,6 +3,7 @@ import {
   BasculeTollEntry,
   BasculeTollLedger,
   ClientLocation,
+  CloseDaySheetRecord,
   DailyClosingRecord,
   ExtraDay,
   Settlement,
@@ -10,7 +11,26 @@ import {
 } from '../types';
 import {getTodayDateString, normalizePhone} from './sheetsApi';
 
-export interface FullBackupPayload {
+export interface SheetsBackupPayload {
+  format: 'tagaddod-sheets-backup';
+  schemaVersion: 1;
+  exportedAt: string;
+  data: {
+    accounts: Record<string, any>[];
+    trips: Record<string, any>[];
+    extraDays: Record<string, any>[];
+    closeDays: Record<string, any>[];
+    settlements: Record<string, any>[];
+    clientLocations: Record<string, any>[];
+    settings: Record<string, any>[];
+  };
+  localData?: {
+    dailyClosings?: DailyClosingRecord[];
+    basculeLedger?: BasculeTollLedger;
+  };
+}
+
+export interface LegacyBackupPayload {
   format: 'tagaddod-fleet-backup-v1';
   exportedAt: string;
   exportedBy: string;
@@ -24,7 +44,17 @@ export interface FullBackupPayload {
   basculeLedger: BasculeTollLedger;
 }
 
+export type AnyBackupPayload = SheetsBackupPayload | LegacyBackupPayload;
+
 export interface SafeMergeDiff {
+  isNativeSheetsBackup: boolean;
+  newAccountsCount: number;
+  newTripsCount: number;
+  newLocationsCount: number;
+  newExtraDaysCount: number;
+  newCloseDaysCount: number;
+  newSettlementsCount: number;
+  newSettingsCount: number;
   newAccounts: Account[];
   newLocations: ClientLocation[];
   newTrips: Trip[];
@@ -37,14 +67,16 @@ export interface SafeMergeDiff {
     locations: number;
     trips: number;
     extraDays: number;
+    closeDays: number;
     settlements: number;
+    settings: number;
     dailyClosings: number;
     basculeEntries: number;
   };
 }
 
-export function downloadBackupJson(payload: FullBackupPayload): string {
-  const filename = `tagaddod-backup-${getTodayDateString()}.json`;
+export function downloadBackupJson(payload: AnyBackupPayload): string {
+  const filename = `TAGADDOD_backup_${getTodayDateString()}.json`;
   const json = JSON.stringify(payload, null, 2);
   const blob = new Blob([json], {type: 'application/json;charset=utf-8'});
   const url = URL.createObjectURL(blob);
@@ -58,7 +90,7 @@ export function downloadBackupJson(payload: FullBackupPayload): string {
   return filename;
 }
 
-export function parseAndValidateBackup(rawText: string): FullBackupPayload {
+export function parseAndValidateBackup(rawText: string): AnyBackupPayload {
   let parsed: any;
   try {
     parsed = JSON.parse(rawText);
@@ -69,6 +101,40 @@ export function parseAndValidateBackup(rawText: string): FullBackupPayload {
     throw new Error('محتوى ملف النسخة الاحتياطية غير صالح.');
   }
 
+  // Primary native Apps Script backup format
+  if (parsed.format === 'tagaddod-sheets-backup' && Number(parsed.schemaVersion) === 1) {
+    const data = parsed.data;
+    const requiredArrays = [
+      'accounts',
+      'trips',
+      'extraDays',
+      'closeDays',
+      'settlements',
+      'clientLocations',
+      'settings',
+    ];
+    if (!data || requiredArrays.some((key) => !Array.isArray(data[key]))) {
+      throw new Error('ملف النسخة الاحتياطية ناقص أو تالف.');
+    }
+    return {
+      format: 'tagaddod-sheets-backup',
+      schemaVersion: 1,
+      exportedAt: String(parsed.exportedAt || new Date().toISOString()),
+      data: {
+        accounts: data.accounts,
+        trips: data.trips,
+        extraDays: data.extraDays,
+        closeDays: data.closeDays,
+        settlements: data.settlements,
+        clientLocations: data.clientLocations,
+        settings: data.settings,
+      },
+      localData:
+        parsed.localData && typeof parsed.localData === 'object' ? parsed.localData : undefined,
+    };
+  }
+
+  // Legacy client-side backup format fallback
   const root = parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
   const hasAnySection =
     Array.isArray(root.accounts) ||
@@ -115,17 +181,34 @@ function normText(v: unknown): string {
 }
 
 export function computeSafeMergeDiff(
-  backup: FullBackupPayload,
+  backup: AnyBackupPayload,
   current: {
     accounts: Account[];
     trips: Trip[];
     extraDays: ExtraDay[];
+    closeDays: CloseDaySheetRecord[];
     settlements: Settlement[];
+    custodySettlements: Settlement[];
     clientLocations: ClientLocation[];
     dailyClosings: DailyClosingRecord[];
     basculeLedger: BasculeTollLedger;
   }
 ): SafeMergeDiff {
+  const isNative = backup.format === 'tagaddod-sheets-backup';
+  const rawAccounts = isNative ? backup.data.accounts : backup.accounts;
+  const rawLocations = isNative ? backup.data.clientLocations : backup.clientLocations;
+  const rawTrips = isNative ? backup.data.trips : backup.trips;
+  const rawExtraDays = isNative ? backup.data.extraDays : backup.extraDays;
+  const rawCloseDays = isNative ? backup.data.closeDays : [];
+  const rawSettlements = isNative ? backup.data.settlements : backup.settlements;
+  const rawSettings = isNative ? backup.data.settings : [];
+  const rawDailyClosings = isNative
+    ? backup.localData?.dailyClosings || []
+    : backup.dailyClosings;
+  const rawBasculeEntries = isNative
+    ? backup.localData?.basculeLedger?.entries || []
+    : backup.basculeLedger.entries;
+
   // 1. Accounts (unique by normalized phone)
   const existingPhones = new Set(
     current.accounts.map((a) => normalizePhone(a.phone)).filter(Boolean)
@@ -134,7 +217,7 @@ export function computeSafeMergeDiff(
   const newAccounts: Account[] = [];
   let skippedAccounts = 0;
 
-  for (const acc of backup.accounts) {
+  for (const acc of rawAccounts) {
     const phone = normalizePhone(acc.phone);
     const name = String(acc.name || '').trim();
     if (!name || phone.length < 10) continue;
@@ -144,14 +227,15 @@ export function computeSafeMergeDiff(
     }
     seenBackupPhones.add(phone);
     newAccounts.push({
-      ...acc,
+      id: String(acc.id || ''),
       name,
       phone,
       role: acc.role === 'admin' ? 'admin' : 'rep',
+      avatar: String(acc.avatar || ''),
     });
   }
 
-  // 2. Client Locations (unique by id or clientName + mapsUrl)
+  // 2. Client Locations
   const existingLocIds = new Set(current.clientLocations.map((l) => String(l.id || '')));
   const existingLocKeys = new Set(
     current.clientLocations.map((l) => `${normText(l.clientName)}|${String(l.mapsUrl || '').trim()}`)
@@ -160,33 +244,35 @@ export function computeSafeMergeDiff(
   const newLocations: ClientLocation[] = [];
   let skippedLocations = 0;
 
-  for (const loc of backup.clientLocations) {
+  for (const loc of rawLocations) {
     const clientName = String(loc.clientName || '').trim();
     const mapsUrl = String(loc.mapsUrl || '').trim();
     if (!clientName || !mapsUrl) continue;
-    const key = `${normText(clientName)}|${mapsUrl}`;
+    const key = isNative && loc.id ? String(loc.id) : `${normText(clientName)}|${mapsUrl}`;
     if (
       (loc.id && existingLocIds.has(String(loc.id))) ||
-      existingLocKeys.has(key) ||
+      (!isNative && existingLocKeys.has(key)) ||
       seenLocKeys.has(key)
     ) {
       skippedLocations += 1;
       continue;
     }
     seenLocKeys.add(key);
-    newLocations.push(loc);
+    newLocations.push(loc as ClientLocation);
   }
 
   // 3. Trips (unique by id or ownerPhone + date)
   const existingTripIds = new Set(current.trips.map((t) => String(t.id || '')));
   const existingTripKeys = new Set(
-    current.trips.map((t) => `${normalizePhone(t.ownerPhone || t.repPhone)}|${String(t.date || '').slice(0, 10)}`)
+    current.trips.map(
+      (t) => `${normalizePhone(t.ownerPhone || t.repPhone)}|${String(t.date || '').slice(0, 10)}`
+    )
   );
   const seenTripKeys = new Set<string>();
   const newTrips: Trip[] = [];
   let skippedTrips = 0;
 
-  for (const trip of backup.trips) {
+  for (const trip of rawTrips) {
     const phone = normalizePhone(trip.ownerPhone || trip.repPhone);
     const date = String(trip.date || '').slice(0, 10);
     if (!date || !trip.place || !trip.client) continue;
@@ -200,42 +286,60 @@ export function computeSafeMergeDiff(
       continue;
     }
     seenTripKeys.add(key);
-    newTrips.push(trip);
+    newTrips.push(trip as Trip);
   }
 
-  // 4. Extra Days (unique by id or ownerPhone + date + reason)
+  // 4. Extra Days
   const existingExtraIds = new Set(current.extraDays.map((x) => String(x.id || '')));
   const existingExtraKeys = new Set(
     current.extraDays.map(
-      (x) => `${normalizePhone(x.ownerPhone)}|${String(x.date || '').slice(0, 10)}|${normText(x.reason)}`
+      (x) =>
+        `${normalizePhone(x.ownerPhone)}|${String(x.date || '').slice(0, 10)}|${normText(x.reason)}`
     )
   );
   const seenExtraKeys = new Set<string>();
   const newExtraDays: ExtraDay[] = [];
   let skippedExtraDays = 0;
 
-  for (const ex of backup.extraDays) {
+  for (const ex of rawExtraDays) {
     const phone = normalizePhone(ex.ownerPhone);
     const date = String(ex.date || '').slice(0, 10);
     const reason = String(ex.reason || '').trim();
     if (!date || !reason) continue;
-    const key = `${phone}|${date}|${normText(reason)}`;
+    const key = isNative && ex.id ? String(ex.id) : `${phone}|${date}|${normText(reason)}`;
     if (
       (ex.id && existingExtraIds.has(String(ex.id))) ||
-      existingExtraKeys.has(key) ||
+      (!isNative && existingExtraKeys.has(key)) ||
       seenExtraKeys.has(key)
     ) {
       skippedExtraDays += 1;
       continue;
     }
     seenExtraKeys.add(key);
-    newExtraDays.push(ex);
+    newExtraDays.push(ex as ExtraDay);
   }
 
-  // 5. Settlements (unique by id or ownerPhone + date + totalCash + spent)
-  const existingSetIds = new Set(current.settlements.map((s) => String(s.id || '')));
+  // 5. CloseDays (from Sheets)
+  const existingCloseDayIds = new Set(current.closeDays.map((c) => String(c.id || '')));
+  const seenCloseDayIds = new Set<string>();
+  let newCloseDaysCount = 0;
+  let skippedCloseDays = 0;
+  for (const cd of rawCloseDays) {
+    const id = String(cd.id || '');
+    if (!id) continue;
+    if (existingCloseDayIds.has(id) || seenCloseDayIds.has(id)) {
+      skippedCloseDays += 1;
+      continue;
+    }
+    seenCloseDayIds.add(id);
+    newCloseDaysCount += 1;
+  }
+
+  // 6. Settlements (regular + custody)
+  const combinedSettlements = [...current.settlements, ...current.custodySettlements];
+  const existingSetIds = new Set(combinedSettlements.map((s) => String(s.id || '')));
   const existingSetKeys = new Set(
-    current.settlements.map(
+    combinedSettlements.map(
       (s) =>
         `${normalizePhone(s.ownerPhone)}|${String(s.date || '').slice(0, 10)}|${Number(s.totalCash || 0)}|${Number(s.spent || 0)}`
     )
@@ -244,28 +348,31 @@ export function computeSafeMergeDiff(
   const newSettlements: Settlement[] = [];
   let skippedSettlements = 0;
 
-  for (const s of backup.settlements) {
+  for (const s of rawSettlements) {
     const phone = normalizePhone(s.ownerPhone);
     const date = String(s.date || '').slice(0, 10);
     if (!date) continue;
-    const key = `${phone}|${date}|${Number(s.totalCash || 0)}|${Number(s.spent || 0)}`;
+    const key =
+      isNative && s.id
+        ? String(s.id)
+        : `${phone}|${date}|${Number(s.totalCash || 0)}|${Number(s.spent || 0)}`;
     if (
       (s.id && existingSetIds.has(String(s.id))) ||
-      existingSetKeys.has(key) ||
+      (!isNative && existingSetKeys.has(key)) ||
       seenSetKeys.has(key)
     ) {
       skippedSettlements += 1;
       continue;
     }
     seenSetKeys.add(key);
-    newSettlements.push(s);
+    newSettlements.push(s as Settlement);
   }
 
-  // 6. Local Daily Closings (unique by id)
+  // 7. Local Daily Closings
   const existingClosingIds = new Set(current.dailyClosings.map((c) => String(c.id || '')));
   const newDailyClosings: DailyClosingRecord[] = [];
   let skippedClosings = 0;
-  for (const c of backup.dailyClosings) {
+  for (const c of rawDailyClosings) {
     if (!c.id || existingClosingIds.has(String(c.id))) {
       skippedClosings += 1;
       continue;
@@ -273,13 +380,13 @@ export function computeSafeMergeDiff(
     newDailyClosings.push(c);
   }
 
-  // 7. Local Bascule Entries (unique by id)
+  // 8. Local Bascule Entries
   const existingBasculeIds = new Set(
     current.basculeLedger.entries.map((b) => String(b.id || ''))
   );
   const newBasculeEntries: BasculeTollEntry[] = [];
   let skippedBascule = 0;
-  for (const b of backup.basculeLedger.entries) {
+  for (const b of rawBasculeEntries) {
     if (!b.id || existingBasculeIds.has(String(b.id))) {
       skippedBascule += 1;
       continue;
@@ -288,6 +395,14 @@ export function computeSafeMergeDiff(
   }
 
   return {
+    isNativeSheetsBackup: isNative,
+    newAccountsCount: newAccounts.length,
+    newTripsCount: newTrips.length,
+    newLocationsCount: newLocations.length,
+    newExtraDaysCount: newExtraDays.length,
+    newCloseDaysCount,
+    newSettlementsCount: newSettlements.length,
+    newSettingsCount: rawSettings.length,
     newAccounts,
     newLocations,
     newTrips,
@@ -300,7 +415,9 @@ export function computeSafeMergeDiff(
       locations: skippedLocations,
       trips: skippedTrips,
       extraDays: skippedExtraDays,
+      closeDays: skippedCloseDays,
       settlements: skippedSettlements,
+      settings: 0,
       dailyClosings: skippedClosings,
       basculeEntries: skippedBascule,
     },
