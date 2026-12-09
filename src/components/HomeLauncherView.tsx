@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import React, {useState} from 'react';
 import {
   ChevronLeft,
   CloudOff,
@@ -11,10 +11,8 @@ import {
   ClientGpsIcon,
   DailyClosingIcon,
   DispatchSendIcon,
-  ExtraShiftIcon,
   FleetAdminIcon,
   OilBeakerIcon,
-  RecordsLedgerIcon,
   RouteAllowanceIcon,
   SettlementWalletIcon,
   TankerTruckIcon,
@@ -39,6 +37,15 @@ interface HomeLauncherViewProps {
 const HERO_TAGADDOD_IMG = '/src/assets/images/hero_fleet_tagaddod_1796758674081.jpg';
 const BRAND_LOGO_URL = '/assets/aistudio/logo_a5e4a73f.PNG';
 
+const TILE_IMAGES = {
+  analysis: '/assets/tiles/tile_oil_analysis.jpg',
+  dailyClosing: '/assets/tiles/tile_daily_closing.jpg',
+  basculeTolls: '/assets/tiles/tile_bascule_tolls.jpg',
+  travelTrips: '/assets/tiles/tile_travel_trips.jpg',
+  clientGps: '/assets/tiles/tile_client_gps.jpg',
+  settlement: '/assets/tiles/tile_cash_settlement.jpg',
+};
+
 export function HomeLauncherView({
   user,
   isAdmin,
@@ -55,9 +62,8 @@ export function HomeLauncherView({
 
   return (
     <div className="space-y-6">
-      {/* Seamless Integrated TAGADDOD Hero Canvas (No Framed Box / No Metric Strip) */}
+      {/* Seamless Integrated TAGADDOD Hero Canvas */}
       <section className="relative rounded-[28px] overflow-hidden bg-gradient-to-bl from-[#162146] via-[#3A112D] to-[#6b102e] text-white shadow-lg">
-        {/* Seamless edge-faded TAGADDOD fleet artwork woven directly into the hero canvas */}
         {!heroError && (
           <div className="relative md:absolute md:inset-y-0 md:end-0 md:w-[54%] h-48 sm:h-56 md:h-full overflow-hidden pointer-events-none select-none">
             <img
@@ -73,7 +79,6 @@ export function HomeLauncherView({
                   'linear-gradient(to bottom, rgba(0,0,0,0.95) 55%, rgba(0,0,0,0) 100%)',
               }}
             />
-            {/* Soft seamless fade blending photo edges into the burgundy/navy hero */}
             <div className="hidden md:block absolute inset-0 bg-gradient-to-r from-[#3A112D] via-[#3A112D]/45 to-transparent rtl:bg-gradient-to-l" />
             <div className="md:hidden absolute inset-0 bg-gradient-to-t from-[#3A112D] via-[#3A112D]/35 to-transparent" />
             <div
@@ -91,6 +96,7 @@ export function HomeLauncherView({
               <img
                 src={BRAND_LOGO_URL}
                 alt="TAGADDOD"
+                referrerPolicy="no-referrer"
                 className="w-full h-full object-contain"
               />
             </div>
@@ -232,7 +238,7 @@ export function HomeLauncherView({
         </section>
       )}
 
-      {/* Centered Colorful Framed Icon Service Grid */}
+      {/* Full-Bleed Bright Minimalist Illustrated Service Grid */}
       <section className="space-y-3.5">
         <div className="flex items-baseline justify-between px-1">
           <h2 className="text-base sm:text-lg font-extrabold text-[#1E171A] dark:text-[#F5F2F0]">
@@ -244,88 +250,104 @@ export function HomeLauncherView({
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-          <CenteredIconServiceTile
+          <IllustratedServiceTile
             title="تحليل العينات"
             subtitle="حساب الجودة والخصم"
-            icon={<OilBeakerIcon className="w-7 h-7" />}
-            cardStyle="bg-gradient-to-br from-[#FFF4F6] via-[#FFFAFB] to-[#FCE2EA] border-[#E5A7BA] hover:border-[#7D0F2E] dark:from-[#28111A] dark:via-[#191114] dark:to-[#311420] dark:border-[#772641]"
-            iconStyle="bg-[#7D0F2E] text-amber-300 shadow-sm"
+            imageSrc={TILE_IMAGES.analysis}
+            imageAlt="تحليل عينات الزيت"
+            imagePos="object-[50%_24%]"
+            borderStyle="border-[#E5A7BA] hover:border-[#7D0F2E] dark:border-[#772641]"
             titleClass="text-[#690D28] dark:text-rose-100"
+            fallbackBg="bg-gradient-to-b from-[#FFF3EC] to-[#FCE4EA]"
+            fallbackIcon={<OilBeakerIcon className="w-12 h-12 text-[#7D0F2E]" />}
             onClick={() => onOpenTab('analysisTab')}
           />
 
-          <CenteredIconServiceTile
+          <IllustratedServiceTile
             title="تقفيل اليوم"
             subtitle="الفاتورة والكمية"
-            icon={<DailyClosingIcon className="w-7 h-7" />}
-            cardStyle="bg-gradient-to-br from-[#FFF2F5] via-[#FFF9FA] to-[#FFE0E8] border-[#F0A4B8] hover:border-rose-600 dark:from-[#291017] dark:via-[#1A1013] dark:to-[#34141F] dark:border-rose-800/75"
-            iconStyle="bg-rose-600 text-white shadow-sm"
+            imageSrc={TILE_IMAGES.dailyClosing}
+            imageAlt="تقفيل اليوم والفاتورة"
+            imagePos="object-[50%_22%]"
+            borderStyle="border-[#F0A4B8] hover:border-rose-600 dark:border-rose-800/75"
             titleClass="text-rose-900 dark:text-rose-100"
+            fallbackBg="bg-gradient-to-b from-[#FFF2F5] to-[#FFE1E9]"
+            fallbackIcon={<DailyClosingIcon className="w-12 h-12 text-rose-600" />}
             onClick={() => onOpenTab('dailyClosingTab')}
           />
 
-          <CenteredIconServiceTile
+          <IllustratedServiceTile
             title="البسكول والكارتات"
             subtitle="الميزان وإيصالات الطريق"
-            icon={<BasculeTollIcon className="w-7 h-7" />}
-            cardStyle="bg-gradient-to-br from-[#FFFBEB] via-[#FFFDF4] to-[#FDE8B4] border-[#ECC15A] hover:border-amber-600 dark:from-[#251B0B] dark:via-[#19140E] dark:to-[#30230D] dark:border-amber-700/75"
-            iconStyle="bg-amber-600 text-white shadow-sm"
+            imageSrc={TILE_IMAGES.basculeTolls}
+            imageAlt="ميزان البسكول والكارتات"
+            imagePos="object-[50%_26%]"
+            borderStyle="border-[#ECC15A] hover:border-amber-600 dark:border-amber-700/75"
             titleClass="text-amber-950 dark:text-amber-100"
+            fallbackBg="bg-gradient-to-b from-[#FFF9E6] to-[#FDE8B4]"
+            fallbackIcon={<BasculeTollIcon className="w-12 h-12 text-amber-600" />}
             onClick={() => onOpenTab('basculeTollsTab')}
           />
 
-          <CenteredIconServiceTile
+          <IllustratedServiceTile
             title="بدل السفر"
             subtitle="الرحلات والمحافظات"
-            icon={<RouteAllowanceIcon className="w-7 h-7" />}
-            cardStyle="bg-gradient-to-br from-[#F0F7FF] via-[#F7FBFF] to-[#DBEAFE] border-[#8EC0FA] hover:border-[#18529D] dark:from-[#0F1C2E] dark:via-[#111722] dark:to-[#132640] dark:border-sky-800/75"
-            iconStyle="bg-[#18529D] text-white shadow-sm"
+            imageSrc={TILE_IMAGES.travelTrips}
+            imageAlt="رحلات بدل السفر"
+            imagePos="object-[50%_28%]"
+            borderStyle="border-[#8EC0FA] hover:border-[#18529D] dark:border-sky-800/75"
             titleClass="text-[#123D77] dark:text-sky-100"
+            fallbackBg="bg-gradient-to-b from-[#EFF7FF] to-[#DBEAFE]"
+            fallbackIcon={<RouteAllowanceIcon className="w-12 h-12 text-[#18529D]" />}
             onClick={() => onOpenTab('newTripTab')}
           />
 
-          <CenteredIconServiceTile
+          <IllustratedServiceTile
             title="مواقع العملاء"
             subtitle="دليل خرائط GPS"
-            icon={<ClientGpsIcon className="w-7 h-7" />}
-            cardStyle="bg-gradient-to-br from-[#EEFCF9] via-[#F6FEFC] to-[#CCFBF1] border-[#7ADBCF] hover:border-teal-600 dark:from-[#0D2321] dark:via-[#101818] dark:to-[#102E2A] dark:border-teal-800/75"
-            iconStyle="bg-teal-600 text-white shadow-sm"
+            imageSrc={TILE_IMAGES.clientGps}
+            imageAlt="خريطة مواقع العملاء GPS"
+            imagePos="object-[50%_22%]"
+            borderStyle="border-[#7ADBCF] hover:border-teal-600 dark:border-teal-800/75"
             titleClass="text-teal-950 dark:text-teal-100"
+            fallbackBg="bg-gradient-to-b from-[#E6FBF6] to-[#CCFBF1]"
+            fallbackIcon={<ClientGpsIcon className="w-12 h-12 text-teal-600" />}
             onClick={() => onOpenTab('locationsTab')}
           />
 
-          <CenteredIconServiceTile
+          <IllustratedServiceTile
             title="يوم عمل إضافي"
             subtitle="تسجيل ومراجعة"
-            icon={<ExtraShiftIcon className="w-7 h-7" />}
-            cardStyle="bg-gradient-to-br from-[#FFF7ED] via-[#FFFAF4] to-[#FFDFBE] border-[#F6B274] hover:border-orange-600 dark:from-[#27160B] dark:via-[#1A130E] dark:to-[#331C0D] dark:border-orange-800/75"
-            iconStyle="bg-orange-600 text-white shadow-sm"
+            borderStyle="border-[#F6B274] hover:border-orange-600 dark:border-orange-800/75"
             titleClass="text-orange-950 dark:text-orange-100"
+            customArtwork={<ExtraDayLightIllustration />}
             onClick={() => onOpenTab('extraDayTab')}
           />
 
-          <CenteredIconServiceTile
+          <IllustratedServiceTile
             title="السجلات"
             subtitle={
               isAdmin && pendingExtraCount > 0
                 ? `${pendingExtraCount} بانتظار المراجعة`
                 : 'سجل الرحلات الشهري'
             }
-            icon={<RecordsLedgerIcon className="w-7 h-7" />}
-            cardStyle="bg-gradient-to-br from-[#F3F4FF] via-[#F9FAFF] to-[#E0E7FF] border-[#A7B6FA] hover:border-indigo-600 dark:from-[#161930] dark:via-[#131521] dark:to-[#1D203E] dark:border-indigo-800/75"
-            iconStyle="bg-indigo-600 text-white shadow-sm"
+            borderStyle="border-[#A7B6FA] hover:border-indigo-600 dark:border-indigo-800/75"
             titleClass="text-indigo-950 dark:text-indigo-100"
             badgeCount={isAdmin ? pendingExtraCount : 0}
+            customArtwork={<RecordsLightIllustration />}
             onClick={() => onOpenTab('recordsTab')}
           />
 
-          <CenteredIconServiceTile
+          <IllustratedServiceTile
             title="تسوية العهدة"
             subtitle="المصروفات والإكراميات"
-            icon={<SettlementWalletIcon className="w-7 h-7" />}
-            cardStyle="bg-gradient-to-br from-[#ECFDF5] via-[#F5FEFA] to-[#D1FAE5] border-[#78DCB1] hover:border-emerald-600 dark:from-[#0C2419] dark:via-[#101915] dark:to-[#103021] dark:border-emerald-800/75"
-            iconStyle="bg-emerald-600 text-white shadow-sm"
+            imageSrc={TILE_IMAGES.settlement}
+            imageAlt="تسوية العهدة والمصروفات"
+            imagePos="object-[50%_24%]"
+            borderStyle="border-[#78DCB1] hover:border-emerald-600 dark:border-emerald-800/75"
             titleClass="text-emerald-950 dark:text-emerald-100"
+            fallbackBg="bg-gradient-to-b from-[#E8FCF3] to-[#D1FAE5]"
+            fallbackIcon={<SettlementWalletIcon className="w-12 h-12 text-emerald-600" />}
             onClick={() => onOpenTab('settlementTab')}
           />
         </div>
@@ -375,53 +397,211 @@ function WideCommandTile({
   );
 }
 
-function CenteredIconServiceTile({
+function IllustratedServiceTile({
   title,
   subtitle,
-  icon,
-  cardStyle,
-  iconStyle,
+  imageSrc,
+  imageAlt,
+  imagePos = 'object-center',
+  borderStyle,
   titleClass,
+  fallbackBg = 'bg-slate-50',
+  fallbackIcon,
+  customArtwork,
   badgeCount = 0,
   onClick,
 }: {
   title: string;
   subtitle: string;
-  icon: React.ReactNode;
-  cardStyle: string;
-  iconStyle: string;
+  imageSrc?: string;
+  imageAlt?: string;
+  imagePos?: string;
+  borderStyle: string;
   titleClass: string;
+  fallbackBg?: string;
+  fallbackIcon?: React.ReactNode;
+  customArtwork?: React.ReactNode;
   badgeCount?: number;
   onClick: () => void;
 }) {
+  const [imgFailed, setImgFailed] = useState(false);
+
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`group relative rounded-[22px] border-2 p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-2.5 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all min-h-[146px] ${cardStyle}`}
+      className={`group relative rounded-[22px] border-2 overflow-hidden flex flex-col justify-end text-center shadow-xs hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all min-h-[168px] sm:min-h-[188px] bg-white dark:bg-[#171315] ${borderStyle}`}
     >
+      {/* Full-tile bright light background illustration */}
+      <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
+        {imageSrc && !imgFailed ? (
+          <img
+            src={imageSrc}
+            alt={imageAlt || title}
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            className={`w-full h-full object-cover ${imagePos} transition-transform duration-300 group-hover:scale-105 dark:brightness-90 dark:contrast-105`}
+          />
+        ) : customArtwork ? (
+          <div className="w-full h-full transition-transform duration-300 group-hover:scale-105 dark:brightness-90">
+            {customArtwork}
+          </div>
+        ) : (
+          <div
+            className={`w-full h-full flex items-center justify-center pb-12 ${fallbackBg}`}
+          >
+            {fallbackIcon}
+          </div>
+        )}
+      </div>
+
+      {/* Badge for unread admin items */}
       {badgeCount > 0 && (
-        <span className="absolute top-2.5 end-2.5 px-1.5 min-w-[20px] h-5 text-[10px] font-extrabold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center shadow">
+        <span className="absolute top-2.5 end-2.5 z-20 px-1.5 min-w-[22px] h-5 text-[10px] font-extrabold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center shadow ring-2 ring-white dark:ring-[#171315]">
           {badgeCount > 99 ? '99+' : badgeCount}
         </span>
       )}
 
-      <div
-        className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-transform duration-200 group-hover:scale-105 ${iconStyle}`}
-      >
-        {icon}
-      </div>
-
-      <div className="space-y-0.5 w-full">
+      {/* High-contrast bottom label overlay */}
+      <div className="relative z-10 w-full px-2.5 pb-3 pt-8 bg-gradient-to-t from-white/95 via-white/82 to-transparent dark:from-[#161214]/95 dark:via-[#161214]/84 dark:to-transparent">
         <h3
-          className={`text-sm sm:text-base font-extrabold transition-colors leading-snug ${titleClass}`}
+          className={`text-sm sm:text-base font-extrabold leading-snug drop-shadow-2xs ${titleClass}`}
         >
           {title}
         </h3>
-        <p className="text-[11px] font-bold text-[#5C534E] dark:text-[#BDB0B6] truncate">
+        <p className="text-[11px] font-bold text-[#4A433F] dark:text-[#C9BFC4] truncate">
           {subtitle}
         </p>
       </div>
     </button>
+  );
+}
+
+/** Matching light pastel 3D-style SVG artwork for "يوم عمل إضافي" */
+function ExtraDayLightIllustration() {
+  return (
+    <svg
+      viewBox="0 0 400 400"
+      className="w-full h-full"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="extraBg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#FFF7EE" />
+          <stop offset="100%" stopColor="#FFE4C7" />
+        </linearGradient>
+        <linearGradient id="calHeader" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FB923C" />
+          <stop offset="100%" stopColor="#EA580C" />
+        </linearGradient>
+        <linearGradient id="plusBadge" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#34D399" />
+          <stop offset="100%" stopColor="#059669" />
+        </linearGradient>
+        <filter id="softShadowOrange" x="-15%" y="-15%" width="130%" height="140%">
+          <feDropShadow dx="0" dy="14" stdDeviation="12" floodColor="#C2410C" floodOpacity="0.14" />
+        </filter>
+      </defs>
+
+      <rect width="400" height="400" fill="url(#extraBg)" />
+      {/* Subtle studio floor ellipse */}
+      <ellipse cx="200" cy="252" rx="115" ry="18" fill="#FDBA74" opacity="0.28" />
+
+      {/* Main calendar card */}
+      <g filter="url(#softShadowOrange)">
+        <rect x="108" y="64" width="168" height="170" rx="26" fill="#FFFFFF" />
+        <path
+          d="M108 90 C108 75.6 119.6 64 134 64 L250 64 C264.4 64 276 75.6 276 90 L276 112 L108 112 Z"
+          fill="url(#calHeader)"
+        />
+        {/* Binding rings */}
+        <rect x="144" y="48" width="14" height="30" rx="7" fill="#FED7AA" />
+        <rect x="226" y="48" width="14" height="30" rx="7" fill="#FED7AA" />
+        {/* Calendar grid pills */}
+        <rect x="130" y="132" width="32" height="24" rx="7" fill="#FFF1E6" />
+        <rect x="176" y="132" width="32" height="24" rx="7" fill="#FFF1E6" />
+        <rect x="222" y="132" width="32" height="24" rx="7" fill="#FFEDD5" />
+        <rect x="130" y="168" width="32" height="24" rx="7" fill="#FFF1E6" />
+        <rect x="176" y="168" width="32" height="24" rx="7" fill="#FDBA74" opacity="0.45" />
+        <rect x="222" y="168" width="32" height="24" rx="7" fill="#FFF1E6" />
+      </g>
+
+      {/* Floating clock + extra badge */}
+      <g filter="url(#softShadowOrange)">
+        <circle cx="272" cy="196" r="46" fill="#FFFFFF" />
+        <circle cx="272" cy="196" r="38" fill="url(#plusBadge)" />
+        <path
+          d="M272 178 V214 M254 196 H290"
+          stroke="#FFFFFF"
+          strokeWidth="8"
+          strokeLinecap="round"
+        />
+      </g>
+    </svg>
+  );
+}
+
+/** Matching light pastel 3D-style SVG artwork for "السجلات" */
+function RecordsLightIllustration() {
+  return (
+    <svg
+      viewBox="0 0 400 400"
+      className="w-full h-full"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="recBg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#F4F6FF" />
+          <stop offset="100%" stopColor="#DDE5FF" />
+        </linearGradient>
+        <linearGradient id="folderBack" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#818CF8" />
+          <stop offset="100%" stopColor="#4F46E5" />
+        </linearGradient>
+        <linearGradient id="folderFront" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#6366F1" />
+          <stop offset="100%" stopColor="#4338CA" />
+        </linearGradient>
+        <filter id="softShadowIndigo" x="-15%" y="-15%" width="130%" height="140%">
+          <feDropShadow dx="0" dy="14" stdDeviation="12" floodColor="#3730A3" floodOpacity="0.16" />
+        </filter>
+      </defs>
+
+      <rect width="400" height="400" fill="url(#recBg)" />
+      <ellipse cx="200" cy="252" rx="122" ry="18" fill="#818CF8" opacity="0.24" />
+
+      <g filter="url(#softShadowIndigo)">
+        {/* Folder back tab */}
+        <path
+          d="M96 86 C96 74 106 64 118 64 L168 64 C178 64 185 70 190 80 L282 80 C294 80 304 90 304 102 L304 224 C304 236 294 246 282 246 L118 246 C106 246 96 236 96 224 Z"
+          fill="url(#folderBack)"
+        />
+
+        {/* Crisp white ledger sheet peeking up */}
+        <rect x="122" y="88" width="156" height="120" rx="14" fill="#FFFFFF" />
+        <rect x="140" y="108" width="76" height="10" rx="5" fill="#C7D2FE" />
+        <rect x="140" y="128" width="116" height="8" rx="4" fill="#E0E7FF" />
+        <rect x="140" y="146" width="96" height="8" rx="4" fill="#E0E7FF" />
+
+        {/* Front folder pocket */}
+        <rect x="96" y="142" width="208" height="104" rx="22" fill="url(#folderFront)" />
+        <rect x="128" y="176" width="84" height="10" rx="5" fill="#FFFFFF" opacity="0.35" />
+        <rect x="128" y="196" width="54" height="10" rx="5" fill="#FFFFFF" opacity="0.22" />
+
+        {/* Verification seal on pocket */}
+        <circle cx="258" cy="194" r="24" fill="#FFFFFF" />
+        <circle cx="258" cy="194" r="18" fill="#10B981" />
+        <path
+          d="M250 194 L256 200 L267 188"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </g>
+    </svg>
   );
 }

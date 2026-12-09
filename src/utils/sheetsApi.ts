@@ -53,22 +53,6 @@ export function normalizePhone(value: unknown): string {
 export function syncSheetUrlSessionScope(): void {
   try {
     const prevUrl = localStorage.getItem(APP_CONFIG.sheetUrlVersionKey);
-    if (prevUrl && prevUrl !== APP_CONFIG.sheetUrl) {
-      localStorage.removeItem(APP_CONFIG.sessionKey);
-      const rawCache = localStorage.getItem(APP_CONFIG.cacheKey);
-      if (rawCache) {
-        try {
-          const parsed = JSON.parse(rawCache);
-          if (parsed && typeof parsed === 'object') {
-            parsed.user = null;
-            parsed.accounts = [];
-            localStorage.setItem(APP_CONFIG.cacheKey, JSON.stringify(parsed));
-          }
-        } catch {
-          localStorage.removeItem(APP_CONFIG.cacheKey);
-        }
-      }
-    }
     if (prevUrl !== APP_CONFIG.sheetUrl) {
       localStorage.setItem(APP_CONFIG.sheetUrlVersionKey, APP_CONFIG.sheetUrl);
     }

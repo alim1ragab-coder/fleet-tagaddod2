@@ -1954,7 +1954,7 @@ function AppContent() {
         }`}
       >
         {/* Compact Top Bar */}
-        <header className="h-16 px-3.5 sm:px-7 bg-white/95 dark:bg-[#141012]/95 backdrop-blur-xs border-b border-[#E5DDD5] dark:border-[#2C2428] sticky top-0 z-30 flex items-center justify-between gap-2.5">
+        <header className="h-16 px-2.5 sm:px-7 bg-white/95 dark:bg-[#141012]/95 backdrop-blur-xs border-b border-[#E5DDD5] dark:border-[#2C2428] sticky top-0 z-30 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
             <img
               src={BRAND_LOGO_URL}
@@ -2064,9 +2064,9 @@ function AppContent() {
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 p-4 sm:p-7 max-w-6xl w-full mx-auto">
+        <main className="flex-1 px-1.5 py-3 sm:p-6 max-w-6xl w-full mx-auto">
           {(view !== 'app' || activeTab !== 'homeTab') && (
-            <div className="mb-4 flex items-center justify-between gap-2">
+            <div className="mb-2.5 sm:mb-4 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => {

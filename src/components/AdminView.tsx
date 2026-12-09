@@ -196,9 +196,9 @@ export function AdminView({
   return (
     <div className="space-y-6">
       {/* KPIs Strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5">
-          <span className="text-xs font-semibold text-[#6B625C] dark:text-[#A89E96]">
+      <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-[#C8BFB6] dark:border-[#3A3035] rounded-2xl p-2.5 sm:p-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="bg-white dark:bg-[#161214] border-2 border-[#881337] dark:border-amber-400 rounded-2xl p-3 sm:p-5 shadow-2xs">
+          <span className="text-xs font-extrabold text-[#6b102e] dark:text-amber-300">
             رحلات الشهر
           </span>
           <strong className="mt-2 block text-2xl font-extrabold font-mono-tabular text-[#6b102e] dark:text-amber-400">
@@ -206,8 +206,8 @@ export function AdminView({
           </strong>
         </div>
 
-        <div className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5">
-          <span className="text-xs font-semibold text-[#6B625C] dark:text-[#A89E96]">
+        <div className="bg-white dark:bg-[#161214] border-2 border-amber-500 dark:border-amber-400 rounded-2xl p-3 sm:p-5 shadow-2xs">
+          <span className="text-xs font-extrabold text-amber-800 dark:text-amber-300">
             إجمالي بدلات الشهر
           </span>
           <strong className="mt-2 block text-2xl font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0]">
@@ -215,9 +215,9 @@ export function AdminView({
           </strong>
         </div>
 
-        <div className="bg-white dark:bg-[#161214] border border-red-200 dark:border-red-900/60 rounded-2xl p-5 flex flex-col justify-between gap-2">
+        <div className="bg-white dark:bg-[#161214] border-2 border-red-600 dark:border-red-500 rounded-2xl p-3 sm:p-5 flex flex-col justify-between gap-2 shadow-2xs">
           <div>
-            <span className="text-xs font-semibold text-red-700 dark:text-red-400">
+            <span className="text-xs font-extrabold text-red-700 dark:text-red-400">
               أيام إضافية للمراجعة
             </span>
             <strong className="mt-1 block text-2xl font-extrabold font-mono-tabular text-red-700 dark:text-red-400">
@@ -234,8 +234,8 @@ export function AdminView({
           </button>
         </div>
 
-        <div className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5">
-          <span className="text-xs font-semibold text-[#6B625C] dark:text-[#A89E96]">
+        <div className="bg-white dark:bg-[#161214] border-2 border-teal-600 dark:border-teal-400 rounded-2xl p-3 sm:p-5 shadow-2xs">
+          <span className="text-xs font-extrabold text-teal-800 dark:text-teal-300">
             مواقع العملاء المحفوظة
           </span>
           <strong className="mt-2 block text-2xl font-extrabold font-mono-tabular text-teal-700 dark:text-teal-400">
@@ -245,8 +245,8 @@ export function AdminView({
       </section>
 
       {/* Feature #5: Monthly Performance Report & Visual Charts */}
-      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#EFEAE3] dark:border-[#2A2226]">
+      <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-indigo-500 dark:border-indigo-400 rounded-2xl p-2.5 sm:p-5 space-y-4 sm:space-y-5">
+        <div className="bg-white dark:bg-[#161214] border-2 border-indigo-400/70 dark:border-indigo-700 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-[#FDF2F6] dark:bg-[#2C141E] border border-[#F3D3DF] dark:border-[#4D1E2F] flex items-center justify-center text-[#6b102e] dark:text-amber-400">
               <BarChart3 className="w-5 h-5" />
@@ -295,10 +295,10 @@ export function AdminView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Rep Performance Horizontal Bar Chart */}
-          <div className="lg:col-span-7 space-y-3">
-            <h3 className="text-xs font-bold text-[#5E554F] dark:text-[#B5ABA3]">
+          <div className="lg:col-span-7 bg-white dark:bg-[#161214] border-2 border-[#881337]/70 dark:border-[#881337] rounded-2xl p-4 space-y-3">
+            <h3 className="text-sm font-extrabold text-[#6b102e] dark:text-amber-300">
               أداء المناديب ({chartMetric === 'days' ? 'عدد الرحلات' : 'إجمالي بدل السفر'})
             </h3>
 
@@ -339,9 +339,9 @@ export function AdminView({
 
           {/* Top Regions + Extra Days Status Breakdown */}
           <div className="lg:col-span-5 space-y-4">
-            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#ECE4DC] dark:border-[#2E262A] space-y-3">
-              <h3 className="text-xs font-bold text-[#1E1A18] dark:text-[#F5F2F0] flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-[#6b102e] dark:text-amber-400" />
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#161214] border-2 border-teal-600 dark:border-teal-400 space-y-3">
+              <h3 className="text-sm font-extrabold text-teal-800 dark:text-teal-300 flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                 <span>أكثر المناطق نشاطاً في الشهر</span>
               </h3>
               {topPlaces.length === 0 ? (
@@ -374,8 +374,8 @@ export function AdminView({
               )}
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#ECE4DC] dark:border-[#2E262A] space-y-2.5">
-              <h3 className="text-xs font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#161214] border-2 border-amber-500 dark:border-amber-400 space-y-2.5">
+              <h3 className="text-sm font-extrabold text-amber-800 dark:text-amber-300">
                 ملخص حالات الأيام الإضافية
               </h3>
               <div className="grid grid-cols-3 gap-2 text-center">
@@ -411,9 +411,9 @@ export function AdminView({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Default Allowance */}
-        <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
+        <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-amber-500 dark:border-amber-400 rounded-2xl p-2.5 sm:p-5 space-y-4">
           <div className="flex items-center gap-2.5">
-            <FleetAdminIcon className="w-5 h-5 text-[#6b102e] dark:text-amber-400" />
+            <FleetAdminIcon className="w-5 h-5 text-amber-700 dark:text-amber-400" />
             <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
               بدل السفر الافتراضي
             </h2>
@@ -421,10 +421,10 @@ export function AdminView({
 
           <div
             onFocusCapture={handleFormFocusCapture}
-            className="flex flex-wrap items-end gap-3"
+            className="bg-white dark:bg-[#161214] border-2 border-amber-400 dark:border-amber-600 rounded-2xl p-4 flex flex-wrap items-end gap-3"
           >
             <label className="flex-1 min-w-[180px] space-y-2">
-              <span className="block text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+              <span className="block text-base font-extrabold text-amber-900 dark:text-amber-300">
                 قيمة البدل (جنيه)
               </span>
               <input
@@ -433,7 +433,7 @@ export function AdminView({
                 step="0.01"
                 value={allowanceInput}
                 onChange={(e) => setAllowanceInput(e.target.value)}
-                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-500"
               />
             </label>
             <button
@@ -460,19 +460,19 @@ export function AdminView({
         </section>
 
         {/* Sync Control */}
-        <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
-          <div>
+        <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-sky-600 dark:border-sky-400 rounded-2xl p-2.5 sm:p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
             <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
               مزامنة البيانات
             </h2>
-            <p className="mt-1.5 text-xs text-[#6B625C] dark:text-[#A89E96] bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] rounded-xl p-3">
+            <p className="text-xs font-semibold text-[#5E554F] dark:text-[#D5CCC4] bg-white dark:bg-[#161214] border-2 border-sky-400/70 dark:border-sky-700 rounded-xl p-3.5">
               {syncStatusMessage}
             </p>
           </div>
           <button
             type="button"
             onClick={onSyncNow}
-            className="self-start px-4 py-2.5 text-sm font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl inline-flex items-center gap-1.5 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] min-h-[44px]"
+            className="self-start px-4 py-2.5 text-sm font-extrabold border-2 border-sky-600 dark:border-sky-400 bg-white dark:bg-[#161214] text-sky-800 dark:text-sky-300 rounded-xl inline-flex items-center gap-1.5 hover:bg-sky-50 dark:hover:bg-sky-950/30 min-h-[44px]"
           >
             <RefreshCw className="w-4 h-4" />
             <span>مزامنة الآن</span>
@@ -481,9 +481,9 @@ export function AdminView({
       </div>
 
       {/* Add Account Form */}
-      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
+      <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-emerald-600 dark:border-emerald-400 rounded-2xl p-2.5 sm:p-5 space-y-4">
         <div className="flex items-center gap-2.5">
-          <UserPlus className="w-5 h-5 text-[#6b102e] dark:text-amber-400" />
+          <UserPlus className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
           <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
             إضافة مندوب أو مشرف
           </h2>
@@ -514,10 +514,10 @@ export function AdminView({
               setBusy(false);
             }
           }}
-          className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
+          className="grid grid-cols-1 sm:grid-cols-4 gap-3.5 items-end"
         >
-          <label className="space-y-2">
-            <span className="block text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+          <label className="block bg-white dark:bg-[#161214] border-2 border-emerald-600 dark:border-emerald-400 rounded-2xl p-3 space-y-2">
+            <span className="block text-base font-extrabold text-emerald-800 dark:text-emerald-300">
               الاسم
             </span>
             <input
@@ -526,11 +526,11 @@ export function AdminView({
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="اسم المندوب"
-              className="w-full px-4 py-3 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+              className="w-full px-4 py-3 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
             />
           </label>
-          <label className="space-y-2">
-            <span className="block text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+          <label className="block bg-white dark:bg-[#161214] border-2 border-sky-600 dark:border-sky-400 rounded-2xl p-3 space-y-2">
+            <span className="block text-base font-extrabold text-sky-800 dark:text-sky-300">
               رقم التليفون
             </span>
             <input
@@ -540,17 +540,17 @@ export function AdminView({
               value={newPhone}
               onChange={(e) => setNewPhone(e.target.value)}
               placeholder="01xxxxxxxxx"
-              className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-sky-600"
             />
           </label>
-          <label className="space-y-2">
-            <span className="block text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+          <label className="block bg-white dark:bg-[#161214] border-2 border-amber-500 dark:border-amber-400 rounded-2xl p-3 space-y-2">
+            <span className="block text-base font-extrabold text-amber-800 dark:text-amber-300">
               نوع الحساب
             </span>
             <select
               value={newRole}
               onChange={(e) => setNewRole(e.target.value as 'rep' | 'admin')}
-              className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-500"
             >
               <option value="rep">مندوب</option>
               <option value="admin">مشرف</option>
@@ -559,7 +559,7 @@ export function AdminView({
           <button
             type="submit"
             disabled={busy}
-            className="px-5 py-3 text-sm font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl min-h-[48px]"
+            className="px-5 py-3 text-sm font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] border-2 border-[#881337] disabled:opacity-50 rounded-2xl min-h-[58px]"
           >
             إضافة الحساب
           </button>
@@ -567,12 +567,12 @@ export function AdminView({
       </section>
 
       {/* Registered Accounts List */}
-      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
-        <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+      <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-indigo-500 dark:border-indigo-400 rounded-2xl p-2.5 sm:p-5 space-y-4">
+        <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
           الحسابات المسجلة ({accounts.length})
         </h2>
 
-        <ul className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
+        <ul className="space-y-3">
           {accounts.map((account) => {
             const isPrimary = normalizePhone(account.phone) === PRIMARY_ADMIN_PHONE;
             const lockReset =
@@ -586,7 +586,7 @@ export function AdminView({
             return (
               <li
                 key={account.id}
-                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-3.5 rounded-2xl bg-white dark:bg-[#161214] border-2 border-indigo-400/70 dark:border-indigo-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   {account.avatar ? (
@@ -650,7 +650,7 @@ export function AdminView({
       </section>
 
       {/* Admin Backup & Safe Merge Restore */}
-      <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/30 dark:border-[#881337] rounded-2xl p-5 sm:p-6 space-y-4">
+      <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-[#881337] dark:border-[#881337] rounded-2xl p-2.5 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border border-[#6b102e]/20 flex items-center justify-center shrink-0">

@@ -493,7 +493,7 @@ export function SmartSuggestionInput({
       </div>
 
       {showInline && (
-        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap items-stretch gap-1.5 pt-0.5">
           {displayedChips.map((item) => {
             const selected =
               normalizeSuggestionTerm(value) === item.norm && item.norm.length > 0;
@@ -501,7 +501,7 @@ export function SmartSuggestionInput({
             return (
               <div
                 key={item.norm}
-                className={`inline-flex items-center rounded-xl border overflow-hidden transition-colors max-w-full ${
+                className={`flex items-center justify-between rounded-xl border overflow-hidden transition-colors min-w-0 w-full lg:w-auto lg:max-w-full ${
                   selected
                     ? 'bg-[#6b102e] text-white border-[#6b102e] shadow-2xs'
                     : 'bg-white dark:bg-[#191518] text-[#2F282B] dark:text-[#EFE9EC] border-[#DDD4DA] dark:border-[#3A3035] hover:border-[#6b102e]/60'
@@ -511,7 +511,7 @@ export function SmartSuggestionInput({
                   type="button"
                   onPointerDown={(e) => e.preventDefault()}
                   onClick={() => onChangeValue(item.label)}
-                  className="px-3 py-1.5 min-h-[36px] text-xs font-extrabold truncate max-w-[210px] text-start"
+                  className="flex-1 min-w-0 px-2 sm:px-2.5 py-1.5 min-h-[34px] text-[11px] sm:text-xs font-extrabold truncate text-start"
                 >
                   {displayLabel}
                 </button>
@@ -522,7 +522,7 @@ export function SmartSuggestionInput({
                     onClick={() => handleDismissChip(item.label, item.historicalCount)}
                     aria-label={`إزالة ${item.label} من الاقتراحات`}
                     title="حذف من الاقتراحات"
-                    className={`px-2 py-1.5 min-h-[36px] flex items-center justify-center border-s transition-colors shrink-0 ${
+                    className={`px-1.5 sm:px-2 py-1.5 min-h-[34px] flex items-center justify-center border-s transition-colors shrink-0 ${
                       selected
                         ? 'border-white/20 text-white/85 hover:bg-black/15 hover:text-white'
                         : 'border-[#EAE2E6] dark:border-[#31282C] text-[#8E8287] hover:text-red-600 hover:bg-red-50 dark:text-[#9F9398] dark:hover:text-red-400 dark:hover:bg-red-950/35'
@@ -540,7 +540,7 @@ export function SmartSuggestionInput({
               type="button"
               onPointerDown={(e) => e.preventDefault()}
               onClick={() => setExpandedAll((prev) => !prev)}
-              className="px-3 py-1.5 min-h-[36px] text-xs font-extrabold rounded-xl border border-[#C98EA2] dark:border-[#6A283F] bg-[#FDF2F6] dark:bg-[#2A141D] text-[#6b102e] dark:text-amber-300 hover:bg-[#FCE7EE] dark:hover:bg-[#3A1B28] inline-flex items-center gap-1"
+              className="col-span-2 sm:col-span-3 lg:col-auto px-3 py-1.5 min-h-[34px] text-xs font-extrabold rounded-xl border border-[#C98EA2] dark:border-[#6A283F] bg-[#FDF2F6] dark:bg-[#2A141D] text-[#6b102e] dark:text-amber-300 hover:bg-[#FCE7EE] dark:hover:bg-[#3A1B28] inline-flex items-center justify-center gap-1"
             >
               {expandedAll ? (
                 <>

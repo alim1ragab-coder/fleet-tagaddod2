@@ -191,13 +191,13 @@ export function SettlementView({
 
   return (
     <div className="space-y-6">
-      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-5">
-        <div className="flex items-center gap-3 pb-4 border-b border-[#EFEAE3] dark:border-[#2C2428]">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 flex items-center justify-center text-emerald-700 dark:text-emerald-300">
+      <section className="bg-white dark:bg-[#161214] border-2 border-emerald-600/80 dark:border-emerald-400/70 rounded-3xl overflow-hidden shadow-md">
+        <div className="flex items-center gap-3 p-3 sm:p-5 border-b border-[#EFEAE3] dark:border-[#2C2428]">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border-2 border-emerald-300 dark:border-emerald-800 flex items-center justify-center text-emerald-700 dark:text-emerald-300">
             <SettlementWalletIcon className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+            <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
               تسوية العهدة
             </h2>
             <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
@@ -210,11 +210,11 @@ export function SettlementView({
           onSubmit={handleSave}
           onKeyDown={handleFormEnterAsNext}
           onFocusCapture={handleFormFocusCapture}
-          className="space-y-5"
+          className="p-2.5 sm:p-5 space-y-4 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <label className="space-y-2">
-              <span className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <label className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-2 shadow-xs">
+              <span className="block text-base sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200">
                 1. التاريخ
               </span>
               <input
@@ -222,12 +222,12 @@ export function SettlementView({
                 required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
               />
             </label>
 
-            <label className="space-y-2">
-              <span className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+            <label className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">
+              <span className="block text-base sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200">
                 2. اسم المندوب
               </span>
               <select
@@ -235,7 +235,7 @@ export function SettlementView({
                 disabled={!isAdmin}
                 value={isAdmin ? repPhone : user.phone}
                 onChange={(e) => setRepPhone(e.target.value)}
-                className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-sky-600"
               >
                 {(settlementReps.length ? settlementReps : [user]).map((acc) => (
                   <option key={acc.phone} value={acc.phone}>
@@ -245,8 +245,8 @@ export function SettlementView({
               </select>
             </label>
 
-            <label className="space-y-2">
-              <span className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+            <label className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-2 shadow-xs">
+              <span className="block text-base sm:text-[17px] font-extrabold text-emerald-900 dark:text-emerald-200">
                 3. المستلم اليوم (جنيه)
               </span>
               <input
@@ -257,12 +257,12 @@ export function SettlementView({
                 dir="ltr"
                 value={receivedToday}
                 onChange={(e) => setReceivedToday(e.target.value)}
-                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
               />
             </label>
 
-            <label className="space-y-2">
-              <span className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+            <label className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-2 shadow-xs">
+              <span className="block text-base sm:text-[17px] font-extrabold text-amber-900 dark:text-amber-200">
                 4. المتبقي السابق (جنيه)
               </span>
               <input
@@ -273,15 +273,15 @@ export function SettlementView({
                 dir="ltr"
                 value={priorBalance}
                 onChange={(e) => setPriorBalance(e.target.value)}
-                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-600"
               />
             </label>
           </div>
 
           {/* Dynamic Expense Rows */}
-          <div className="space-y-3 pt-3 border-t border-[#EFEAE3] dark:border-[#2C2428]">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+          <div className="space-y-3 p-2.5 sm:p-4 rounded-2xl bg-[#FDF4F7] dark:bg-[#1F1116] border-2 border-[#881337] dark:border-rose-500 shadow-xs">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#6b102e]/20">
+              <h3 className="text-lg font-extrabold text-[#6b102e] dark:text-amber-300">
                 5. المبالغ المصروفة
               </h3>
               <button
@@ -292,7 +292,7 @@ export function SettlementView({
                     {id: `row-${Date.now()}-${prev.length}`, name: '', amount: '', gratuity: ''},
                   ])
                 }
-                className="px-4 py-2 text-xs sm:text-sm font-extrabold border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl inline-flex items-center gap-1.5 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] min-h-[42px]"
+                className="px-4 py-2 text-xs sm:text-sm font-extrabold border-2 border-[#6b102e]/40 dark:border-rose-400/50 bg-white dark:bg-[#161214] rounded-xl inline-flex items-center gap-1.5 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] min-h-[42px]"
               >
                 <Plus className="w-4 h-4" />
                 <span>إضافة بند</span>
@@ -303,7 +303,7 @@ export function SettlementView({
               {rows.map((row) => (
                 <div
                   key={row.id}
-                  className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428]"
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#141012] border-2 border-[#6b102e]/75 dark:border-rose-400/75 shadow-xs"
                 >
                   <div className="sm:col-span-5 space-y-1.5">
                     <span className="block text-sm sm:text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
@@ -402,7 +402,7 @@ export function SettlementView({
           </div>
 
           {/* Totals Summary Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428]">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-teal-600 dark:border-teal-400 shadow-xs">
             <div>
               <span className="block text-xs font-extrabold text-[#6B625C] dark:text-[#A89E96]">
                 إجمالي المبلغ معك
@@ -456,7 +456,7 @@ export function SettlementView({
       </section>
 
       {/* Last 10 Settlements Table */}
-      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
+      <section className="bg-white dark:bg-[#161214] border-2 border-indigo-500/80 dark:border-indigo-400/70 rounded-2xl p-2.5 sm:p-5 space-y-4 shadow-xs">
         <div>
           <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
             التسويات المسجلة

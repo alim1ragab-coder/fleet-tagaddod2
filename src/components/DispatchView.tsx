@@ -520,8 +520,8 @@ export function DispatchView({
 
   return (
     <div className="space-y-6">
-      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-3xl p-4 sm:p-6 space-y-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFEAE3] dark:border-[#2C2428]">
+      <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/80 dark:border-[#881337] rounded-3xl overflow-hidden shadow-md">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-6 border-b border-[#EFEAE3] dark:border-[#2C2428]">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-[#6b102e] text-amber-300 flex items-center justify-center shrink-0">
               <DispatchSendIcon className="w-6 h-6" />
@@ -547,7 +547,7 @@ export function DispatchView({
               setRepName('');
               setRepPhone('');
             }}
-            className="px-3 py-2 text-xs font-extrabold rounded-xl border border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#1E191B] hover:border-[#6b102e]/50 inline-flex items-center gap-1.5"
+            className="px-3 py-2 text-xs font-extrabold rounded-xl border-2 border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#1E191B] hover:border-[#6b102e]/50 inline-flex items-center gap-1.5"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>تفريغ الحقول</span>
@@ -558,10 +558,10 @@ export function DispatchView({
           onSubmit={(e) => e.preventDefault()}
           onKeyDown={handleFormEnterAsNext}
           onFocusCapture={handleFormFocusCapture}
-          className="space-y-4"
+          className="p-2.5 sm:p-5 space-y-3.5 sm:space-y-4 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
         >
           {/* Step 1: Vehicle Type + Number */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-4">
+          <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#181215] border-2 border-[#881337] dark:border-rose-500 space-y-4 shadow-xs">
             <div className="space-y-2.5">
               <label className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                 1. نوع السيارة
@@ -635,7 +635,7 @@ export function DispatchView({
           </div>
 
           {/* Step 2: Route From & To */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 grid grid-cols-1 md:grid-cols-2 gap-4 shadow-xs">
             <div className="space-y-2.5 min-w-0">
               <label className="flex items-center gap-1.5 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                 <MapPin className="w-4 h-4 text-[#6b102e] dark:text-amber-300 shrink-0" />
@@ -700,7 +700,7 @@ export function DispatchView({
           </div>
 
           {/* Step 3: Driver Details (Linked to Vehicle Number) */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-4">
+          <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-4 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                 5. بيانات السائق (ترتبط تلقائياً برقم العربية)
@@ -745,7 +745,7 @@ export function DispatchView({
           </div>
 
           {/* Step 4: Optional Rep Selection */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-4">
+          <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-4 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                 6. هل يوجد مندوب مع العربية؟
@@ -848,7 +848,7 @@ export function DispatchView({
           </div>
 
           {/* Live Preview & Actions */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-l from-[#2B0713] to-[#4A0D20] text-white space-y-3.5 shadow-sm">
+          <div className="p-3 sm:p-5 rounded-2xl bg-gradient-to-l from-[#2B0713] to-[#4A0D20] text-white space-y-3.5 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-extrabold text-amber-300">
                 معاينة رسالة الجروب قبل المشاركة
@@ -896,10 +896,10 @@ export function DispatchView({
 
       {/* Saved Vehicles <-> Drivers List */}
       {savedVehicles.length > 0 && (
-        <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-3xl p-4 sm:p-6 space-y-3">
+        <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-indigo-500/80 dark:border-indigo-400/70 rounded-3xl p-2.5 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-2">
-              <Truck className="w-4 h-4 text-[#6b102e] dark:text-amber-300" />
+              <Truck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
               <span>العربيات المرتبطة بالسائقين ({savedVehicles.length})</span>
             </h2>
             <span className="text-xs text-[#6B625C] dark:text-[#A89E96]">
@@ -911,7 +911,7 @@ export function DispatchView({
             {savedVehicles.map((v) => (
               <div
                 key={v.vehicleNumber}
-                className="p-3 rounded-2xl border border-[#E5DDD5] dark:border-[#2C2428] bg-[#FAF8F5] dark:bg-[#1E191B] flex items-center justify-between gap-2"
+                className="p-3 rounded-2xl border-2 border-indigo-500/75 dark:border-indigo-400/60 bg-white dark:bg-[#161214] flex items-center justify-between gap-2 shadow-xs"
               >
                 <button
                   type="button"
@@ -948,10 +948,10 @@ export function DispatchView({
 
       {/* Saved Dispatch Operations (Deduplicated & Ready to Publish Anytime) */}
       {mergedHistory.length > 0 && (
-        <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-3xl p-4 sm:p-6 space-y-3">
+        <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-teal-600/80 dark:border-teal-400/70 rounded-3xl p-2.5 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-2">
-              <History className="w-5 h-5 text-[#6b102e] dark:text-amber-300" />
+              <History className="w-5 h-5 text-teal-700 dark:text-teal-400" />
               <span>العمليات المسجلة والجاهزة للنشر ({mergedHistory.length})</span>
             </h2>
             <span className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
@@ -963,7 +963,7 @@ export function DispatchView({
             {mergedHistory.map((item) => (
               <article
                 key={item.id}
-                className="p-4 rounded-2xl border border-[#E5DDD5] dark:border-[#2C2428] bg-[#FAF8F5] dark:bg-[#1E191B] space-y-3"
+                className="p-3 sm:p-4 rounded-2xl border-2 border-teal-600/75 dark:border-teal-400/60 bg-white dark:bg-[#161214] space-y-3 shadow-xs"
               >
                 <pre className="text-xs sm:text-sm font-sans whitespace-pre-wrap leading-relaxed text-[#1E1A18] dark:text-[#F5F2F0]">
                   {item.message}

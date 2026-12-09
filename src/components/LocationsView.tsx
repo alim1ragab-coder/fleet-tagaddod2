@@ -201,13 +201,13 @@ export function LocationsView({
   return (
     <div className="space-y-6">
       {/* Add Client Location Form */}
-      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-5">
-        <div className="flex items-center gap-3 pb-4 border-b border-[#EFEAE3] dark:border-[#2C2428]">
-          <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900 flex items-center justify-center text-teal-700 dark:text-teal-300">
+      <section className="bg-white dark:bg-[#161214] border-2 border-teal-600/80 dark:border-teal-400/70 rounded-3xl overflow-hidden shadow-md">
+        <div className="flex items-center gap-3 p-3 sm:p-5 border-b border-[#EFEAE3] dark:border-[#2C2428]">
+          <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/40 border-2 border-teal-300 dark:border-teal-800 flex items-center justify-center text-teal-700 dark:text-teal-300">
             <ClientGpsIcon className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+            <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
               حفظ موقع عميل جديد
             </h2>
             <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
@@ -240,13 +240,13 @@ export function LocationsView({
           onSubmit={handleSubmit}
           onKeyDown={handleFormEnterAsNext}
           onFocusCapture={handleFormFocusCapture}
-          className="space-y-4"
+          className="p-2.5 sm:p-5 space-y-3.5 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+            <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-2 shadow-xs">
               <label
                 htmlFor="locClientInput"
-                className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                className="block text-base sm:text-[17px] font-extrabold text-emerald-900 dark:text-emerald-200"
               >
                 1. اسم العميل
               </label>
@@ -261,14 +261,14 @@ export function LocationsView({
                 suggestions={[...clientLocations.map((l) => l.clientName), ...savedClients]}
                 suggestionLabel="اختر العميل"
                 placeholder="اضغط لاختيار العميل أو اكتب اسمه"
-                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
               />
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+            <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">
               <label
                 htmlFor="locPlaceInput"
-                className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                className="block text-base sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
               >
                 2. المنطقة / المحافظة
               </label>
@@ -282,14 +282,14 @@ export function LocationsView({
                 suggestions={[...clientLocations.map((l) => l.place), ...savedPlaces]}
                 suggestionLabel="اختر المنطقة"
                 placeholder="مثال: طنطا / كفر الشيخ"
-                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-sky-600"
               />
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+            <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-2 shadow-xs">
               <label
                 htmlFor="locMapsUrlInput"
-                className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                className="block text-base sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200"
               >
                 3. رابط خرائط جوجل (يُملأ تلقائياً)
               </label>
@@ -300,14 +300,14 @@ export function LocationsView({
                 value={mapsUrl}
                 onChange={(e) => setMapsUrl(e.target.value)}
                 placeholder="يُلتقط تلقائياً من GPS أو الصق الرابط"
-                className="w-full px-4 py-3 min-h-[48px] text-base font-mono-tabular bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
               />
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+            <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-2 shadow-xs">
               <label
                 htmlFor="locNotesInput"
-                className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                className="block text-base sm:text-[17px] font-extrabold text-amber-900 dark:text-amber-200"
               >
                 4. ملاحظات الوصول (اختياري)
               </label>
@@ -318,7 +318,7 @@ export function LocationsView({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="مثال: بجوار كوبري ... / مدخل الشحن"
-                className="w-full px-4 py-3 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-600"
               />
             </div>
           </div>
@@ -346,7 +346,7 @@ export function LocationsView({
       </section>
 
       {/* Saved Locations List (Vertical Mobile Cards + Desktop Table) */}
-      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
+      <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-teal-600/80 dark:border-teal-400/70 rounded-2xl p-2.5 sm:p-5 space-y-3.5 sm:space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
@@ -366,7 +366,7 @@ export function LocationsView({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="ابحث باسم العميل أو المنطقة..."
-                className="w-full ps-9 pe-3 py-2 text-xs bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                className="w-full ps-9 pe-3 py-2 text-xs bg-white dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
               />
             </div>
 
@@ -381,7 +381,7 @@ export function LocationsView({
                   setSyncBusy(false);
                 }
               }}
-              className="px-3.5 py-2 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] min-h-[40px]"
+              className="px-3.5 py-2 text-xs font-bold border-2 border-[#DDD4CA] dark:border-[#3A3035] bg-white dark:bg-[#1E191B] rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] min-h-[40px]"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncBusy ? 'animate-spin' : ''}`} />
               <span>تحديث</span>
@@ -392,7 +392,7 @@ export function LocationsView({
         {/* Mobile Vertical Cards View */}
         <div className="block md:hidden space-y-3">
           {filteredLocations.length === 0 ? (
-            <p className="py-8 text-center text-xs text-[#6B625C] dark:text-[#A89E96]">
+            <p className="py-8 text-center text-xs text-[#6B625C] dark:text-[#A89E96] bg-white/70 dark:bg-[#161214] rounded-xl">
               لا توجد مواقع محفوظة مطابقة للبحث.
             </p>
           ) : (
@@ -408,7 +408,7 @@ export function LocationsView({
               return (
                 <div
                   key={`mob_${loc.id}`}
-                  className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-3"
+                  className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#161214] border-2 border-teal-500/80 dark:border-teal-400/65 space-y-3 shadow-xs"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 space-y-0.5">

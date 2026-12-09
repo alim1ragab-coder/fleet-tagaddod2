@@ -141,9 +141,9 @@ export function TripFormView({
   };
 
   return (
-    <section className="max-w-3xl mx-auto bg-white dark:bg-[#161214] border-2 border-[#6b102e]/25 dark:border-[#3A3035] rounded-3xl p-4 sm:p-7 space-y-6 shadow-sm">
-      <div className="flex items-center gap-3 pb-4 border-b border-[#EFEAE3] dark:border-[#2C2428]">
-        <div className="w-11 h-11 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 flex items-center justify-center text-blue-700 dark:text-blue-300 shrink-0">
+    <section className="max-w-3xl mx-auto bg-white dark:bg-[#161214] border-2 border-blue-600/80 dark:border-blue-400/70 rounded-3xl overflow-hidden shadow-md">
+      <div className="flex items-center gap-3 p-3 sm:p-5 border-b border-[#EFEAE3] dark:border-[#2C2428]">
+        <div className="w-11 h-11 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border-2 border-blue-300 dark:border-blue-800 flex items-center justify-center text-blue-700 dark:text-blue-300 shrink-0">
           <RouteAllowanceIcon className="w-6 h-6" />
         </div>
         <div>
@@ -160,15 +160,15 @@ export function TripFormView({
         onSubmit={handleSubmit}
         onKeyDown={handleFormEnterAsNext}
         onFocusCapture={handleFormFocusCapture}
-        className="space-y-4"
+        className="p-2.5 sm:p-5 space-y-3.5 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-2 shadow-xs">
             <label
               htmlFor="tripDateInput"
-              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200"
             >
-              <Calendar className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+              <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
               <span>1. تاريخ الرحلة</span>
             </label>
             <input
@@ -177,16 +177,16 @@ export function TripFormView({
               required
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
             />
           </div>
 
-          <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">
             <label
               htmlFor="tripRepSelect"
-              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
             >
-              <UserCheck className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+              <UserCheck className="w-5 h-5 text-sky-700 dark:text-sky-400 shrink-0" />
               <span>2. المندوب</span>
             </label>
             <select
@@ -195,7 +195,7 @@ export function TripFormView({
               disabled={!isAdmin}
               value={isAdmin ? repPhone : user.phone}
               onChange={(e) => setRepPhone(e.target.value)}
-              className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-[#6b102e]"
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-sky-600"
             >
               {reps.map((acc) => (
                 <option key={acc.phone} value={acc.phone}>
@@ -206,12 +206,12 @@ export function TripFormView({
             </select>
           </div>
 
-          <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-teal-600 dark:border-teal-400 space-y-2 shadow-xs">
             <label
               htmlFor="tripPlaceInput"
-              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-teal-900 dark:text-teal-200"
             >
-              <MapPin className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+              <MapPin className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0" />
               <span>3. المكان / المحافظة</span>
             </label>
             <SmartSuggestionInput
@@ -224,16 +224,16 @@ export function TripFormView({
               suggestions={[...trips.map((t) => t.place), ...savedPlaces]}
               suggestionLabel="اختر المكان"
               placeholder="اضغط لاختيار المكان أو اكتبه"
-              className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+              className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-teal-600"
             />
           </div>
 
-          <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-2 shadow-xs">
             <label
               htmlFor="tripClientInput"
-              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-emerald-900 dark:text-emerald-200"
             >
-              <Building2 className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+              <Building2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
               <span>4. اسم العميل</span>
             </label>
             <SmartSuggestionInput
@@ -246,17 +246,17 @@ export function TripFormView({
               suggestions={[...trips.map((t) => t.client), ...savedClients]}
               suggestionLabel="اختر العميل"
               placeholder="اضغط لاختيار العميل أو اكتبه"
-              className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+              className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
             />
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+        <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-2 shadow-xs">
           <label
             htmlFor="tripAllowanceInput"
-            className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+            className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-amber-900 dark:text-amber-200"
           >
-            <Coins className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+            <Coins className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
             <span>5. بدل السفر (جنيه)</span>
           </label>
           <input
@@ -363,9 +363,9 @@ export function ExtraDayFormView({
   };
 
   return (
-    <section className="max-w-3xl mx-auto bg-white dark:bg-[#161214] border-2 border-[#6b102e]/25 dark:border-[#3A3035] rounded-3xl p-4 sm:p-7 space-y-6 shadow-sm">
-      <div className="flex items-center gap-3 pb-4 border-b border-[#EFEAE3] dark:border-[#2C2428]">
-        <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 flex items-center justify-center text-amber-700 dark:text-amber-300 shrink-0">
+    <section className="max-w-3xl mx-auto bg-white dark:bg-[#161214] border-2 border-amber-500/80 dark:border-amber-400/70 rounded-3xl overflow-hidden shadow-md">
+      <div className="flex items-center gap-3 p-3 sm:p-5 border-b border-[#EFEAE3] dark:border-[#2C2428]">
+        <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-800 flex items-center justify-center text-amber-700 dark:text-amber-300 shrink-0">
           <ExtraShiftIcon className="w-6 h-6" />
         </div>
         <div>
@@ -382,15 +382,15 @@ export function ExtraDayFormView({
         onSubmit={handleSubmit}
         onKeyDown={handleFormEnterAsNext}
         onFocusCapture={handleFormFocusCapture}
-        className="space-y-4"
+        className="p-2.5 sm:p-5 space-y-3.5 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-2 shadow-xs">
             <label
               htmlFor="extraDateInput"
-              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200"
             >
-              <Calendar className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+              <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
               <span>1. تاريخ اليوم الإضافي</span>
             </label>
             <input
@@ -399,16 +399,16 @@ export function ExtraDayFormView({
               required
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
             />
           </div>
 
-          <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">
             <label
               htmlFor="extraRepSelect"
-              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
             >
-              <UserCheck className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+              <UserCheck className="w-5 h-5 text-sky-700 dark:text-sky-400 shrink-0" />
               <span>2. المندوب</span>
             </label>
             <select
@@ -417,7 +417,7 @@ export function ExtraDayFormView({
               disabled={!isAdmin}
               value={isAdmin ? repPhone : user.phone}
               onChange={(e) => setRepPhone(e.target.value)}
-              className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-[#6b102e]"
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-sky-600"
             >
               {reps.map((acc) => (
                 <option key={acc.phone} value={acc.phone}>
@@ -429,12 +429,12 @@ export function ExtraDayFormView({
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+        <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-2 shadow-xs">
           <label
             htmlFor="extraReasonInput"
-            className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+            className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-amber-900 dark:text-amber-200"
           >
-            <FileText className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+            <FileText className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
             <span>3. سبب التكليف / ملاحظات</span>
           </label>
           <input
@@ -444,17 +444,17 @@ export function ExtraDayFormView({
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="مثال: اسم العميل أو المكان الذي تم التحرك إليه"
-            className="w-full px-4 py-3 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+            className="w-full px-4 py-3 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-600"
           />
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
-          <span className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-            <Upload className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+        <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#16141A] border-2 border-violet-600 dark:border-violet-400 space-y-2 shadow-xs">
+          <span className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-violet-900 dark:text-violet-200">
+            <Upload className="w-5 h-5 text-violet-700 dark:text-violet-400 shrink-0" />
             <span>4. صورة إثبات التكليف أو الفاتورة</span>
           </span>
-          <label className="flex items-center gap-3 p-3.5 bg-white dark:bg-[#141012] border-2 border-dashed border-[#D3C7BA] dark:border-[#42363B] rounded-xl cursor-pointer">
-            <Upload className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+          <label className="flex items-center gap-3 p-3.5 bg-[#FAF8F5] dark:bg-[#141012] border-2 border-dashed border-violet-300 dark:border-violet-700 rounded-xl cursor-pointer">
+            <Upload className="w-5 h-5 text-violet-700 dark:text-violet-400 shrink-0" />
             <input
               type="file"
               accept="image/*"

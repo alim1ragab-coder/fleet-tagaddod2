@@ -374,16 +374,16 @@ export function DailyClosingView({
           onSubmit={handleShareAndAutoSave}
           onKeyDown={handleFormEnterAsNext}
           onFocusCapture={handleFormFocusCapture}
-          className="p-4 sm:p-7 space-y-5"
+          className="p-2.5 sm:p-5 space-y-3.5 sm:space-y-5 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
             {/* 1. التاريخ */}
-            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+            <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-2 shadow-xs">
               <label
                 htmlFor="closingDateInput"
-                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200"
               >
-                <Calendar className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+                <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                 <span>1. اليوم / التاريخ</span>
               </label>
               <input
@@ -392,17 +392,17 @@ export function DailyClosingView({
                 required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
               />
             </div>
 
             {/* 2. اسم العميل */}
-            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+            <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-2 shadow-xs">
               <label
                 htmlFor="closingClientInput"
-                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-emerald-900 dark:text-emerald-200"
               >
-                <Building2 className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+                <Building2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 <span>2. اسم العميل</span>
               </label>
               <SmartSuggestionInput
@@ -415,17 +415,17 @@ export function DailyClosingView({
                 suggestions={clientSuggestions}
                 suggestionLabel="اختر العميل"
                 placeholder="اضغط لاختيار العميل أو اكتب الاسم"
-                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
               />
             </div>
 
             {/* 3. الكمية المستلمة */}
-            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+            <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-2 shadow-xs">
               <label
                 htmlFor="closingQtyInput"
-                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-amber-900 dark:text-amber-200"
               >
-                <Scale className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+                <Scale className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span>3. الكمية المستلمة</span>
               </label>
               <input
@@ -439,17 +439,17 @@ export function DailyClosingView({
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
                 placeholder="مثال: 6530"
-                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-600"
               />
             </div>
 
             {/* 4. عربية مين */}
-            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+            <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">
               <label
                 htmlFor="dailyClosingTruckOwner"
-                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
               >
-                <Truck className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+                <Truck className="w-5 h-5 text-sky-700 dark:text-sky-400 shrink-0" />
                 <span>4. عربية مين</span>
               </label>
               <SmartSuggestionInput
@@ -479,13 +479,13 @@ export function DailyClosingView({
                     ? 'اكتب اسم العربية أو اختر من الترشيحات'
                     : 'مثال: فنطاس محمود'
                 }
-                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-sky-600"
               />
             </div>
           </div>
 
           {/* 5. الكمية المطلوبة في الأوردر */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#FDF8FA] dark:bg-[#1D1216] border-2 border-[#7D0F2E]/35 dark:border-[#881337]/70 space-y-2.5">
+          <div className="p-3 sm:p-5 rounded-2xl bg-[#FFF6F8] dark:bg-[#201116] border-2 border-[#881337] dark:border-rose-500 space-y-2.5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="dailyClosingOrderedQty"
@@ -515,10 +515,10 @@ export function DailyClosingView({
           </div>
 
           {/* 6. صورة الفاتورة (زر واحد مدمج) */}
-          <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2.5">
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#16141A] border-2 border-violet-600 dark:border-violet-400 space-y-2.5 shadow-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-2">
-                <Camera className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+              <span className="text-base sm:text-[17px] font-extrabold text-violet-900 dark:text-violet-200 inline-flex items-center gap-2">
+                <Camera className="w-5 h-5 text-violet-700 dark:text-violet-400 shrink-0" />
                 <span>6. صورة الفاتورة / الإثبات *</span>
               </span>
               <span className="text-xs font-extrabold text-[#6b102e] dark:text-amber-400">
@@ -552,10 +552,10 @@ export function DailyClosingView({
 
       {/* Admin Daily Closings Review by Selected Date */}
       {isAdmin && (
-        <section className="bg-white dark:bg-[#161214] border-2 border-[#7D0F2E]/40 dark:border-[#881337] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#EFEAE3] dark:border-[#261F23]">
+        <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-[#7D0F2E]/70 dark:border-[#881337] rounded-2xl p-2.5 sm:p-5 space-y-3.5 sm:space-y-4 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#6b102e]/20 dark:border-[#261F23]">
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border border-[#7D0F2E]/25 dark:border-[#6b102e] flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-white dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border-2 border-[#7D0F2E]/40 dark:border-[#6b102e] flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div>
@@ -573,13 +573,13 @@ export function DailyClosingView({
                 type="date"
                 value={adminSelectedDate}
                 onChange={(e) => setAdminSelectedDate(e.target.value)}
-                className="px-3 py-2 text-xs font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="px-3 py-2 text-xs font-bold font-mono-tabular bg-white dark:bg-[#1E191B] border-2 border-[#6b102e]/40 dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
               {adminSelectedDate !== getTodayDateString() && (
                 <button
                   type="button"
                   onClick={() => setAdminSelectedDate(getTodayDateString())}
-                  className="px-3 py-2 text-xs font-bold bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 rounded-xl whitespace-nowrap"
+                  className="px-3 py-2 text-xs font-bold bg-white dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border-2 border-[#6b102e]/40 rounded-xl whitespace-nowrap"
                 >
                   اليوم
                 </button>
@@ -588,7 +588,7 @@ export function DailyClosingView({
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-center">
-            <div className="p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428]">
+            <div className="p-3 rounded-xl bg-white dark:bg-[#1E191B] border-2 border-sky-500/75 dark:border-sky-400/60">
               <span className="block text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
                 عدد الأوردرات في اليوم المختار
               </span>
@@ -596,7 +596,7 @@ export function DailyClosingView({
                 {adminDayRecords.length}
               </strong>
             </div>
-            <div className="p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428]">
+            <div className="p-3 rounded-xl bg-white dark:bg-[#1E191B] border-2 border-emerald-600/75 dark:border-emerald-400/60">
               <span className="block text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
                 إجمالي الكمية المستلمة
               </span>
@@ -609,7 +609,7 @@ export function DailyClosingView({
           </div>
 
           {adminDayRecords.length === 0 ? (
-            <p className="text-xs text-[#6B625C] dark:text-[#A89E96] py-5 text-center">
+            <p className="text-xs text-[#6B625C] dark:text-[#A89E96] py-5 text-center bg-white/70 dark:bg-[#161214] rounded-xl">
               لا توجد عمليات تقفيل مسجلة في تاريخ {formatShareDate(adminSelectedDate)}.
             </p>
           ) : (
@@ -619,7 +619,7 @@ export function DailyClosingView({
                 {adminDayRecords.map((rec) => (
                   <div
                     key={`adm_mob_${rec.id}`}
-                    className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2 text-xs"
+                    className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#161214] border-2 border-sky-500/75 dark:border-sky-400/60 space-y-2 text-xs shadow-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-extrabold text-sm text-[#1E1A18] dark:text-[#F5F2F0]">
@@ -707,8 +707,8 @@ export function DailyClosingView({
       )}
 
       {/* Saved Daily Closings History */}
-      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between gap-2">
+      <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-emerald-600/75 dark:border-emerald-400/65 rounded-2xl p-2.5 sm:p-5 space-y-3.5 sm:space-y-4">
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-emerald-600/20">
           <h3 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
             سجل تقفيل اليوم المحفوظ ({records.length})
           </h3>
@@ -718,17 +718,17 @@ export function DailyClosingView({
         </div>
 
         {records.length === 0 ? (
-          <p className="text-xs text-[#6B625C] dark:text-[#A89E96] py-6 text-center">
+          <p className="text-xs text-[#6B625C] dark:text-[#A89E96] py-6 text-center bg-white/70 dark:bg-[#161214] rounded-xl">
             لا توجد سجلات تقفيل محفوظة بعد. املأ البيانات بالأعلى واضغط حفظ ومشاركة.
           </p>
         ) : (
-          <div className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
+          <div className="space-y-3">
             {records.map((rec) => {
               const photos = getClosingPhotos(rec);
               return (
                 <div
                   key={rec.id}
-                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-[#161214] border-2 border-emerald-500/70 dark:border-emerald-500/55 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-[130px]">

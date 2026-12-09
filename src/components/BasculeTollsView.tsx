@@ -297,21 +297,23 @@ export function BasculeTollsView({
   }, [savedClients, ledger.entries]);
 
   const latestLocalEntry = ledger.entries[0] || null;
-  const latestSheetCustody =
-    !latestLocalEntry && sheetCustodySettlements.length > 0
-      ? sheetCustodySettlements[0]
+  const latestSheetPayment =
+    !latestLocalEntry
+      ? sheetCustodySettlements.find(
+          (s) => Array.isArray(s.expenses) && s.expenses.length > 0
+        ) || sheetCustodySettlements[0] || null
       : null;
 
   const handleCustodySave = (e: React.FormEvent) => {
     e.preventDefault();
     const val = Number(custodyAmountInput);
     if (!Number.isFinite(val) || val < 0) {
-      onToast('أدخل مبلغ عهدة صحيح.', 'warning');
+      onToast('أدخل مبلغاً صحيحاً.', 'warning');
       return;
     }
     onSetFixedCustody(val);
     onToast(
-      `تم تعديل العهدة الثابتة إلى ${formatMoney(val)} جنيه.`,
+      `تم تعديل المبلغ اللي معاك إلى ${formatMoney(val)} جنيه.`,
       'success'
     );
     setCustodyEditOpen(false);
@@ -614,9 +616,9 @@ export function BasculeTollsView({
           </div>
         </div>
 
-        <div className="p-4 sm:p-7 space-y-6">
-          {/* Persistent Custody Balance Card (Only Current Balance + Single Yellow Edit Button) */}
-          <div className="rounded-2xl bg-gradient-to-bl from-[#4E0B22] via-[#340817] to-[#1D050D] text-white p-4 sm:p-5 space-y-4 shadow-sm">
+        <div className="p-2.5 sm:p-5 space-y-4 bg-[#EDF2F7] dark:bg-[#0D0A0B]">
+          {/* Persistent Balance Card (Simple Naming + Compact Inline Edit) */}
+          <div className="rounded-2xl bg-gradient-to-bl from-[#4E0B22] via-[#340817] to-[#1D050D] text-white p-3 sm:p-5 space-y-3 shadow-sm border-2 border-[#881337]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-300/35 flex items-center justify-center text-amber-300 shrink-0">
@@ -624,7 +626,7 @@ export function BasculeTollsView({
                 </div>
                 <div>
                   <span className="block text-xs sm:text-sm font-bold text-amber-200">
-                    المبلغ اللي معاك حالياً {repName ? `— ${repName}` : ''}
+                    المبلغ اللي معاك {repName ? `— ${repName}` : ''}
                   </span>
                   <strong
                     className={`block text-2xl sm:text-3xl font-extrabold font-mono-tabular mt-0.5 ${
@@ -644,10 +646,10 @@ export function BasculeTollsView({
                     ledger.fixedCustody > 0 ? String(ledger.fixedCustody) : ''
                   );
                 }}
-                className="px-4 py-2.5 text-xs sm:text-sm font-extrabold bg-amber-400 hover:bg-amber-300 text-[#1E1A18] rounded-xl inline-flex items-center gap-1.5 min-h-[44px] shadow-xs"
+                className="px-3.5 py-2 text-xs sm:text-sm font-extrabold bg-amber-400 hover:bg-amber-300 text-[#1E1A18] rounded-xl inline-flex items-center gap-1.5 min-h-[42px] shadow-xs"
               >
                 <RefreshCw className="w-4 h-4" />
-                <span>تعديل العهدة الثابتة</span>
+                <span>تعديل المبلغ اللي معاك</span>
               </button>
             </div>
 
@@ -656,126 +658,167 @@ export function BasculeTollsView({
                 onSubmit={handleCustodySave}
                 onKeyDown={handleFormEnterAsNext}
                 onFocusCapture={handleFormFocusCapture}
-                className="p-4 rounded-xl bg-black/35 border border-white/15 flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
+                className="p-2.5 sm:p-3 rounded-xl bg-black/35 border border-white/20 flex flex-wrap items-center gap-2"
               >
-                <label className="flex-1 space-y-2">
-                  <span className="block text-base font-extrabold text-amber-200">
-                    أدخل مبلغ العهدة الثابتة (جنيه)
-                  </span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    dir="ltr"
-                    required
-                    value={custodyAmountInput}
-                    onChange={(e) => setCustodyAmountInput(e.target.value)}
-                    placeholder="مثال: 2000"
-                    className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-white text-[#1E1A18] rounded-xl focus:outline-none"
-                  />
-                </label>
-                <div className="flex gap-2">
-                  <button
-                    type="submit"
-                    className="px-5 py-3 text-sm font-extrabold bg-emerald-500 hover:bg-emerald-400 text-[#0B1C14] rounded-xl min-h-[48px]"
-                  >
-                    حفظ العهدة
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCustodyEditOpen(false)}
-                    className="px-4 py-3 text-sm font-bold bg-white/10 hover:bg-white/20 text-white rounded-xl min-h-[48px]"
-                  >
-                    إلغاء
-                  </button>
-                </div>
+                <span className="text-xs font-extrabold text-amber-200 whitespace-nowrap">
+                  المبلغ اللي معاك:
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  dir="ltr"
+                  required
+                  value={custodyAmountInput}
+                  onChange={(e) => setCustodyAmountInput(e.target.value)}
+                  placeholder="2000"
+                  className="w-28 sm:w-32 px-3 py-1.5 min-h-[38px] text-sm font-bold font-mono-tabular bg-white text-[#1E1A18] rounded-lg focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="px-3.5 py-1.5 text-xs font-extrabold bg-emerald-500 hover:bg-emerald-400 text-[#0B1C14] rounded-lg min-h-[38px] whitespace-nowrap shrink-0"
+                >
+                  حفظ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustodyEditOpen(false)}
+                  className="px-3 py-1.5 text-xs font-bold bg-white/15 hover:bg-white/25 text-white rounded-lg min-h-[38px] whitespace-nowrap shrink-0"
+                >
+                  إلغاء
+                </button>
               </form>
             )}
           </div>
 
-          {/* Latest Bascule / Toll Operation Immediately Below Custody */}
-          {(latestLocalEntry || latestSheetCustody) && (
-            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2E262A] space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-extrabold text-[#6b102e] dark:text-amber-300">
-                  آخر عملية بسكول وكارتات
+          {/* Always-Visible Latest Payment Summary Immediately Below Custody */}
+          <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#15181C] border-2 border-sky-600 dark:border-sky-400 space-y-3 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-sky-200 dark:border-sky-800/60">
+              <span className="text-base font-extrabold text-sky-900 dark:text-sky-300">
+                آخر مبلغ دفعته (بسكول / كارتات)
+              </span>
+              {(latestLocalEntry || latestSheetPayment) && (
+                <span className="text-xs font-mono-tabular font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                  التاريخ: {formatShareDate(latestLocalEntry ? latestLocalEntry.date : latestSheetPayment?.date)}
                 </span>
-                <span className="text-xs font-mono-tabular font-bold text-[#6B625C] dark:text-[#A89E96]">
-                  {latestLocalEntry ? latestLocalEntry.date : latestSheetCustody?.date}
-                </span>
-              </div>
-
-              {latestLocalEntry ? (
-                (() => {
-                  const items = getNormalizedItems(latestLocalEntry);
-                  return (
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        {items.basculeItems.map((b, i) => (
-                          <span
-                            key={`last_b_${i}`}
-                            className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428] font-bold"
-                          >
-                            بسكول {b.clientName}: {formatMoney(b.amount)} ج
-                          </span>
-                        ))}
-                        {items.tollItems.map((t, i) => (
-                          <span
-                            key={`last_t_${i}`}
-                            className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428] font-bold"
-                          >
-                            {t.label ? `كارتات ${t.label}` : 'كارتات'}: {formatMoney(t.amount)} ج
-                          </span>
-                        ))}
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
-                        <span className="font-mono-tabular font-extrabold text-rose-700 dark:text-rose-400">
-                          إجمالي الخصم: {formatMoney(latestLocalEntry.totalDeducted)} ج · الباقي بعد العملية:{' '}
-                          <span className="text-emerald-700 dark:text-emerald-400">
-                            {formatMoney(latestLocalEntry.balanceAfter)} ج
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => shareEntry(latestLocalEntry)}
-                          className="px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg inline-flex items-center gap-1"
-                        >
-                          <Share2 className="w-3.5 h-3.5" />
-                          <span>مشاركة</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })()
-              ) : latestSheetCustody ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
-                    {latestSheetCustody.expenses?.length
-                      ? latestSheetCustody.expenses
-                          .map((e) => `${e.name}: ${formatMoney(e.amount)} ج`)
-                          .join(' · ')
-                      : `تغذية: ${formatMoney(latestSheetCustody.receivedToday)} ج`}
-                  </span>
-                  <span className="font-mono-tabular font-extrabold text-emerald-700 dark:text-emerald-400">
-                    المتبقي: {formatMoney(latestSheetCustody.remaining)} ج
-                  </span>
-                </div>
-              ) : null}
+              )}
             </div>
-          )}
+
+            {latestLocalEntry ? (
+              (() => {
+                const items = getNormalizedItems(latestLocalEntry);
+                const paymentRows = [
+                  ...items.basculeItems.map((b) => ({
+                    kind: 'بسكول',
+                    who: b.clientName || 'غير محدد',
+                    amount: b.amount,
+                    badgeCls: 'text-[#6b102e] dark:text-rose-300',
+                  })),
+                  ...items.tollItems.map((t) => ({
+                    kind: 'كارتات',
+                    who: t.label?.trim() || 'كارتات طريق',
+                    amount: t.amount,
+                    badgeCls: 'text-amber-700 dark:text-amber-300',
+                  })),
+                ];
+
+                return (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {paymentRows.map((p, idx) => (
+                        <div
+                          key={`last_pay_${idx}`}
+                          className="p-3 rounded-xl bg-[#F4F8FC] dark:bg-[#1B222C] border border-sky-300 dark:border-sky-700/60 text-xs space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`font-extrabold text-sm ${p.badgeCls}`}>
+                              النوع: {p.kind}
+                            </span>
+                            <strong className="font-mono-tabular text-sm font-extrabold text-[#1E1A18] dark:text-white">
+                              كانت بكام: {formatMoney(p.amount)} ج
+                            </strong>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[#4B443F] dark:text-[#C8C0B8] font-bold">
+                            <span>عند مين: {p.who}</span>
+                            <span className="font-mono-tabular">{formatShareDate(latestLocalEntry.date)}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
+                      <span className="font-mono-tabular font-extrabold text-rose-700 dark:text-rose-400">
+                        إجمالي المدفوع: {formatMoney(latestLocalEntry.totalDeducted)} ج · الباقي معاك:{' '}
+                        <span className="text-emerald-700 dark:text-emerald-400">
+                          {formatMoney(latestLocalEntry.balanceAfter)} ج
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => shareEntry(latestLocalEntry)}
+                        className="px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg inline-flex items-center gap-1"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>مشاركة</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()
+            ) : latestSheetPayment ? (
+              <div className="space-y-2">
+                {Array.isArray(latestSheetPayment.expenses) && latestSheetPayment.expenses.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {latestSheetPayment.expenses.map((exp, idx) => (
+                      <div
+                        key={`last_sh_${idx}`}
+                        className="p-3 rounded-xl bg-[#F4F8FC] dark:bg-[#1B222C] border border-sky-300 dark:border-sky-700/60 text-xs space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-sm text-[#6b102e] dark:text-amber-300">
+                            النوع: {exp.type === 'cards' ? 'كارتات' : 'بسكول'}
+                          </span>
+                          <strong className="font-mono-tabular text-sm font-extrabold text-[#1E1A18] dark:text-white">
+                            كانت بكام: {formatMoney(exp.amount)} ج
+                          </strong>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[#4B443F] dark:text-[#C8C0B8] font-bold">
+                          <span>عند مين: {exp.name || 'غير محدد'}</span>
+                          <span className="font-mono-tabular">{formatShareDate(latestSheetPayment.date)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                    <span className="text-[#1E1A18] dark:text-[#F5F2F0]">
+                      النوع: تغذية رصيد · كانت بكام: {formatMoney(latestSheetPayment.receivedToday)} ج
+                    </span>
+                    <span className="font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                      المتبقي: {formatMoney(latestSheetPayment.remaining)} ج
+                    </span>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs font-semibold text-[#5E554F] dark:text-[#A89E96] py-1">
+                لا يوجد مبلغ مدفوع مسجل بعد — عند تسجيل بسكول أو كارتات سيظهر هنا النوع والتاريخ والمبلغ وعند مين.
+              </p>
+            )}
+          </div>
 
           {/* Entry Form */}
           <form
             onSubmit={handleSaveAndShare}
             onKeyDown={handleFormEnterAsNext}
             onFocusCapture={handleFormFocusCapture}
-            className="space-y-6"
+            className="space-y-4 sm:space-y-6"
           >
             {/* Step 1: Date */}
-            <div className="p-4 sm:p-5 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2E262A]">
+            <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 shadow-xs">
               <label className="block space-y-2">
                 <span className="inline-flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                  <Calendar className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+                  <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                   <span>1. التاريخ</span>
                 </span>
                 <input
@@ -783,14 +826,14 @@ export function BasculeTollsView({
                   required
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                  className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
                 />
               </label>
             </div>
 
             {/* Step 2: Bascule Rows Section */}
-            <div className="p-4 sm:p-5 rounded-2xl bg-[#FDF8FA] dark:bg-[#1D1216] border-2 border-[#6b102e]/25 dark:border-[#6b102e]/60 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#6b102e]/15 dark:border-[#4D1E2F]">
+            <div className="p-2.5 sm:p-5 rounded-2xl bg-[#FDF4F7] dark:bg-[#1F1116] border-2 border-[#881337] dark:border-rose-500 space-y-3 sm:space-y-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#6b102e]/20 dark:border-[#4D1E2F]">
                 <h3 className="text-lg font-extrabold text-[#6b102e] dark:text-amber-300 inline-flex items-center gap-2">
                   <Scale className="w-5 h-5 shrink-0" />
                   <span>2. بنود البسكول ({basculeRows.length})</span>
@@ -800,11 +843,11 @@ export function BasculeTollsView({
                 </span>
               </div>
 
-              <div className="space-y-4">
+              <div className="space-y-3 sm:space-y-4">
                 {basculeRows.map((row, idx) => (
                   <div
                     key={row.id}
-                    className="p-4 rounded-2xl bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] space-y-4 shadow-2xs"
+                    className="p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#141012] border-2 border-[#6b102e]/75 dark:border-rose-400/75 space-y-3 sm:space-y-4 shadow-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-extrabold text-[#6b102e] dark:text-amber-300">
@@ -894,9 +937,9 @@ export function BasculeTollsView({
             </div>
 
             {/* Step 3: Toll Rows Section */}
-            <div className="p-4 sm:p-5 rounded-2xl bg-[#FFFDF6] dark:bg-[#1D1910] border-2 border-amber-500/35 dark:border-amber-600/40 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-amber-500/20">
-                <h3 className="text-lg font-extrabold text-amber-800 dark:text-amber-300 inline-flex items-center gap-2">
+            <div className="p-2.5 sm:p-5 rounded-2xl bg-[#FFFBEB] dark:bg-[#1E180E] border-2 border-amber-500 dark:border-amber-400 space-y-3 sm:space-y-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-amber-500/30">
+                <h3 className="text-lg font-extrabold text-amber-900 dark:text-amber-300 inline-flex items-center gap-2">
                   <Ticket className="w-5 h-5 shrink-0" />
                   <span>3. بنود الكارتات ({tollRows.length})</span>
                 </h3>
@@ -905,11 +948,11 @@ export function BasculeTollsView({
                 </span>
               </div>
 
-              <div className="space-y-4">
+              <div className="space-y-3 sm:space-y-4">
                 {tollRows.map((row, idx) => (
                   <div
                     key={row.id}
-                    className="p-4 rounded-2xl bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] space-y-4 shadow-2xs"
+                    className="p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#141012] border-2 border-amber-500/80 dark:border-amber-400/75 space-y-3 sm:space-y-4 shadow-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-extrabold text-amber-800 dark:text-amber-300">
@@ -999,8 +1042,8 @@ export function BasculeTollsView({
             </div>
 
             {/* Live Balance Deduction Summary Box */}
-            <div className="p-4 rounded-2xl bg-[#FDF2F6] dark:bg-[#231018] border-2 border-[#E9C5D2] dark:border-[#4D1E2F] grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-              <div className="p-2 rounded-xl bg-white/70 dark:bg-black/20">
+            <div className="p-2.5 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 text-center shadow-xs">
+              <div className="p-2.5 rounded-xl bg-[#F4F8F6] dark:bg-black/25 border border-emerald-200 dark:border-emerald-800/60">
                 <span className="block text-xs font-extrabold text-[#5E554F] dark:text-[#C4B5AE]">
                   معاك حالياً
                 </span>
@@ -1008,7 +1051,7 @@ export function BasculeTollsView({
                   {formatMoney(currentBalance)} ج
                 </strong>
               </div>
-              <div className="p-2 rounded-xl bg-white/70 dark:bg-black/20">
+              <div className="p-2.5 rounded-xl bg-[#F4F8F6] dark:bg-black/25 border border-emerald-200 dark:border-emerald-800/60">
                 <span className="block text-xs font-extrabold text-[#5E554F] dark:text-[#C4B5AE]">
                   سيخصم بسكول
                 </span>
@@ -1016,7 +1059,7 @@ export function BasculeTollsView({
                   - {formatMoney(basculeVal)} ج
                 </strong>
               </div>
-              <div className="p-2 rounded-xl bg-white/70 dark:bg-black/20">
+              <div className="p-2.5 rounded-xl bg-[#F4F8F6] dark:bg-black/25 border border-emerald-200 dark:border-emerald-800/60">
                 <span className="block text-xs font-extrabold text-[#5E554F] dark:text-[#C4B5AE]">
                   سيخصم كارتات
                 </span>
@@ -1024,7 +1067,7 @@ export function BasculeTollsView({
                   - {formatMoney(tollVal)} ج
                 </strong>
               </div>
-              <div className="p-2 rounded-xl bg-white/70 dark:bg-black/20">
+              <div className="p-2.5 rounded-xl bg-[#F4F8F6] dark:bg-black/25 border border-emerald-200 dark:border-emerald-800/60">
                 <span className="block text-xs font-extrabold text-[#5E554F] dark:text-[#C4B5AE]">
                   الباقي بعد الخصم
                 </span>
@@ -1055,8 +1098,8 @@ export function BasculeTollsView({
       </section>
 
       {/* Saved Entries Ledger (Structured Cards) */}
-      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EFEAE3] dark:border-[#261F23]">
+      <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-indigo-500/80 dark:border-indigo-400/70 rounded-2xl p-2.5 sm:p-5 space-y-3 sm:space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-indigo-200 dark:border-indigo-800/50">
           <h3 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-2">
             <Coins className="w-5 h-5 text-[#6b102e] dark:text-amber-400" />
             <span>سجل مصاريف البسكول والكارتات ({ledger.entries.length})</span>
@@ -1067,7 +1110,7 @@ export function BasculeTollsView({
         </div>
 
         {ledger.entries.length === 0 ? (
-          <p className="text-sm text-[#6B625C] dark:text-[#A89E96] py-6 text-center">
+          <p className="text-sm text-[#6B625C] dark:text-[#A89E96] py-6 text-center bg-white/70 dark:bg-[#161214] rounded-xl">
             لا توجد حركات مسجلة بعد. أدخل بنود البسكول أو الكارتات واضغط حفظ ومشاركة.
           </p>
         ) : (
@@ -1097,7 +1140,7 @@ export function BasculeTollsView({
               return (
                 <article
                   key={entry.id}
-                  className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-3"
+                  className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#161214] border-2 border-indigo-400/75 dark:border-indigo-500/60 space-y-3 shadow-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -1205,8 +1248,8 @@ export function BasculeTollsView({
 
       {/* Synced Custody Settlements from Google Sheets — Structured Cards */}
       {sheetCustodySettlements.length > 0 && (
-        <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="pb-3 border-b border-[#EFEAE3] dark:border-[#261F23]">
+        <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-teal-600/80 dark:border-teal-400/70 rounded-2xl p-2.5 sm:p-5 space-y-3 sm:space-y-4">
+          <div className="pb-3 border-b border-teal-300/60 dark:border-teal-800/50">
             <h3 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
               سجل العهدة المحفوظ ({sheetCustodySettlements.length})
             </h3>
@@ -1219,7 +1262,7 @@ export function BasculeTollsView({
             {sheetCustodySettlements.map((s) => (
               <article
                 key={s.id}
-                className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-3"
+                className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#161214] border-2 border-teal-500/75 dark:border-teal-500/60 space-y-3 shadow-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="space-y-0.5">

@@ -342,20 +342,20 @@ export function RecordsView({
 
       {/* Subview 1: Records Launcher */}
       {subView === 'home' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-[#C8BFB6] dark:border-[#3A3035] rounded-2xl p-2.5 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
           <button
             type="button"
             onClick={() => onChangeSubView('trips')}
-            className="text-start bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] hover:border-[#6b102e]/50 rounded-2xl p-6 space-y-4 transition-all hover:-translate-y-0.5"
+            className="text-start bg-white dark:bg-[#161214] border-2 border-blue-600 dark:border-blue-400 hover:bg-blue-50/40 dark:hover:bg-blue-950/20 rounded-2xl p-6 space-y-4 transition-all hover:-translate-y-0.5 shadow-xs"
           >
-            <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 flex items-center justify-center text-blue-700 dark:text-blue-300">
+            <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/40 border-2 border-blue-300 dark:border-blue-700 flex items-center justify-center text-blue-700 dark:text-blue-300">
               <RouteAllowanceIcon className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs text-[#6B625C] dark:text-[#A89E96] font-mono-tabular">
+              <p className="text-xs text-blue-700 dark:text-blue-300 font-bold font-mono-tabular">
                 {tripCount} رحلة مسجلة
               </p>
-              <h2 className="text-lg font-bold text-[#1E1A18] dark:text-[#F5F2F0] mt-0.5">
+              <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] mt-0.5">
                 سجل بدل السفر
               </h2>
               <p className="text-xs text-[#6B625C] dark:text-[#A89E96] mt-1">
@@ -367,10 +367,10 @@ export function RecordsView({
           <button
             type="button"
             onClick={() => onChangeSubView('extra')}
-            className="text-start bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] hover:border-[#6b102e]/50 rounded-2xl p-6 space-y-4 transition-all hover:-translate-y-0.5 relative"
+            className="text-start bg-white dark:bg-[#161214] border-2 border-amber-500 dark:border-amber-400 hover:bg-amber-50/40 dark:hover:bg-amber-950/20 rounded-2xl p-6 space-y-4 transition-all hover:-translate-y-0.5 relative shadow-xs"
           >
             <div className="flex items-center justify-between">
-              <div className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 flex items-center justify-center text-amber-700 dark:text-amber-300">
+              <div className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-700 flex items-center justify-center text-amber-700 dark:text-amber-300">
                 <ExtraShiftIcon className="w-6 h-6" />
               </div>
               {isAdmin && pendingExtraCount > 0 && (
@@ -380,10 +380,10 @@ export function RecordsView({
               )}
             </div>
             <div>
-              <p className="text-xs text-[#6B625C] dark:text-[#A89E96] font-mono-tabular">
+              <p className="text-xs text-amber-700 dark:text-amber-300 font-bold font-mono-tabular">
                 {extraCount} يوم إضافي
               </p>
-              <h2 className="text-lg font-bold text-[#1E1A18] dark:text-[#F5F2F0] mt-0.5">
+              <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] mt-0.5">
                 سجل الأيام الإضافية
               </h2>
               <p className="text-xs text-[#6B625C] dark:text-[#A89E96] mt-1">
@@ -400,17 +400,17 @@ export function RecordsView({
           <button
             type="button"
             onClick={() => onChangeSubView('home')}
-            className="px-3.5 py-2 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] bg-white dark:bg-[#161214] rounded-xl inline-flex items-center gap-1.5"
+            className="px-3.5 py-2 text-xs font-extrabold border-2 border-[#881337] dark:border-amber-400 bg-white dark:bg-[#161214] text-[#6b102e] dark:text-amber-300 rounded-xl inline-flex items-center gap-1.5"
           >
             <ArrowRight className="w-4 h-4" />
             <span>كل السجلات</span>
           </button>
 
           {isAdmin && (
-            <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-indigo-500 dark:border-indigo-400 rounded-2xl p-2.5 sm:p-5 space-y-3.5 sm:space-y-4">
+              <div className="bg-white dark:bg-[#161214] border-2 border-indigo-400/70 dark:border-indigo-700 rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+                  <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                     ملخص بدل السفر الشهري
                   </h2>
                   <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
@@ -421,14 +421,14 @@ export function RecordsView({
                   type="month"
                   value={summaryMonth}
                   onChange={(e) => onChangeSummaryMonth(e.target.value)}
-                  className="px-3 py-1.5 text-xs font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                  className="px-3 py-1.5 text-xs font-mono-tabular font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-indigo-300 dark:border-indigo-700 rounded-xl"
                 />
               </div>
 
               {/* Mobile Vertical Cards for Monthly Summary */}
-              <div className="block md:hidden space-y-2.5">
+              <div className="block md:hidden space-y-3">
                 {computedMonthlyRows.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-[#6B625C]">
+                  <p className="py-6 text-center text-xs font-bold text-[#6B625C] bg-white dark:bg-[#161214] rounded-xl border-2 border-[#C8BFB6] dark:border-[#3A3035]">
                     لا توجد رحلات مسجلة لهذا الشهر.
                   </p>
                 ) : (
@@ -436,7 +436,7 @@ export function RecordsView({
                     {computedMonthlyRows.map((row) => (
                       <div
                         key={row.repPhone}
-                        className="p-3.5 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] flex items-center justify-between gap-3"
+                        className="p-3.5 rounded-xl bg-white dark:bg-[#161214] border-2 border-indigo-400/80 dark:border-indigo-700 flex items-center justify-between gap-3 shadow-2xs"
                       >
                         <div className="min-w-0">
                           <p className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
@@ -446,12 +446,12 @@ export function RecordsView({
                             {row.days} يوم رحلات
                           </p>
                         </div>
-                        <span className="px-2.5 py-1 rounded-lg bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 text-xs font-extrabold font-mono-tabular shrink-0">
+                        <span className="px-2.5 py-1 rounded-lg bg-[#FDF2F6] dark:bg-[#2C141E] border border-[#881337]/30 text-[#6b102e] dark:text-amber-300 text-xs font-extrabold font-mono-tabular shrink-0">
                           {formatMoney(row.allowance)}
                         </span>
                       </div>
                     ))}
-                    <div className="p-3.5 rounded-xl bg-[#FDF2F6] dark:bg-[#2C141E] border border-[#6b102e]/25 flex items-center justify-between gap-2 text-[#6b102e] dark:text-amber-300 font-extrabold text-xs">
+                    <div className="p-3.5 rounded-xl bg-[#FDF2F6] dark:bg-[#2C141E] border-2 border-[#881337] dark:border-amber-400 flex items-center justify-between gap-2 text-[#6b102e] dark:text-amber-300 font-extrabold text-xs">
                       <span>
                         الإجمالي ({computedMonthlyRows.reduce((s, r) => s + r.days, 0)} يوم)
                       </span>
@@ -466,7 +466,7 @@ export function RecordsView({
               </div>
 
               {/* Desktop Table for Monthly Summary */}
-              <div className="hidden md:block overflow-x-auto border border-[#E5DDD5] dark:border-[#2C2428] rounded-xl">
+              <div className="hidden md:block overflow-x-auto bg-white dark:bg-[#161214] border-2 border-indigo-400/70 dark:border-indigo-700 rounded-xl">
                 <table className="w-full text-center border-collapse text-xs sm:text-sm">
                   <thead>
                     <tr className="bg-[#FAF8F5] dark:bg-[#1E191B] border-b border-[#E5DDD5] dark:border-[#2C2428] font-bold">
@@ -514,10 +514,10 @@ export function RecordsView({
             </section>
           )}
 
-          <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-blue-600 dark:border-blue-400 rounded-2xl p-2.5 sm:p-5 space-y-3.5 sm:space-y-4">
+            <div className="bg-white dark:bg-[#161214] border-2 border-blue-500/70 dark:border-blue-600 rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+                <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                   سجل بدل السفر
                 </h2>
                 <p className="text-xs font-semibold text-[#5E554F] dark:text-[#B5ABA3] font-mono-tabular">
@@ -532,7 +532,7 @@ export function RecordsView({
                   setAllTripsCache(null);
                   await onSyncNow();
                 }}
-                className="px-3.5 py-2 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl inline-flex items-center gap-1.5"
+                className="px-3.5 py-2 text-xs font-extrabold border-2 border-blue-500/60 dark:border-blue-600 bg-[#FAF8F5] dark:bg-[#1E191B] rounded-xl inline-flex items-center gap-1.5"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${recordsSyncBusy ? 'animate-spin' : ''}`} />
                 <span>تحديث من Google Sheets</span>
@@ -545,8 +545,8 @@ export function RecordsView({
             >
               {isAdmin && (
                 <>
-                  <label className="text-sm sm:text-base font-extrabold space-y-1.5">
-                    <span>من تاريخ</span>
+                  <label className="block bg-white dark:bg-[#161214] border-2 border-indigo-500 dark:border-indigo-400 rounded-2xl p-3 text-sm sm:text-base font-extrabold space-y-1.5">
+                    <span className="text-indigo-800 dark:text-indigo-300">من تاريخ</span>
                     <input
                       type="date"
                       value={fromDate}
@@ -554,8 +554,8 @@ export function RecordsView({
                       className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
                     />
                   </label>
-                  <label className="text-sm sm:text-base font-extrabold space-y-1.5">
-                    <span>إلى تاريخ</span>
+                  <label className="block bg-white dark:bg-[#161214] border-2 border-sky-600 dark:border-sky-400 rounded-2xl p-3 text-sm sm:text-base font-extrabold space-y-1.5">
+                    <span className="text-sky-800 dark:text-sky-300">إلى تاريخ</span>
                     <input
                       type="date"
                       value={toDate}
@@ -565,8 +565,8 @@ export function RecordsView({
                   </label>
                 </>
               )}
-              <label className="text-sm sm:text-base font-extrabold space-y-1.5">
-                <span>بحث شامل في كل الأيام</span>
+              <label className="block bg-white dark:bg-[#161214] border-2 border-teal-600 dark:border-teal-400 rounded-2xl p-3 text-sm sm:text-base font-extrabold space-y-1.5">
+                <span className="text-teal-800 dark:text-teal-300">بحث شامل في كل الأيام</span>
                 <div className="relative">
                   <Search className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
                   <input
@@ -590,7 +590,7 @@ export function RecordsView({
                       setExportBusy(false);
                     }
                   }}
-                  className="px-4 py-2.5 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-1.5 min-h-[44px]"
+                  className="px-4 py-3 text-sm font-extrabold text-white bg-emerald-700 hover:bg-emerald-800 border-2 border-emerald-500 disabled:opacity-50 rounded-2xl inline-flex items-center justify-center gap-1.5 min-h-[54px]"
                 >
                   <Download className="w-4 h-4" />
                   <span>{exportBusy ? 'جاري التصدير...' : 'تصدير Excel'}</span>
@@ -628,9 +628,9 @@ export function RecordsView({
             )}
 
             {/* Mobile Vertical Cards for Trips */}
-            <div className="block md:hidden space-y-3">
+            <div className="block md:hidden space-y-3.5">
               {visibleTrips.length === 0 ? (
-                <p className="py-8 text-center text-xs text-[#6B625C]">
+                <p className="py-8 text-center text-xs font-bold text-[#6B625C] bg-white dark:bg-[#161214] rounded-xl border-2 border-[#C8BFB6] dark:border-[#3A3035]">
                   لا توجد رحلات في هذا العرض.
                 </p>
               ) : (
@@ -641,7 +641,7 @@ export function RecordsView({
                   return (
                     <article
                       key={trip.id}
-                      className="rounded-xl border border-[#E5DDD5] dark:border-[#2C2428] bg-[#FAF8F5] dark:bg-[#1E191B] p-3.5 space-y-2.5"
+                      className="rounded-2xl border-2 border-blue-500/80 dark:border-blue-400/70 bg-white dark:bg-[#161214] p-3 sm:p-4 space-y-2.5 shadow-2xs"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -652,12 +652,12 @@ export function RecordsView({
                             {trip.date}
                           </p>
                         </div>
-                        <span className="px-2.5 py-1 rounded-lg bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 text-xs font-extrabold font-mono-tabular shrink-0">
+                        <span className="px-2.5 py-1 rounded-lg bg-[#FDF2F6] dark:bg-[#2C141E] border border-[#881337]/30 text-[#6b102e] dark:text-amber-300 text-xs font-extrabold font-mono-tabular shrink-0">
                           {Number(trip.allowance || 0).toFixed(2)} ج.م
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-[#E5DDD5]/80 dark:border-[#2C2428]">
+                      <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-[#E5DDD5] dark:border-[#2C2428]">
                         <div>
                           <span className="block text-[11px] text-[#7A6F67] dark:text-[#A89E96]">العميل</span>
                           <span className="font-bold text-[#1E1A18] dark:text-[#F5F2F0] break-words">
@@ -672,7 +672,7 @@ export function RecordsView({
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E5DDD5]/60 dark:border-[#2C2428]">
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E5DDD5] dark:border-[#2C2428]">
                         <span className="text-[11px] font-mono-tabular text-[#7A6F67] dark:text-[#A89E96]">
                           {formatTimestamp(trip.timestamp)}
                         </span>
@@ -719,7 +719,7 @@ export function RecordsView({
             </div>
 
             {/* Desktop Table for Trips */}
-            <div className="hidden md:block overflow-x-auto border border-[#E5DDD5] dark:border-[#2C2428] rounded-xl">
+            <div className="hidden md:block overflow-x-auto bg-white dark:bg-[#161214] border-2 border-blue-500/70 dark:border-blue-600 rounded-xl">
               <table className="w-full text-start border-collapse text-xs sm:text-sm">
                 <thead>
                   <tr className="bg-[#FAF8F5] dark:bg-[#1E191B] border-b border-[#E5DDD5] dark:border-[#2C2428] text-[11px] font-bold">
@@ -841,16 +841,16 @@ export function RecordsView({
           <button
             type="button"
             onClick={() => onChangeSubView('home')}
-            className="px-3.5 py-2 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] bg-white dark:bg-[#161214] rounded-xl inline-flex items-center gap-1.5"
+            className="px-3.5 py-2 text-xs font-extrabold border-2 border-[#881337] dark:border-amber-400 bg-white dark:bg-[#161214] text-[#6b102e] dark:text-amber-300 rounded-xl inline-flex items-center gap-1.5"
           >
             <ArrowRight className="w-4 h-4" />
             <span>كل السجلات</span>
           </button>
 
-          <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-amber-500 dark:border-amber-400 rounded-2xl p-2.5 sm:p-5 space-y-3.5 sm:space-y-4">
+            <div className="bg-white dark:bg-[#161214] border-2 border-amber-500/70 dark:border-amber-500 rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+                <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                   سجل الأيام الإضافية
                 </h2>
                 <p className="text-xs font-semibold text-[#5E554F] dark:text-[#B5ABA3] font-mono-tabular">
@@ -866,7 +866,7 @@ export function RecordsView({
                   setAllExtraCache(null);
                   await onSyncNow();
                 }}
-                className="px-3.5 py-2 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl inline-flex items-center gap-1.5"
+                className="px-3.5 py-2 text-xs font-extrabold border-2 border-amber-500/60 dark:border-amber-500 bg-[#FAF8F5] dark:bg-[#1E191B] rounded-xl inline-flex items-center gap-1.5"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${recordsSyncBusy ? 'animate-spin' : ''}`} />
                 <span>تحديث من Google Sheets</span>
@@ -879,8 +879,8 @@ export function RecordsView({
             >
               {isAdmin && (
                 <>
-                  <label className="text-sm sm:text-base font-extrabold space-y-1.5">
-                    <span>من تاريخ</span>
+                  <label className="block bg-white dark:bg-[#161214] border-2 border-indigo-500 dark:border-indigo-400 rounded-2xl p-3 text-sm sm:text-base font-extrabold space-y-1.5">
+                    <span className="text-indigo-800 dark:text-indigo-300">من تاريخ</span>
                     <input
                       type="date"
                       value={extraFromDate}
@@ -888,8 +888,8 @@ export function RecordsView({
                       className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
                     />
                   </label>
-                  <label className="text-sm sm:text-base font-extrabold space-y-1.5">
-                    <span>إلى تاريخ</span>
+                  <label className="block bg-white dark:bg-[#161214] border-2 border-sky-600 dark:border-sky-400 rounded-2xl p-3 text-sm sm:text-base font-extrabold space-y-1.5">
+                    <span className="text-sky-800 dark:text-sky-300">إلى تاريخ</span>
                     <input
                       type="date"
                       value={extraToDate}
@@ -899,8 +899,8 @@ export function RecordsView({
                   </label>
                 </>
               )}
-              <label className="text-sm sm:text-base font-extrabold space-y-1.5">
-                <span>بحث شامل في كل الأيام الإضافية</span>
+              <label className="block bg-white dark:bg-[#161214] border-2 border-teal-600 dark:border-teal-400 rounded-2xl p-3 text-sm sm:text-base font-extrabold space-y-1.5">
+                <span className="text-teal-800 dark:text-teal-300">بحث شامل في كل الأيام الإضافية</span>
                 <div className="relative">
                   <Search className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
                   <input
@@ -924,7 +924,7 @@ export function RecordsView({
                       setExportBusy(false);
                     }
                   }}
-                  className="px-4 py-2.5 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-1.5 min-h-[44px]"
+                  className="px-4 py-3 text-sm font-extrabold text-white bg-emerald-700 hover:bg-emerald-800 border-2 border-emerald-500 disabled:opacity-50 rounded-2xl inline-flex items-center justify-center gap-1.5 min-h-[54px]"
                 >
                   <Download className="w-4 h-4" />
                   <span>{exportBusy ? 'جاري التصدير...' : 'تصدير Excel'}</span>
@@ -992,9 +992,9 @@ export function RecordsView({
             )}
 
             {/* Mobile Vertical Cards for Extra Days */}
-            <div className="block md:hidden space-y-3">
+            <div className="block md:hidden space-y-3.5">
               {visibleExtraDays.length === 0 ? (
-                <p className="py-8 text-center text-xs text-[#6B625C]">
+                <p className="py-8 text-center text-xs font-bold text-[#6B625C] bg-white dark:bg-[#161214] rounded-xl border-2 border-[#C8BFB6] dark:border-[#3A3035]">
                   لا توجد أيام إضافية في هذا العرض.
                 </p>
               ) : (
@@ -1016,7 +1016,7 @@ export function RecordsView({
                   return (
                     <article
                       key={item.id}
-                      className="rounded-xl border border-[#E5DDD5] dark:border-[#2C2428] bg-[#FAF8F5] dark:bg-[#1E191B] p-3.5 space-y-2.5"
+                      className="rounded-2xl border-2 border-amber-500/80 dark:border-amber-400/70 bg-white dark:bg-[#161214] p-3 sm:p-4 space-y-2.5 shadow-2xs"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -1155,7 +1155,7 @@ export function RecordsView({
             </div>
 
             {/* Desktop Table for Extra Days */}
-            <div className="hidden md:block overflow-x-auto border border-[#E5DDD5] dark:border-[#2C2428] rounded-xl">
+            <div className="hidden md:block overflow-x-auto bg-white dark:bg-[#161214] border-2 border-amber-500/70 dark:border-amber-500 rounded-xl">
               <table className="w-full text-start border-collapse text-xs sm:text-sm">
                 <thead>
                   <tr className="bg-[#FAF8F5] dark:bg-[#1E191B] border-b border-[#E5DDD5] dark:border-[#2C2428] text-[11px] font-bold">
@@ -1346,12 +1346,12 @@ export function RecordsView({
       {/* Bottom Sheet Sync Progress & Status Bar */}
       <section
         aria-live="polite"
-        className={`rounded-2xl border p-4 transition-colors duration-300 shadow-xs space-y-2.5 ${
+        className={`rounded-2xl border-2 p-4 transition-colors duration-300 shadow-xs space-y-2.5 ${
           recordsSyncBusy
-            ? 'bg-[#F4F3F6] dark:bg-[#1E191B] border-[#D5D1DC] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0]'
+            ? 'bg-[#F4F3F6] dark:bg-[#1E191B] border-indigo-500 dark:border-indigo-400 text-[#1E1A18] dark:text-[#F5F2F0]'
             : syncFailed
-              ? 'bg-red-50 dark:bg-red-950/35 border-red-300 dark:border-red-900 text-red-900 dark:text-red-100'
-              : 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100'
+              ? 'bg-red-50 dark:bg-red-950/35 border-red-500 dark:border-red-600 text-red-900 dark:text-red-100'
+              : 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-600 dark:border-emerald-500 text-emerald-900 dark:text-emerald-100'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">

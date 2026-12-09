@@ -344,27 +344,28 @@ export function ProfileView({
   };
 
   return (
-    <section className="max-w-lg mx-auto my-6 bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-6 space-y-5 shadow-sm">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-bold text-[#6b102e] dark:text-amber-400">
-          تعديل بيانات الحساب
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="px-3 py-1.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
-        >
-          إغلاق
-        </button>
+    <section className="max-w-lg mx-auto my-3 sm:my-6 bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-[#881337] dark:border-amber-400 rounded-2xl p-2.5 sm:p-5 space-y-3.5 shadow-sm">
+      <div className="bg-white dark:bg-[#161214] border-2 border-[#881337]/70 dark:border-[#881337] rounded-2xl p-3 sm:p-4 space-y-1.5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-extrabold text-[#6b102e] dark:text-amber-400">
+            تعديل بيانات الحساب
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 text-xs font-bold border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
+          >
+            إغلاق
+          </button>
+        </div>
+        <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+          اترك الحقول التي لا تريد تغييرها فارغة. تغيير كلمة السر يتطلب كلمة السر الحالية.
+        </p>
       </div>
 
-      <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
-        اترك الحقول التي لا تريد تغييرها فارغة. تغيير كلمة السر يتطلب كلمة السر الحالية.
-      </p>
-
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <label className="block space-y-1.5 text-xs font-bold">
-          <span>رقم تليفون جديد</span>
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <label className="block bg-white dark:bg-[#161214] border-2 border-sky-600 dark:border-sky-400 rounded-2xl p-3.5 space-y-2 text-sm font-extrabold">
+          <span className="text-sky-800 dark:text-sky-300">رقم تليفون جديد</span>
           <input
             type="tel"
             inputMode="numeric"
@@ -375,8 +376,8 @@ export function ProfileView({
           />
         </label>
 
-        <label className="block space-y-1.5 text-xs font-bold">
-          <span>كلمة السر الحالية</span>
+        <label className="block bg-white dark:bg-[#161214] border-2 border-amber-500 dark:border-amber-400 rounded-2xl p-3.5 space-y-2 text-sm font-extrabold">
+          <span className="text-amber-800 dark:text-amber-300">كلمة السر الحالية</span>
           <input
             type="password"
             autoComplete="current-password"
@@ -386,8 +387,8 @@ export function ProfileView({
           />
         </label>
 
-        <label className="block space-y-1.5 text-xs font-bold">
-          <span>كلمة السر الجديدة</span>
+        <label className="block bg-white dark:bg-[#161214] border-2 border-emerald-600 dark:border-emerald-400 rounded-2xl p-3.5 space-y-2 text-sm font-extrabold">
+          <span className="text-emerald-800 dark:text-emerald-300">كلمة السر الجديدة</span>
           <input
             type="password"
             minLength={4}
@@ -398,8 +399,8 @@ export function ProfileView({
           />
         </label>
 
-        <label className="block space-y-1.5 text-xs font-bold">
-          <span>الصورة الشخصية</span>
+        <label className="block bg-white dark:bg-[#161214] border-2 border-violet-600 dark:border-violet-400 rounded-2xl p-3.5 space-y-2 text-sm font-extrabold">
+          <span className="text-violet-800 dark:text-violet-300">الصورة الشخصية</span>
           <input
             type="file"
             accept="image/*"
@@ -411,7 +412,7 @@ export function ProfileView({
         <button
           type="submit"
           disabled={busy}
-          className="w-full py-2.5 text-sm font-bold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl"
+          className="w-full py-3 text-sm font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl shadow-sm"
         >
           {busy ? 'جاري حفظ التعديلات...' : 'حفظ التعديلات'}
         </button>
