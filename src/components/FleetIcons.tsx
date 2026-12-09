@@ -114,3 +114,17 @@ export function BasculeTollIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+export function DispatchSendIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M3 12h6" />
+      <path d="M5 8h4" />
+      <path d="M4 16h5" />
+      <rect x="9" y="6.5" width="8.5" height="8" rx="1.5" />
+      <path d="M17.5 9.5h2.2a1.2 1.2 0 0 1 1 .6l1.1 1.9a1.2 1.2 0 0 1 .2.65V14.5h-4.5v-5z" />
+      <circle cx="12.5" cy="17.5" r="1.8" />
+      <circle cx="19.5" cy="17.5" r="1.8" />
+    </svg>
+  );
+}

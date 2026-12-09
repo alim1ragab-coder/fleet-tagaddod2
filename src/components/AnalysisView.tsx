@@ -5,7 +5,7 @@ import {generateAndShareAnalysisImage} from '../utils/canvasShare';
 
 interface AnalysisViewProps {
   repName: string;
-  savedClients: string[];
+  savedClients?: string[];
   hasSavedClientLocation: (clientName: string) => boolean;
   onRegisterClientLocation: (clientName: string) => Promise<boolean>;
   onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
@@ -15,7 +15,6 @@ const cleanFloat = (v: number) => Math.round((Number(v || 0) + Number.EPSILON) *
 
 export function AnalysisView({
   repName,
-  savedClients,
   hasSavedClientLocation,
   onRegisterClientLocation,
   onToast,
@@ -222,11 +221,14 @@ export function AnalysisView({
 
       {/* Stacked Top Fields: اسم العميل + الأحماض (%) */}
       <div className="space-y-3">
-        <label className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
-          <span className="block">اسم العميل</span>
+        <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
+          <label htmlFor="analysisClientInput" className="block">
+            اسم العميل
+          </label>
           <input
+            id="analysisClientInput"
             type="text"
-            list="labClientsDatalist"
+            autoComplete="off"
             value={clientName}
             onChange={(e) => {
               setClientName(e.target.value);
@@ -235,12 +237,7 @@ export function AnalysisView({
             placeholder="اسم العميل"
             className="w-full px-4 py-3 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
           />
-          <datalist id="labClientsDatalist">
-            {savedClients.map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
-        </label>
+        </div>
 
         <label className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
           <span className="block">الأحماض (%)</span>

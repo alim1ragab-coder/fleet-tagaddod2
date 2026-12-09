@@ -62,6 +62,20 @@ body {
   background: rgba(107, 16, 46, 0.42);
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+input, select, textarea {
+  scroll-margin-top: 96px;
+  scroll-margin-bottom: 140px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

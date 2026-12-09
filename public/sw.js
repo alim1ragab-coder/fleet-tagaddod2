@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "tagaddod-cache-";
-const CACHE_NAME = "tagaddod-cache-v66";
+const CACHE_NAME = "tagaddod-cache-v69";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -38,26 +38,29 @@ self.addEventListener("fetch", (event) => {
     url.pathname.includes("/exec") ||
     url.pathname.startsWith("/api/") ||
     url.pathname.endsWith("/version.json") ||
+    url.pathname.endsWith("/app-update.json") ||
     url.pathname.includes("/@") ||
     url.pathname.startsWith("/src/")
   ) {
     return;
   }
-  const networkPromise = fetch(request, { cache: "no-cache" }).then((response) => {
-    if (response && response.ok) {
-      const copy = response.clone();
-      caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
-    }
-    return response;
-  });
-  event.waitUntil(networkPromise.then(() => {}, () => {}));
   event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return networkPromise.catch((error) => {
-        if (request.mode === "navigate") return caches.match("./index.html");
+    fetch(request, { cache: "no-store" })
+      .then((response) => {
+        if (response && response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+        }
+        return response;
+      })
+      .catch(async (error) => {
+        const cached = await caches.match(request);
+        if (cached) return cached;
+        if (request.mode === "navigate") {
+          const shell = await caches.match("./index.html");
+          if (shell) return shell;
+        }
         throw error;
-      });
-    })
+      })
   );
 });

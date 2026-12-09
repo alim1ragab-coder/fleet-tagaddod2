@@ -24,6 +24,7 @@ import {
 import {AnyBackupPayload, SafeMergeDiff} from '../utils/backupRestore';
 import {formatMoney, normalizePhone} from '../utils/sheetsApi';
 import {FleetAdminIcon} from './FleetIcons';
+import {handleFormEnterAsNext, handleFormFocusCapture} from './FormAssist';
 
 interface AdminViewProps {
   user: Account;
@@ -413,21 +414,26 @@ export function AdminView({
         <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-2.5">
             <FleetAdminIcon className="w-5 h-5 text-[#6b102e] dark:text-amber-400" />
-            <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+            <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
               بدل السفر الافتراضي
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="flex-1 min-w-[180px] space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
-              <span>قيمة البدل (جنيه)</span>
+          <div
+            onFocusCapture={handleFormFocusCapture}
+            className="flex flex-wrap items-end gap-3"
+          >
+            <label className="flex-1 min-w-[180px] space-y-2">
+              <span className="block text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                قيمة البدل (جنيه)
+              </span>
               <input
                 type="number"
                 min="0"
                 step="0.01"
                 value={allowanceInput}
                 onChange={(e) => setAllowanceInput(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
             </label>
             <button
@@ -446,7 +452,7 @@ export function AdminView({
                   setBusy(false);
                 }
               }}
-              className="px-5 py-2.5 text-xs sm:text-sm font-bold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl h-[42px]"
+              className="px-5 py-3 text-sm font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl min-h-[48px]"
             >
               حفظ البدل
             </button>
@@ -456,7 +462,7 @@ export function AdminView({
         {/* Sync Control */}
         <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
           <div>
-            <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+            <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
               مزامنة البيانات
             </h2>
             <p className="mt-1.5 text-xs text-[#6B625C] dark:text-[#A89E96] bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] rounded-xl p-3">
@@ -466,9 +472,9 @@ export function AdminView({
           <button
             type="button"
             onClick={onSyncNow}
-            className="self-start px-4 py-2 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl inline-flex items-center gap-1.5 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B]"
+            className="self-start px-4 py-2.5 text-sm font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl inline-flex items-center gap-1.5 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] min-h-[44px]"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-4 h-4" />
             <span>مزامنة الآن</span>
           </button>
         </section>
@@ -478,12 +484,14 @@ export function AdminView({
       <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex items-center gap-2.5">
           <UserPlus className="w-5 h-5 text-[#6b102e] dark:text-amber-400" />
-          <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
+          <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
             إضافة مندوب أو مشرف
           </h2>
         </div>
 
         <form
+          onKeyDown={handleFormEnterAsNext}
+          onFocusCapture={handleFormFocusCapture}
           onSubmit={async (e) => {
             e.preventDefault();
             const phone = normalizePhone(newPhone);
@@ -508,19 +516,23 @@ export function AdminView({
           }}
           className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
         >
-          <label className="space-y-1.5 text-xs font-bold">
-            <span>الاسم</span>
+          <label className="space-y-2">
+            <span className="block text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+              الاسم
+            </span>
             <input
               type="text"
               required
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="اسم المندوب"
-              className="w-full px-3 py-2 text-sm bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+              className="w-full px-4 py-3 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
             />
           </label>
-          <label className="space-y-1.5 text-xs font-bold">
-            <span>رقم التليفون</span>
+          <label className="space-y-2">
+            <span className="block text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+              رقم التليفون
+            </span>
             <input
               type="tel"
               inputMode="numeric"
@@ -528,15 +540,17 @@ export function AdminView({
               value={newPhone}
               onChange={(e) => setNewPhone(e.target.value)}
               placeholder="01xxxxxxxxx"
-              className="w-full px-3 py-2 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
             />
           </label>
-          <label className="space-y-1.5 text-xs font-bold">
-            <span>نوع الحساب</span>
+          <label className="space-y-2">
+            <span className="block text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+              نوع الحساب
+            </span>
             <select
               value={newRole}
               onChange={(e) => setNewRole(e.target.value as 'rep' | 'admin')}
-              className="w-full px-3 py-2 text-sm bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
             >
               <option value="rep">مندوب</option>
               <option value="admin">مشرف</option>
@@ -545,7 +559,7 @@ export function AdminView({
           <button
             type="submit"
             disabled={busy}
-            className="px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl h-[38px]"
+            className="px-5 py-3 text-sm font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl min-h-[48px]"
           >
             إضافة الحساب
           </button>
@@ -712,12 +726,14 @@ export function AdminView({
             d.newExtraDaysCount +
             d.newCloseDaysCount +
             d.newSettlementsCount +
+            d.newDispatchesCount +
             d.newDailyClosings.length +
             d.newBasculeEntries.length;
           const extraOtherSkipped =
             d.skippedCounts.extraDays +
             d.skippedCounts.closeDays +
             d.skippedCounts.settlements +
+            d.skippedCounts.dispatches +
             d.skippedCounts.dailyClosings +
             d.skippedCounts.basculeEntries;
           const totalNew =

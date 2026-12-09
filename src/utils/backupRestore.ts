@@ -5,6 +5,7 @@ import {
   ClientLocation,
   CloseDaySheetRecord,
   DailyClosingRecord,
+  DispatchHistoryItem,
   ExtraDay,
   Settlement,
   Trip,
@@ -23,10 +24,12 @@ export interface SheetsBackupPayload {
     settlements: Record<string, any>[];
     clientLocations: Record<string, any>[];
     settings: Record<string, any>[];
+    dispatches?: Record<string, any>[];
   };
   localData?: {
     dailyClosings?: DailyClosingRecord[];
     basculeLedger?: BasculeTollLedger;
+    dispatchHistory?: DispatchHistoryItem[];
   };
 }
 
@@ -54,6 +57,7 @@ export interface SafeMergeDiff {
   newExtraDaysCount: number;
   newCloseDaysCount: number;
   newSettlementsCount: number;
+  newDispatchesCount: number;
   newSettingsCount: number;
   newAccounts: Account[];
   newLocations: ClientLocation[];
@@ -69,6 +73,7 @@ export interface SafeMergeDiff {
     extraDays: number;
     closeDays: number;
     settlements: number;
+    dispatches: number;
     settings: number;
     dailyClosings: number;
     basculeEntries: number;
@@ -128,6 +133,7 @@ export function parseAndValidateBackup(rawText: string): AnyBackupPayload {
         settlements: data.settlements,
         clientLocations: data.clientLocations,
         settings: data.settings,
+        ...(Array.isArray(data.dispatches) ? {dispatches: data.dispatches} : {}),
       },
       localData:
         parsed.localData && typeof parsed.localData === 'object' ? parsed.localData : undefined,
@@ -192,6 +198,7 @@ export function computeSafeMergeDiff(
     clientLocations: ClientLocation[];
     dailyClosings: DailyClosingRecord[];
     basculeLedger: BasculeTollLedger;
+    dispatches?: DispatchHistoryItem[];
   }
 ): SafeMergeDiff {
   const isNative = backup.format === 'tagaddod-sheets-backup';
@@ -201,6 +208,7 @@ export function computeSafeMergeDiff(
   const rawExtraDays = isNative ? backup.data.extraDays : backup.extraDays;
   const rawCloseDays = isNative ? backup.data.closeDays : [];
   const rawSettlements = isNative ? backup.data.settlements : backup.settlements;
+  const rawDispatches = isNative && Array.isArray(backup.data.dispatches) ? backup.data.dispatches : [];
   const rawSettings = isNative ? backup.data.settings : [];
   const rawDailyClosings = isNative
     ? backup.localData?.dailyClosings || []
@@ -394,6 +402,24 @@ export function computeSafeMergeDiff(
     newBasculeEntries.push(b);
   }
 
+  // 9. Dispatches (from Sheets)
+  const existingDispatchIds = new Set(
+    (current.dispatches || []).map((item) => String(item.id || ''))
+  );
+  const seenDispatchIds = new Set<string>();
+  let newDispatchesCount = 0;
+  let skippedDispatches = 0;
+  for (const disp of rawDispatches) {
+    const id = String(disp.id || '');
+    if (!id) continue;
+    if (existingDispatchIds.has(id) || seenDispatchIds.has(id)) {
+      skippedDispatches += 1;
+      continue;
+    }
+    seenDispatchIds.add(id);
+    newDispatchesCount += 1;
+  }
+
   return {
     isNativeSheetsBackup: isNative,
     newAccountsCount: newAccounts.length,
@@ -402,6 +428,7 @@ export function computeSafeMergeDiff(
     newExtraDaysCount: newExtraDays.length,
     newCloseDaysCount,
     newSettlementsCount: newSettlements.length,
+    newDispatchesCount,
     newSettingsCount: rawSettings.length,
     newAccounts,
     newLocations,
@@ -417,6 +444,7 @@ export function computeSafeMergeDiff(
       extraDays: skippedExtraDays,
       closeDays: skippedCloseDays,
       settlements: skippedSettlements,
+      dispatches: skippedDispatches,
       settings: 0,
       dailyClosings: skippedClosings,
       basculeEntries: skippedBascule,

@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
+  ArrowRight,
   ChevronLeft,
   LayoutGrid,
   LogIn,
@@ -27,10 +28,12 @@ import {
 } from './components/AuthAndProfileViews';
 import {BasculeTollsView} from './components/BasculeTollsView';
 import {DailyClosingView} from './components/DailyClosingView';
+import {DispatchView} from './components/DispatchView';
 import {
   BasculeTollIcon,
   ClientGpsIcon,
   DailyClosingIcon,
+  DispatchSendIcon,
   ExtraShiftIcon,
   FleetAdminIcon,
   OilBeakerIcon,
@@ -39,6 +42,11 @@ import {
   SettlementWalletIcon,
   TankerTruckIcon,
 } from './components/FleetIcons';
+import {
+  FormAssistProvider,
+  KeyboardSuggestionDock,
+  useFormAssist,
+} from './components/FormAssist';
 import {HomeLauncherView} from './components/HomeLauncherView';
 import {LocationsView} from './components/LocationsView';
 import {RecordsView} from './components/RecordsView';
@@ -76,6 +84,7 @@ import {
   newRequestId,
   normalizePhone,
   sleep,
+  syncSheetUrlSessionScope,
 } from './utils/sheetsApi';
 
 const BRAND_LOGO_URL = '/assets/aistudio/logo_a5e4a73f.PNG';
@@ -100,11 +109,14 @@ const EMPTY_STATE: AppState = {
   extraCount: 0,
   pendingExtraCount: 0,
   pendingExtraIds: [],
+  dispatches: [],
+  dispatchesSupported: false,
   queueVersion: 0,
   allowance: 50,
 };
 
 function loadCachedState(): AppState {
+  syncSheetUrlSessionScope();
   try {
     const saved = JSON.parse(localStorage.getItem(APP_CONFIG.cacheKey) || 'null');
     if (saved && typeof saved === 'object') {
@@ -115,6 +127,30 @@ function loadCachedState(): AppState {
     // Ignore parse failures
   }
   return EMPTY_STATE;
+}
+
+function saveCachedStateSafe(nextState: AppState): void {
+  try {
+    localStorage.setItem(APP_CONFIG.cacheKey, JSON.stringify(nextState));
+  } catch {
+    // If localStorage is tight (e.g. saved photos), store a compact user snapshot so auth persists
+    try {
+      const compact: AppState = {
+        ...EMPTY_STATE,
+        user: nextState.user
+          ? {...nextState.user, avatar: ''}
+          : null,
+        allowance: nextState.allowance,
+        summaryMonth: nextState.summaryMonth,
+        queueVersion: nextState.queueVersion,
+        savedClients: nextState.savedClients.slice(0, 100),
+        savedPlaces: nextState.savedPlaces.slice(0, 100),
+      };
+      localStorage.setItem(APP_CONFIG.cacheKey, JSON.stringify(compact));
+    } catch {
+      // Ignore unrecoverable quota failures
+    }
+  }
 }
 
 function loadMutationQueue(): QueuedMutation[] {
@@ -170,7 +206,10 @@ function loadBasculeLedger(phone?: string): BasculeTollLedger {
   return EMPTY_BASCULE_LEDGER;
 }
 
-export default function App() {
+function AppContent() {
+  const formAssist = useFormAssist();
+  const keyboardOpen = Boolean(formAssist?.keyboardOpen);
+
   const [state, setState] = useState<AppState>(loadCachedState);
   const [mutationQueue, setMutationQueue] = useState<QueuedMutation[]>(loadMutationQueue);
   const [dailyClosings, setDailyClosings] = useState<DailyClosingRecord[]>(loadDailyClosings);
@@ -208,17 +247,14 @@ export default function App() {
   const mutationChainRef = useRef<Promise<any>>(Promise.resolve());
   const stateRef = useRef(state);
   const queueRef = useRef(mutationQueue);
+  const inFlightPullRef = useRef<Promise<boolean> | null>(null);
 
   const [updateState, setUpdateState] = useState<InAppUpdateState | null>(null);
   const pendingApkRef = useRef<{url: string; version: string} | null>(null);
 
   useEffect(() => {
     stateRef.current = state;
-    try {
-      localStorage.setItem(APP_CONFIG.cacheKey, JSON.stringify(state));
-    } catch {
-      // Ignore quota
-    }
+    saveCachedStateSafe(state);
   }, [state]);
 
   useEffect(() => {
@@ -265,6 +301,17 @@ export default function App() {
     localStorage.setItem(APP_CONFIG.themeKey, themeMode);
   }, [themeMode]);
 
+  useLayoutEffect(() => {
+    const resetTop = () => {
+      window.scrollTo({top: 0, left: 0, behavior: 'auto'});
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    };
+    resetTop();
+    const rafId = window.requestAnimationFrame(resetTop);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activeTab, view, recordsSubView]);
+
   const showToast = useCallback(
     (
       message: string,
@@ -295,8 +342,8 @@ export default function App() {
       showMessage = false,
       overrides?: {tripPage?: number; extraPage?: number; summaryMonth?: string}
     ): Promise<boolean> => {
-      const token = sessionToken();
-      if (!token) {
+      const requestToken = sessionToken();
+      if (!requestToken) {
         setRecordsSyncReady(false);
         setRecordsSyncBusy(false);
         setRecordsSyncError('الجلسة غير نشطة.');
@@ -312,133 +359,153 @@ export default function App() {
         return false;
       }
 
-      setRecordsSyncBusy(true);
-      setRecordsSyncError('');
-      try {
-        const response = await apiPost<any>(
-          'get_state',
-          {
-            tripPage: overrides?.tripPage ?? currentPage,
-            extraPage: overrides?.extraPage ?? extraCurrentPage,
-            summaryMonth: overrides?.summaryMonth ?? summaryMonth,
-          },
-          token
-        );
-        if (!response?.ok || !response.data?.user) {
-          throw new Error(response?.error || 'تعذر تحميل البيانات.');
-        }
-        const data = response.data;
-        if (
-          Number(data.queueVersion) < 3 ||
-          !Array.isArray(data.monthlySummary) ||
-          !Array.isArray(data.settlements)
-        ) {
-          throw new Error(
-            'نسخة Google Apps Script المنشورة قديمة. حدّث Code.gs وانشر إصدارًا جديدًا.'
-          );
-        }
-
-        const trips: Trip[] = (Array.isArray(data.trips) ? data.trips : []).sort(
-          (a: Trip, b: Trip) =>
-            String(b.date || '').localeCompare(String(a.date || '')) ||
-            String(b.id || '').localeCompare(String(a.id || ''))
-        );
-        const extraDays: ExtraDay[] = (
-          Array.isArray(data.extraDays) ? data.extraDays : []
-        ).map((item: ExtraDay) => ({...item, status: item.status || 'pending'}));
-        const pendingExtraDays = extraDays.filter((item) => item.status === 'pending');
-
-        const nextCustodyBalances: Record<string, number> =
-          data.custodyBalances && typeof data.custodyBalances === 'object'
-            ? data.custodyBalances
-            : {};
-
-        const nextState: AppState = {
-          user: data.user,
-          accounts: Array.isArray(data.accounts) ? data.accounts : [],
-          trips,
-          extraDays,
-          settlements: Array.isArray(data.settlements) ? data.settlements : [],
-          custodySettlements: Array.isArray(data.custodySettlements)
-            ? data.custodySettlements
-            : [],
-          closeDays: Array.isArray(data.closeDays) ? data.closeDays : [],
-          custodyBalances: nextCustodyBalances,
-          monthlySummary: Array.isArray(data.monthlySummary) ? data.monthlySummary : [],
-          summaryMonth: String(data.summaryMonth || summaryMonth),
-          adminKpis: data.adminKpis || null,
-          savedPlaces: Array.isArray(data.savedPlaces) ? data.savedPlaces : [],
-          savedClients: Array.isArray(data.savedClients) ? data.savedClients : [],
-          clientLocations: Array.isArray(data.clientLocations) ? data.clientLocations : [],
-          tripCount: Number(data.tripCount == null ? trips.length : data.tripCount),
-          tripAllowanceTotal: Number(data.tripAllowanceTotal || 0),
-          extraCount: Number(data.extraCount == null ? extraDays.length : data.extraCount),
-          pendingExtraCount: Number(
-            data.pendingExtraCount == null
-              ? pendingExtraDays.length
-              : data.pendingExtraCount
-          ),
-          pendingExtraIds: Array.isArray(data.pendingExtraIds) ? data.pendingExtraIds : [],
-          queueVersion: Number(data.queueVersion) || 0,
-          allowance: Number.isFinite(Number(data.allowance)) ? Number(data.allowance) : 50,
-        };
-        setState(nextState);
-
-        // Sync user's custody balance from Google Sheets when no local custody mutation is queued
-        const userPhone = normalizePhone(data.user?.phone);
-        const hasPendingCustody = queueRef.current.some(
-          (q) =>
-            normalizePhone(q.userPhone) === userPhone &&
-            q.action === 'add_settlement' &&
-            q.payload?.isCustody === true &&
-            q.status === 'queued'
-        );
-        if (
-          !hasPendingCustody &&
-          userPhone &&
-          Object.prototype.hasOwnProperty.call(nextCustodyBalances, userPhone) &&
-          Number.isFinite(Number(nextCustodyBalances[userPhone]))
-        ) {
-          const serverBal = Number(nextCustodyBalances[userPhone]);
-          setBasculeLedger((prev) => {
-            if (prev.currentBalance === serverBal) return prev;
-            const next = {...prev, currentBalance: serverBal};
-            try {
-              localStorage.setItem(getBasculeLedgerKey(userPhone), JSON.stringify(next));
-            } catch {
-              // Ignore quota
-            }
-            return next;
-          });
-        }
-        setRecordsSyncReady(true);
+      let run!: Promise<boolean>;
+      run = (async () => {
+        setRecordsSyncBusy(true);
         setRecordsSyncError('');
-        const timeStr = new Date().toLocaleTimeString('ar-EG', {
-          hour: '2-digit',
-          minute: '2-digit',
-        });
-        setRecordsLastUpdate(timeStr);
-        setSyncStatusMessage(`تم التحديث بنجاح (${timeStr})`);
-        if (showMessage) {
-          showToast('تم تحديث البيانات من Google Sheets.', 'success');
+        try {
+          const response = await apiPost<any>(
+            'get_state',
+            {
+              tripPage: overrides?.tripPage ?? currentPage,
+              extraPage: overrides?.extraPage ?? extraCurrentPage,
+              summaryMonth: overrides?.summaryMonth ?? summaryMonth,
+            },
+            requestToken
+          );
+          if (!response?.ok || !response.data?.user) {
+            throw new Error(response?.error || 'تعذر تحميل البيانات.');
+          }
+          // Ignore stale response if user logged out or switched session while request was in flight
+          if (sessionToken() !== requestToken) {
+            return false;
+          }
+          const data = response.data;
+          if (
+            Number(data.queueVersion) < 3 ||
+            !Array.isArray(data.monthlySummary) ||
+            !Array.isArray(data.settlements)
+          ) {
+            throw new Error(
+              'نسخة Google Apps Script المنشورة قديمة. حدّث Code.gs وانشر إصدارًا جديدًا.'
+            );
+          }
+
+          const trips: Trip[] = (Array.isArray(data.trips) ? data.trips : []).sort(
+            (a: Trip, b: Trip) =>
+              String(b.date || '').localeCompare(String(a.date || '')) ||
+              String(b.id || '').localeCompare(String(a.id || ''))
+          );
+          const extraDays: ExtraDay[] = (
+            Array.isArray(data.extraDays) ? data.extraDays : []
+          ).map((item: ExtraDay) => ({...item, status: item.status || 'pending'}));
+          const pendingExtraDays = extraDays.filter((item) => item.status === 'pending');
+
+          const nextCustodyBalances: Record<string, number> =
+            data.custodyBalances && typeof data.custodyBalances === 'object'
+              ? data.custodyBalances
+              : {};
+
+          const nextState: AppState = {
+            user: data.user,
+            accounts: Array.isArray(data.accounts) ? data.accounts : [],
+            trips,
+            extraDays,
+            settlements: Array.isArray(data.settlements) ? data.settlements : [],
+            custodySettlements: Array.isArray(data.custodySettlements)
+              ? data.custodySettlements
+              : [],
+            closeDays: Array.isArray(data.closeDays) ? data.closeDays : [],
+            custodyBalances: nextCustodyBalances,
+            monthlySummary: Array.isArray(data.monthlySummary) ? data.monthlySummary : [],
+            summaryMonth: String(data.summaryMonth || summaryMonth),
+            adminKpis: data.adminKpis || null,
+            savedPlaces: Array.isArray(data.savedPlaces) ? data.savedPlaces : [],
+            savedClients: Array.isArray(data.savedClients) ? data.savedClients : [],
+            clientLocations: Array.isArray(data.clientLocations) ? data.clientLocations : [],
+            tripCount: Number(data.tripCount == null ? trips.length : data.tripCount),
+            tripAllowanceTotal: Number(data.tripAllowanceTotal || 0),
+            extraCount: Number(data.extraCount == null ? extraDays.length : data.extraCount),
+            pendingExtraCount: Number(
+              data.pendingExtraCount == null
+                ? pendingExtraDays.length
+                : data.pendingExtraCount
+            ),
+            pendingExtraIds: Array.isArray(data.pendingExtraIds) ? data.pendingExtraIds : [],
+            dispatches: Array.isArray(data.dispatches) ? data.dispatches : [],
+            dispatchesSupported: Array.isArray(data.dispatches),
+            queueVersion: Number(data.queueVersion) || 0,
+            allowance: Number.isFinite(Number(data.allowance)) ? Number(data.allowance) : 50,
+          };
+          stateRef.current = nextState;
+          saveCachedStateSafe(nextState);
+          setState(nextState);
+
+          // Sync user's custody balance from Google Sheets when no local custody mutation is queued
+          const userPhone = normalizePhone(data.user?.phone);
+          const hasPendingCustody = queueRef.current.some(
+            (q) =>
+              normalizePhone(q.userPhone) === userPhone &&
+              q.action === 'add_settlement' &&
+              q.payload?.isCustody === true &&
+              q.status === 'queued'
+          );
+          if (
+            !hasPendingCustody &&
+            userPhone &&
+            Object.prototype.hasOwnProperty.call(nextCustodyBalances, userPhone) &&
+            Number.isFinite(Number(nextCustodyBalances[userPhone]))
+          ) {
+            const serverBal = Number(nextCustodyBalances[userPhone]);
+            setBasculeLedger((prev) => {
+              if (prev.currentBalance === serverBal) return prev;
+              const next = {...prev, currentBalance: serverBal};
+              try {
+                localStorage.setItem(getBasculeLedgerKey(userPhone), JSON.stringify(next));
+              } catch {
+                // Ignore quota
+              }
+              return next;
+            });
+          }
+          setRecordsSyncReady(true);
+          setRecordsSyncError('');
+          const timeStr = new Date().toLocaleTimeString('ar-EG', {
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          setRecordsLastUpdate(timeStr);
+          setSyncStatusMessage(`تم التحديث بنجاح (${timeStr})`);
+          if (showMessage) {
+            showToast('تم تحديث البيانات من Google Sheets.', 'success');
+          }
+          return true;
+        } catch (error: any) {
+          const msg = error?.message || 'تعذر تحميل بيانات الحساب من Google Sheets.';
+          setRecordsSyncReady(false);
+          setRecordsSyncError(msg);
+          setSyncStatusMessage(msg);
+          if (
+            (msg.startsWith('انتهت الجلسة') || msg === 'الحساب غير موجود.') &&
+            sessionToken() === requestToken
+          ) {
+            localStorage.removeItem(APP_CONFIG.sessionKey);
+            setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
+            showToast('انتهت الجلسة. سجل الدخول مرة أخرى.', 'warning', 6000);
+          } else if (showMessage) {
+            showToast(msg, 'error', 5000);
+          }
+          return false;
+        } finally {
+          setRecordsSyncBusy(false);
+          if (inFlightPullRef.current === run) {
+            inFlightPullRef.current = null;
+          }
         }
-        return true;
-      } catch (error: any) {
-        const msg = error?.message || 'تعذر تحميل بيانات الحساب من Google Sheets.';
-        setRecordsSyncReady(false);
-        setRecordsSyncError(msg);
-        setSyncStatusMessage(msg);
-        if (msg.startsWith('انتهت الجلسة') || msg === 'الحساب غير موجود.') {
-          localStorage.removeItem(APP_CONFIG.sessionKey);
-          setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
-          showToast('انتهت الجلسة. سجل الدخول مرة أخرى.', 'warning', 6000);
-        } else if (showMessage) {
-          showToast(msg, 'error', 5000);
-        }
-        return false;
-      } finally {
-        setRecordsSyncBusy(false);
-      }
+      })();
+
+      inFlightPullRef.current = run;
+      return run;
     },
     [currentPage, extraCurrentPage, summaryMonth, showToast]
   );
@@ -520,9 +587,21 @@ export default function App() {
             );
           } else if (item.action === 'add_location') {
             showToast('تم حفظ موقع العميل في Google Sheets.', 'success');
+          } else if (item.action === 'add_dispatch') {
+            showToast('تم حفظ حركة السيارة في Google Sheets.', 'success');
           }
         } catch (error: any) {
           const msg = error?.message || '';
+          const isAuthExpired =
+            msg.startsWith('انتهت الجلسة') || msg === 'الحساب غير موجود.';
+          if (isAuthExpired) {
+            if (sessionToken() === token) {
+              localStorage.removeItem(APP_CONFIG.sessionKey);
+              setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
+              showToast('انتهت الجلسة. سجل الدخول مرة أخرى وسيتم إرسال طلباتك المحفوظة تلقائياً.', 'warning', 7000);
+            }
+            break;
+          }
           const isTransient =
             !navigator.onLine ||
             /تعذر تأكيد|انتهت مهلة|انقطع الإنترنت|تعذر الاتصال|لم يصل تأكيد|راجع السجل|راجع سجل/.test(
@@ -599,7 +678,9 @@ export default function App() {
                 : 'تم حفظ التسوية على الجهاز؛ ستُزامَن مع Google Sheets عند عودة الإنترنت.'
               : action === 'add_location'
                 ? 'تم حفظ موقع العميل على الجهاز؛ سيُزامَن مع Google Sheets عند عودة الإنترنت.'
-                : 'تم حفظ الطلب؛ حالته معلّقة لحين تأكيده في Google Sheets.';
+                : action === 'add_dispatch'
+                  ? 'تم حفظ حركة السيارة وجاري مزامنتها مع Google Sheets.'
+                  : 'تم حفظ الطلب؛ حالته معلّقة لحين تأكيده في Google Sheets.';
       showToast(msg, 'warning', 3200);
 
       if (navigator.onLine) {
@@ -758,6 +839,41 @@ export default function App() {
     return [...s].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ar'));
   }, [state.savedClients, queuedTrips, queuedLocations]);
 
+  // Keep duplicate historical entries so SmartSuggestionInput ranks most frequent choices first
+  const weightedClientSuggestions = useMemo(
+    () =>
+      [
+        ...allSavedClients,
+        ...state.trips.map((t) => (t.client || '').trim()),
+        ...queuedTrips.map((t) => (t.client || '').trim()),
+        ...state.closeDays.map((c) => (c.client || '').trim()),
+        ...dailyClosings.map((c) => (c.clientName || '').trim()),
+        ...state.clientLocations.map((l) => (l.clientName || '').trim()),
+        ...queuedLocations.map((l) => (l.clientName || '').trim()),
+      ].filter(Boolean),
+    [
+      allSavedClients,
+      state.trips,
+      queuedTrips,
+      state.closeDays,
+      dailyClosings,
+      state.clientLocations,
+      queuedLocations,
+    ]
+  );
+
+  const weightedPlaceSuggestions = useMemo(
+    () =>
+      [
+        ...allSavedPlaces,
+        ...state.trips.map((t) => (t.place || '').trim()),
+        ...queuedTrips.map((t) => (t.place || '').trim()),
+        ...state.clientLocations.map((l) => (l.place || '').trim()),
+        ...queuedLocations.map((l) => (l.place || '').trim()),
+      ].filter(Boolean),
+    [allSavedPlaces, state.trips, queuedTrips, state.clientLocations, queuedLocations]
+  );
+
   const hasSavedClientLocation = useCallback(
     (clientName: string) => {
       const norm = (val: string) =>
@@ -890,6 +1006,7 @@ export default function App() {
         clientLocations: stateRef.current.clientLocations,
         dailyClosings,
         basculeLedger,
+        dispatches: stateRef.current.dispatches || [],
       });
       return {backup, diff};
     },
@@ -1133,23 +1250,37 @@ export default function App() {
     [pullState, queueServerMutation, showToast, updateBasculeLedger]
   );
 
-  const handleOpenTab = (tab: TabId) => {
+  const handleOpenTab = async (tab: TabId) => {
     setMoreSheetOpen(false);
-    if (
-      [
-        'newTripTab',
-        'extraDayTab',
-        'locationsTab',
-        'recordsTab',
-        'settlementTab',
-        'adminTab',
-      ].includes(tab) &&
-      !state.user
-    ) {
-      setView('auth');
-      return;
+    const requiresAuth = [
+      'newTripTab',
+      'extraDayTab',
+      'locationsTab',
+      'recordsTab',
+      'settlementTab',
+      'dispatchTab',
+      'adminTab',
+    ].includes(tab);
+
+    let activeUser = stateRef.current.user;
+    if (requiresAuth && !activeUser) {
+      const existingToken = sessionToken();
+      if (existingToken && navigator.onLine) {
+        const restored = inFlightPullRef.current
+          ? await inFlightPullRef.current
+          : await pullState(false);
+        if (restored) {
+          activeUser = stateRef.current.user;
+        }
+      }
+      if (!activeUser) {
+        setView('auth');
+        return;
+      }
     }
-    if (tab === 'adminTab' && !isAdmin) {
+
+    const activeIsAdmin = activeUser?.role === 'admin';
+    if ((tab === 'adminTab' || tab === 'dispatchTab') && !activeIsAdmin) {
       showToast('هذه الصفحة متاحة للمشرف فقط.', 'error');
       return;
     }
@@ -1168,8 +1299,9 @@ export default function App() {
         'adminTab',
         'dailyClosingTab',
         'basculeTollsTab',
+        'dispatchTab',
       ].includes(tab) &&
-      state.user
+      activeUser
     ) {
       pullState(false);
     }
@@ -1223,7 +1355,16 @@ export default function App() {
         },
         ''
       );
-      localStorage.setItem(APP_CONFIG.sessionKey, res.sessionToken);
+      if (!res?.sessionToken) {
+        throw new Error('لم يتم استلام رمز الجلسة من الخادم.');
+      }
+      try {
+        localStorage.setItem(APP_CONFIG.sessionKey, res.sessionToken);
+      } catch {
+        // Free heavy cached state if storage quota was tight, then retry saving session token
+        localStorage.removeItem(APP_CONFIG.cacheKey);
+        localStorage.setItem(APP_CONFIG.sessionKey, res.sessionToken);
+      }
       setFirstLoginMode(false);
       const loaded = await pullState(false);
       if (!loaded) {
@@ -1272,10 +1413,39 @@ export default function App() {
         });
         if (!res.ok) throw new Error('تعذر الوصول لملف التحديثات.');
         const data = await res.json();
-        const latest = String(data.version || '').trim();
-        const apkUrl = String(data.apkUrl || '').trim();
-        const notes = String(data.notes || '').trim();
+
+        if (data?.maintenance === true) {
+          const maintMsg = String(
+            data.maintenanceMessage || 'جاري تحديث النظام، يرجى المحاولة بعد قليل.'
+          ).trim();
+          if (manual) showToast(maintMsg, 'warning', 7000);
+          return;
+        }
+
+        let latest = String(data?.version || '').trim();
+        let apkUrl = String(data?.apkUrl || '').trim();
+        let notes = String(data?.notes || '').trim();
+
+        if (!latest) {
+          const fallbackRes = await fetch(`./version.json?t=${Date.now()}`, {
+            cache: 'no-store',
+          });
+          if (fallbackRes.ok) {
+            const fallbackData = await fallbackRes.json();
+            latest = String(fallbackData?.version || '').trim();
+            if (!apkUrl) apkUrl = String(fallbackData?.apkUrl || '').trim();
+            if (!notes) notes = String(fallbackData?.notes || '').trim();
+          }
+        }
+
         const current = getCurrentAppVersion();
+        if (!latest) {
+          if (manual) {
+            showToast(`أنت على أحدث إصدار بالفعل (v${current}).`, 'success', 5000);
+          }
+          return;
+        }
+
         const cmp = compareAppVersions(latest, current);
         if (cmp === null) throw new Error('رقم الإصدار غير صالح.');
 
@@ -1358,7 +1528,90 @@ export default function App() {
     }
   }, [updateState]);
 
-  // فحص التحديث تلقائياً عند دخول المندوب + عرض إشعار اكتمال التثبيت بعد إعادة التحميل
+  const autoRefreshingRef = useRef(false);
+
+  const performSilentHardReload = useCallback(async (markerKey: string, markerVal: string) => {
+    if (autoRefreshingRef.current) return;
+    // تجنب إعادة التحميل إذا كان المندوب يكتب الآن داخل حقل إدخال
+    const activeTag = document.activeElement?.tagName;
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') {
+      return;
+    }
+    autoRefreshingRef.current = true;
+    try {
+      sessionStorage.setItem(markerKey, markerVal);
+      sessionStorage.setItem('tagaddod_auto_updated_toast', '1');
+    } catch {
+      // Ignore storage errors
+    }
+    try {
+      if ('caches' in window) {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((k) => window.caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg?.waiting) {
+          reg.waiting.postMessage({type: 'SKIP_WAITING'});
+        }
+      }
+    } catch {
+      // Ignore cache/SW cleanup failures
+    }
+    window.location.reload();
+  }, []);
+
+  const checkLiveBundleAndAutoRefresh = useCallback(async () => {
+    if (!import.meta.env.PROD || !navigator.onLine || autoRefreshingRef.current) return;
+    try {
+      const res = await fetch(`./index.html?t=${Date.now()}`, {cache: 'no-store'});
+      if (!res.ok) return;
+      const html = await res.text();
+      const matches = Array.from(html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi));
+      const remoteAssetScripts = matches
+        .map((m) => {
+          try {
+            return new URL(m[1], window.location.href).pathname;
+          } catch {
+            return '';
+          }
+        })
+        .filter((p) => p.includes('/assets/'));
+
+      if (remoteAssetScripts.length === 0) return;
+
+      const currentAssetScripts = Array.from(document.scripts)
+        .map((s) => {
+          if (!s.src) return '';
+          try {
+            return new URL(s.src, window.location.href).pathname;
+          } catch {
+            return '';
+          }
+        })
+        .filter((p) => p.includes('/assets/'));
+
+      if (currentAssetScripts.length === 0) return;
+
+      const hasChangedBundle = remoteAssetScripts.some((src) => !currentAssetScripts.includes(src));
+      if (!hasChangedBundle) return;
+
+      const nextFingerprint = remoteAssetScripts.join('|');
+      let alreadyRefreshedFor = '';
+      try {
+        alreadyRefreshedFor = sessionStorage.getItem('tagaddod_auto_refreshed_src') || '';
+      } catch {
+        // Ignore
+      }
+      if (alreadyRefreshedFor === nextFingerprint) return;
+
+      await performSilentHardReload('tagaddod_auto_refreshed_src', nextFingerprint);
+    } catch {
+      // Ignore offline/network check errors
+    }
+  }, [performSilentHardReload]);
+
+  // فحص التحديث التلقائي (كأنه F5) عند فتح التطبيق أو العودة من الخلفية + تفعيل النسخة الجديدة فوراً
   useEffect(() => {
     try {
       const justUpdated = localStorage.getItem(APP_CONFIG.justUpdatedKey);
@@ -1370,16 +1623,65 @@ export default function App() {
           progress: 100,
         });
       }
+      if (sessionStorage.getItem('tagaddod_auto_updated_toast') === '1') {
+        sessionStorage.removeItem('tagaddod_auto_updated_toast');
+        showToast('تم تحديث التطبيق تلقائياً لأحدث نسخة.', 'success', 3500);
+      }
     } catch {
       // Ignore storage errors
     }
 
+    let swControllerHandler: (() => void) | null = null;
     if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      swControllerHandler = () => {
+        if (!hadController) return;
+        let alreadySwReloaded = false;
+        try {
+          alreadySwReloaded = sessionStorage.getItem('tagaddod_sw_reloaded') === '1';
+        } catch {
+          // Ignore
+        }
+        if (!alreadySwReloaded) {
+          void performSilentHardReload('tagaddod_sw_reloaded', '1');
+        }
+      };
+      navigator.serviceWorker.addEventListener('controllerchange', swControllerHandler);
       navigator.serviceWorker
-        .register('/sw.js')
-        .then((reg) => reg.update().catch(() => {}))
+        .register('/sw.js', {updateViaCache: 'none'})
+        .then((reg) => {
+          reg.update().catch(() => {});
+          if (reg.waiting) {
+            reg.waiting.postMessage({type: 'SKIP_WAITING'});
+          }
+        })
         .catch(() => {});
     }
+
+    // فحص فوري للنسخة على السيرفر فور فتح التطبيق
+    void checkLiveBundleAndAutoRefresh();
+
+    let hiddenSince = 0;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenSince = Date.now();
+      } else if (document.visibilityState === 'visible') {
+        void checkLiveBundleAndAutoRefresh();
+        if (hiddenSince && Date.now() - hiddenSince > 60_000) {
+          if (navigator.onLine) {
+            void checkForUpdate(false);
+          }
+        }
+      }
+    };
+    const onPageShow = (ev: PageTransitionEvent) => {
+      if (ev.persisted) {
+        void checkLiveBundleAndAutoRefresh();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pageshow', onPageShow);
 
     const timer = window.setTimeout(() => {
       if (navigator.onLine) {
@@ -1387,8 +1689,15 @@ export default function App() {
       }
     }, 1200);
 
-    return () => window.clearTimeout(timer);
-  }, [checkForUpdate]);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pageshow', onPageShow);
+      if (swControllerHandler && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('controllerchange', swControllerHandler);
+      }
+    };
+  }, [checkForUpdate, checkLiveBundleAndAutoRefresh, performSilentHardReload, showToast]);
 
   const navItems: {
     id: TabId;
@@ -1410,6 +1719,12 @@ export default function App() {
       label: 'السجلات',
       icon: <RecordsLedgerIcon className="w-4 h-4" />,
       badge: isAdmin ? state.pendingExtraCount : 0,
+    },
+    {
+      id: 'dispatchTab',
+      label: 'تحرك سيارة',
+      icon: <DispatchSendIcon className="w-4 h-4" />,
+      adminOnly: true,
     },
     {
       id: 'adminTab',
@@ -1445,6 +1760,7 @@ export default function App() {
         'extraDayTab',
         'locationsTab',
         'settlementTab',
+        'dispatchTab',
         'adminTab',
       ].includes(item.id) &&
       (!item.adminOnly || isAdmin)
@@ -1458,6 +1774,7 @@ export default function App() {
         'extraDayTab',
         'locationsTab',
         'settlementTab',
+        'dispatchTab',
         'adminTab',
       ].includes(activeTab));
 
@@ -1470,7 +1787,7 @@ export default function App() {
   const queuedFailedCount = currentUserQueue.filter((q) => q.status === 'failed').length;
 
   return (
-    <div className="min-h-screen flex bg-[#EEF0F4] dark:bg-[#0D0A0B] text-[#1E1A18] dark:text-[#F5F2F0]">
+    <div className="min-h-screen flex bg-[#F4F5F8] dark:bg-[#0D0A0B] text-[#1E1A18] dark:text-[#F5F2F0]">
       {/* Executive Dark Fleet Command Sidebar */}
       <aside className="hidden lg:flex w-68 shrink-0 flex-col justify-between border-e border-[#321720] bg-gradient-to-b from-[#230B13] via-[#1B0910] to-[#13070B] text-white sticky top-0 h-screen p-4">
         <div className="space-y-5">
@@ -1631,7 +1948,11 @@ export default function App() {
       </aside>
 
       {/* Main Content Shell */}
-      <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-8">
+      <div
+        className={`flex-1 min-w-0 flex flex-col ${
+          keyboardOpen ? 'pb-24 lg:pb-8' : 'pb-20 lg:pb-8'
+        }`}
+      >
         {/* Compact Top Bar */}
         <header className="h-16 px-3.5 sm:px-7 bg-white/95 dark:bg-[#141012]/95 backdrop-blur-xs border-b border-[#E5DDD5] dark:border-[#2C2428] sticky top-0 z-30 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
@@ -1744,6 +2065,23 @@ export default function App() {
 
         {/* Main Viewport */}
         <main className="flex-1 p-4 sm:p-7 max-w-6xl w-full mx-auto">
+          {(view !== 'app' || activeTab !== 'homeTab') && (
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setView('app');
+                  setActiveTab('homeTab');
+                  setMoreSheetOpen(false);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-extrabold rounded-2xl bg-gradient-to-l from-[#6b102e] to-[#881337] hover:from-[#881337] hover:to-[#6b102e] text-white shadow-xs transition-all active:scale-[0.98]"
+              >
+                <ArrowRight className="w-4 h-4 shrink-0" />
+                <span>الرجوع للقائمة الرئيسية</span>
+              </button>
+            </div>
+          )}
+
           {view === 'auth' ? (
             <LoginView
               accounts={state.accounts}
@@ -1798,7 +2136,7 @@ export default function App() {
               {activeTab === 'analysisTab' && (
                 <AnalysisView
                   repName={state.user?.name || ''}
-                  savedClients={allSavedClients}
+                  savedClients={weightedClientSuggestions}
                   hasSavedClientLocation={hasSavedClientLocation}
                   onRegisterClientLocation={handleRegisterCurrentClientLocation}
                   onToast={showToast}
@@ -1810,7 +2148,7 @@ export default function App() {
                   user={state.user}
                   isAdmin={isAdmin}
                   accounts={state.accounts}
-                  savedClients={allSavedClients}
+                  savedClients={weightedClientSuggestions}
                   records={dailyClosings}
                   sheetCloseDays={state.closeDays}
                   onSaveRecord={(record) => {
@@ -1838,7 +2176,7 @@ export default function App() {
               {activeTab === 'basculeTollsTab' && (
                 <BasculeTollsView
                   repName={state.user?.name || ''}
-                  savedClients={allSavedClients}
+                  savedClients={weightedClientSuggestions}
                   ledger={basculeLedger}
                   sheetCustodySettlements={state.custodySettlements}
                   onSetFixedCustody={(amount) => {
@@ -1942,8 +2280,8 @@ export default function App() {
                   isAdmin={isAdmin}
                   accounts={state.accounts}
                   allowance={state.allowance}
-                  savedPlaces={allSavedPlaces}
-                  savedClients={allSavedClients}
+                  savedPlaces={weightedPlaceSuggestions}
+                  savedClients={weightedClientSuggestions}
                   clientLocations={[...queuedLocations, ...state.clientLocations]}
                   trips={state.trips}
                   recordsSyncReady={recordsSyncReady}
@@ -1967,8 +2305,8 @@ export default function App() {
                 <LocationsView
                   user={state.user}
                   isAdmin={isAdmin}
-                  savedPlaces={allSavedPlaces}
-                  savedClients={allSavedClients}
+                  savedPlaces={weightedPlaceSuggestions}
+                  savedClients={weightedClientSuggestions}
                   clientLocations={state.clientLocations}
                   queuedLocations={queuedLocations}
                   findQueueItem={(action, localId) =>
@@ -2005,6 +2343,7 @@ export default function App() {
                   user={state.user}
                   isAdmin={isAdmin}
                   accounts={state.accounts}
+                  savedClients={weightedClientSuggestions}
                   settlements={state.settlements}
                   queuedSettlements={queuedSettlements}
                   onEnqueueSettlement={(payload) => enqueueMutation('add_settlement', payload)}
@@ -2169,6 +2508,21 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'dispatchTab' && state.user && isAdmin && (
+                <DispatchView
+                  accounts={state.accounts}
+                  savedClients={weightedClientSuggestions}
+                  savedPlaces={weightedPlaceSuggestions}
+                  serverDispatches={state.dispatches || []}
+                  dispatchesSupported={Boolean(state.dispatchesSupported)}
+                  onSaveDispatchToSheet={(item) => enqueueMutation('add_dispatch', item)}
+                  onDeleteDispatchFromSheet={(id) =>
+                    runMutation('delete_dispatch', {id}, 'تم حذف حركة السيارة من Google Sheets.')
+                  }
+                  onToast={showToast}
+                />
+              )}
+
               {activeTab === 'adminTab' && state.user && isAdmin && (
                 <AdminView
                   user={state.user}
@@ -2303,7 +2657,11 @@ export default function App() {
       {/* Distinct High-Contrast Mobile Bottom Navigation Bar */}
       <nav
         aria-label="التنقل السريع"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-gradient-to-t from-[#3B0818] to-[#580C25] text-white/80 border-t-2 border-amber-400/50 shadow-[0_-6px_24px_rgba(35,11,19,0.28)] grid grid-cols-5 h-16 pb-safe px-1"
+        className={
+          keyboardOpen
+            ? 'hidden'
+            : 'lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-gradient-to-t from-[#3B0818] to-[#580C25] text-white/80 border-t-2 border-amber-400/50 shadow-[0_-6px_24px_rgba(35,11,19,0.28)] grid grid-cols-5 h-16 pb-safe px-1'
+        }
       >
         {mobileBottomTabs.map((item) => {
           const active =
@@ -2341,6 +2699,8 @@ export default function App() {
         })}
       </nav>
 
+      <KeyboardSuggestionDock />
+
       {/* Toast Notification */}
       {toast && (
         <div
@@ -2367,5 +2727,13 @@ export default function App() {
         onClose={() => setUpdateState(null)}
       />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <FormAssistProvider>
+      <AppContent />
+    </FormAssistProvider>
   );
 }

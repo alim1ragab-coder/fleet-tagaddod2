@@ -4,7 +4,6 @@ import {
   Calendar,
   Camera,
   ClipboardList,
-  Image as ImageIcon,
   Scale,
   Share2,
   ShieldCheck,
@@ -24,7 +23,14 @@ import {
   SharePayload,
   triggerUniversalShare,
 } from '../utils/shareHelper';
+import {recordFieldSuggestion} from '../utils/suggestionStore';
 import {DailyClosingIcon} from './FleetIcons';
+import {
+  CompactPhotoPicker,
+  SmartSuggestionInput,
+  handleFormEnterAsNext,
+  handleFormFocusCapture,
+} from './FormAssist';
 import {ShareAppModal} from './ShareAppModal';
 
 interface DailyClosingViewProps {
@@ -44,7 +50,7 @@ interface DailyClosingViewProps {
 }
 
 const CLOSING_BANNER_IMG =
-  '/src/assets/images/closing_invoice_shift_1796759440163.jpg';
+  '/src/assets/images/telecom_closing_card_1796847735212.jpg';
 const SAVED_TRUCKS_KEY = 'tagaddod_saved_truck_owners_v1';
 
 function loadSavedTruckOwners(): string[] {
@@ -166,19 +172,14 @@ export function DailyClosingView({
       .map((r) => (r.truckOwner || '').trim())
       .filter((name) => Boolean(name) && !repNames.has(name));
 
-    return Array.from(new Set([...saved, ...fromRecords]));
+    return [...fromRecords, ...saved];
   }, [savedTruckOwners, mergedAdminRecords, accounts]);
 
   const clientSuggestions = useMemo(
-    () =>
-      Array.from(
-        new Set([
-          ...savedClients.map((c) => c.trim()),
-          ...mergedAdminRecords.map((r) => (r.clientName || '').trim()),
-        ])
-      )
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, 'ar')),
+    () => [
+      ...mergedAdminRecords.map((r) => (r.clientName || '').trim()).filter(Boolean),
+      ...savedClients.map((c) => c.trim()).filter(Boolean),
+    ],
     [savedClients, mergedAdminRecords]
   );
 
@@ -249,7 +250,7 @@ export function DailyClosingView({
       Number(orderedQuantity) <= 0
     ) {
       onToast(
-        'أدخل الكمية اللي نازلة في الأوردر كرقم صحيح أكبر من صفر (حقل إجباري للمشرف).',
+        'أدخل الكمية المطلوبة في الأوردر كرقم صحيح أكبر من صفر (حقل إجباري للمشرف).',
         'warning',
         4500
       );
@@ -310,8 +311,12 @@ export function DailyClosingView({
         createdAt: new Date().toISOString(),
       };
       onSaveRecord(record);
+      if (record.clientName) {
+        recordFieldSuggestion('closing:client', record.clientName);
+      }
       const cleanTruck = truckOwner.trim();
       if (cleanTruck) {
+        recordFieldSuggestion('closing:truck', cleanTruck);
         setSavedTruckOwners((prev) => {
           const next = [cleanTruck, ...prev.filter((t) => t !== cleanTruck)].slice(0, 25);
           try {
@@ -336,9 +341,9 @@ export function DailyClosingView({
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e] dark:border-[#881337] rounded-3xl overflow-hidden shadow-md">
+      <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/80 dark:border-[#881337] rounded-3xl overflow-hidden shadow-md">
         {/* Visual Header Banner */}
-        <div className="relative h-36 sm:h-40 bg-[#241319] overflow-hidden">
+        <div className="relative h-32 sm:h-36 bg-[#241319] overflow-hidden">
           {!bannerErr && (
             <img
               src={CLOSING_BANNER_IMG}
@@ -354,237 +359,181 @@ export function DailyClosingView({
                 <DailyClosingIcon className="w-6 h-6" />
               </div>
               <div>
-                <h2 className="text-lg sm:text-xl font-extrabold text-white">
+                <h2 className="text-xl font-extrabold text-white">
                   تقفيل اليوم
                 </h2>
-                <p className="text-xs text-white/80">
-                  التاريخ · اسم العميل · الكمية المستلمة · عربية مين · صور الفاتورة (إجباري)
+                <p className="text-xs text-white/85">
+                  سجل التاريخ واسم العميل والكمية المستلمة وعربية مين وصورة الفاتورة
                 </p>
               </div>
             </div>
           </div>
         </div>
 
-        <form onSubmit={handleShareAndAutoSave} className="p-5 sm:p-7 space-y-5">
-          {/* 1. التاريخ + 2. اسم العميل + 3. الكمية المستلمة + 4. عربية مين */}
+        <form
+          onSubmit={handleShareAndAutoSave}
+          onKeyDown={handleFormEnterAsNext}
+          onFocusCapture={handleFormFocusCapture}
+          className="p-4 sm:p-7 space-y-5"
+        >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <label className="space-y-1.5 text-xs font-bold text-[#3D3631] dark:text-[#D5CCC4]">
-              <span className="inline-flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-[#6b102e] dark:text-amber-400" />
+            {/* 1. التاريخ */}
+            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+              <label
+                htmlFor="closingDateInput"
+                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              >
+                <Calendar className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
                 <span>1. اليوم / التاريخ</span>
-              </span>
+              </label>
               <input
+                id="closingDateInput"
                 type="date"
                 required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
-            </label>
+            </div>
 
-            <label className="space-y-1.5 text-xs font-bold text-[#3D3631] dark:text-[#D5CCC4]">
-              <span className="inline-flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-[#6b102e] dark:text-amber-400" />
+            {/* 2. اسم العميل */}
+            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+              <label
+                htmlFor="closingClientInput"
+                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              >
+                <Building2 className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
                 <span>2. اسم العميل</span>
-              </span>
-              <input
+              </label>
+              <SmartSuggestionInput
+                id="closingClientInput"
                 type="text"
                 required
-                list="closingClientsList"
+                fieldKey="closing:client"
                 value={clientName}
-                onChange={(e) => setClientName(e.target.value)}
-                placeholder="مثال: محمد سعيد"
-                className="w-full px-3.5 py-2.5 text-sm font-semibold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                onChangeValue={setClientName}
+                suggestions={clientSuggestions}
+                suggestionLabel="اختر العميل"
+                placeholder="اضغط لاختيار العميل أو اكتب الاسم"
+                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
-              <datalist id="closingClientsList">
-                {clientSuggestions.map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
-            </label>
+            </div>
 
-            <label className="space-y-1.5 text-xs font-bold text-[#3D3631] dark:text-[#D5CCC4]">
-              <span className="inline-flex items-center gap-1.5">
-                <Scale className="w-3.5 h-3.5 text-[#6b102e] dark:text-amber-400" />
+            {/* 3. الكمية المستلمة */}
+            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+              <label
+                htmlFor="closingQtyInput"
+                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              >
+                <Scale className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
                 <span>3. الكمية المستلمة</span>
-              </span>
+              </label>
               <input
+                id="closingQtyInput"
                 type="number"
                 required
                 min="1"
                 step="1"
+                inputMode="numeric"
                 dir="ltr"
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
                 placeholder="مثال: 6530"
-                className="w-full px-3.5 py-2.5 text-sm font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
-            </label>
+            </div>
 
-            <div className="space-y-1.5 text-xs font-bold text-[#3D3631] dark:text-[#D5CCC4]">
-              <label htmlFor="dailyClosingTruckOwner" className="inline-flex items-center gap-1.5">
-                <Truck className="w-3.5 h-3.5 text-[#6b102e] dark:text-amber-400" />
+            {/* 4. عربية مين */}
+            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+              <label
+                htmlFor="dailyClosingTruckOwner"
+                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              >
+                <Truck className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
                 <span>4. عربية مين</span>
               </label>
-              <input
+              <SmartSuggestionInput
                 id="dailyClosingTruckOwner"
                 type="text"
                 required
-                list="closingTruckOwnersList"
+                fieldKey="closing:truck"
                 value={truckOwner}
-                onChange={(e) => setTruckOwner(e.target.value)}
+                onChangeValue={setTruckOwner}
+                suggestions={truckSuggestions}
+                suggestionLabel="اختر العربية"
+                inlineDisplay="always"
+                maxInlineChips={6}
+                onDismissSuggestion={(removedTruck) => {
+                  setSavedTruckOwners((prev) => {
+                    const next = prev.filter((t) => t.trim() !== removedTruck.trim());
+                    try {
+                      localStorage.setItem(SAVED_TRUCKS_KEY, JSON.stringify(next));
+                    } catch {
+                      // Ignore
+                    }
+                    return next;
+                  });
+                }}
                 placeholder={
                   truckSuggestions.length > 0
                     ? 'اكتب اسم العربية أو اختر من الترشيحات'
                     : 'مثال: فنطاس محمود'
                 }
-                className="w-full px-3.5 py-2.5 text-sm font-semibold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
-              <datalist id="closingTruckOwnersList">
-                {truckSuggestions.map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
-              {truckSuggestions.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  {truckSuggestions.slice(0, 12).map((name) => {
-                    const selected = truckOwner.trim() === name;
-                    return (
-                      <button
-                        key={name}
-                        type="button"
-                        onClick={() => setTruckOwner(name)}
-                        className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors ${
-                          selected
-                            ? 'bg-[#6b102e] text-white border-[#6b102e]'
-                            : 'bg-[#FAF8F5] dark:bg-[#1E191B] text-[#3D3631] dark:text-[#D5CCC4] border-[#DDD4CA] dark:border-[#3A3035] hover:border-[#6b102e]/50'
-                        }`}
-                      >
-                        {name}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
             </div>
           </div>
 
-          {/* 5. الكمية اللي نازلة في الأوردر (إجباري على جميع المناديب — يظهر للمشرف فقط) */}
-          <div className="p-4 rounded-2xl bg-[#F7F6F8] dark:bg-[#1E191B] border-2 border-[#7D0F2E]/35 dark:border-[#881337]/70 space-y-2.5">
+          {/* 5. الكمية المطلوبة في الأوردر */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#FDF8FA] dark:bg-[#1D1216] border-2 border-[#7D0F2E]/35 dark:border-[#881337]/70 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="dailyClosingOrderedQty"
-                className="flex items-center gap-2 text-xs font-extrabold text-[#6b102e] dark:text-amber-200"
+                className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-[#6b102e] dark:text-amber-200"
               >
-                <ClipboardList className="w-4 h-4 text-[#6b102e] dark:text-amber-300 shrink-0" />
-                <span>5. الكمية اللي نازلة في الأوردر *</span>
+                <ClipboardList className="w-5 h-5 text-[#6b102e] dark:text-amber-300 shrink-0" />
+                <span>5. الكمية المطلوبة في الأوردر *</span>
               </label>
-              <span className="text-[11px] font-extrabold text-[#6b102e] dark:text-amber-300">
-                إجباري · يظهر للمشرف فقط
+              <span className="text-xs font-extrabold text-[#6b102e] dark:text-amber-300">
+                الكمية الأساسية · للمشرف فقط
               </span>
             </div>
 
-            <div className="space-y-1.5">
-              <input
-                id="dailyClosingOrderedQty"
-                type="number"
-                required
-                min="1"
-                step="1"
-                dir="ltr"
-                value={orderedQuantity}
-                onChange={(e) => setOrderedQuantity(e.target.value)}
-                placeholder="أدخل كمية الأوردر الأصلية (مثال: 7000)"
-                className="w-full px-3.5 py-2.5 text-sm font-bold font-mono-tabular bg-white dark:bg-[#141012] border border-[#D8CED6] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
-              />
-            </div>
+            <input
+              id="dailyClosingOrderedQty"
+              type="number"
+              required
+              min="1"
+              step="1"
+              inputMode="numeric"
+              dir="ltr"
+              value={orderedQuantity}
+              onChange={(e) => setOrderedQuantity(e.target.value)}
+              placeholder="أدخل الكمية المطلوبة بالأوردر (مثال: 7000)"
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-white dark:bg-[#141012] border-2 border-[#D8CED6] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+            />
           </div>
 
-          {/* 6. صور الفاتورة (إجباري، متعدد) */}
-          <div className="space-y-2">
+          {/* 6. صورة الفاتورة (زر واحد مدمج) */}
+          <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[#3D3631] dark:text-[#D5CCC4] inline-flex items-center gap-1.5">
-                <Camera className="w-3.5 h-3.5 text-[#6b102e] dark:text-amber-400" />
-                <span>6. صور الفاتورة / الإثبات *</span>
+              <span className="text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-2">
+                <Camera className="w-5 h-5 text-[#6b102e] dark:text-amber-400 shrink-0" />
+                <span>6. صورة الفاتورة / الإثبات *</span>
               </span>
-              <span className="text-[11px] font-extrabold text-[#6b102e] dark:text-amber-400">
-                إجباري قبل المشاركة
+              <span className="text-xs font-extrabold text-[#6b102e] dark:text-amber-400">
+                إجباري
               </span>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-dashed border-[#CFC4B8] dark:border-[#3E3338] space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-xl bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 flex items-center justify-center shrink-0">
-                    <ImageIcon className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="block text-xs font-bold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
-                      {invoicePhotos.length > 0
-                        ? `إضافة صور أخرى (${invoicePhotos.length} صورة مرفقة)`
-                        : 'اختر طريقة إرفاق صور الفاتورة'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <label className="cursor-pointer px-3 py-2 text-xs font-extrabold bg-[#6b102e] hover:bg-[#881337] text-white rounded-xl inline-flex items-center gap-1.5 shadow-xs min-h-[38px]">
-                    <Camera className="w-3.5 h-3.5" />
-                    <span>التقاط صورة</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      onChange={async (e) => {
-                        const files = e.target.files;
-                        await handleFilesAppend(files);
-                        e.target.value = '';
-                      }}
-                      className="hidden"
-                    />
-                  </label>
-
-                  <label className="cursor-pointer px-3 py-2 text-xs font-extrabold bg-[#FDF2F6] dark:bg-[#2C141E] hover:bg-[#F5E1E9] dark:hover:bg-[#3A1C28] text-[#6b102e] dark:text-amber-300 border border-[#6b102e]/25 dark:border-[#881337] rounded-xl inline-flex items-center gap-1.5 min-h-[38px]">
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    <span>من المعرض</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      onChange={async (e) => {
-                        const files = e.target.files;
-                        await handleFilesAppend(files);
-                        e.target.value = '';
-                      }}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              {invoicePhotos.length > 0 && (
-                <div className="flex flex-wrap gap-3 pt-1">
-                  {invoicePhotos.map((photo, idx) => (
-                    <div key={photo.id} className="relative shrink-0">
-                      <img
-                        src={photo.dataUrl}
-                        alt={`صورة الفاتورة ${idx + 1}`}
-                        onClick={() => setLightboxImg(photo.dataUrl)}
-                        className="w-20 h-20 rounded-xl object-cover border border-[#DDD4CA] cursor-zoom-in"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removePhoto(photo.id)}
-                        aria-label="إزالة الصورة"
-                        className="absolute -top-2 -end-2 w-6 h-6 rounded-full bg-red-600 text-white flex items-center justify-center shadow"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <CompactPhotoPicker
+              label="إرفاق صورة الفاتورة *"
+              photos={invoicePhotos}
+              onFilesSelected={handleFilesAppend}
+              onRemovePhoto={removePhoto}
+              onPreviewPhoto={setLightboxImg}
+              accent="burgundy"
+            />
           </div>
 
           {/* Single Action Button: حفظ ومشاركة */}
@@ -592,9 +541,9 @@ export function DailyClosingView({
             <button
               type="submit"
               disabled={busy}
-              className="w-full py-3.5 px-5 text-sm font-extrabold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-sm min-h-[48px]"
+              className="w-full py-4 px-5 text-base font-extrabold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-sm min-h-[52px]"
             >
-              <Share2 className="w-4 h-4" />
+              <Share2 className="w-5 h-5" />
               <span>حفظ ومشاركة</span>
             </button>
           </div>
@@ -719,8 +668,8 @@ export function DailyClosingView({
                       <th className="py-2.5 px-3 text-start">اسم المندوب</th>
                       <th className="py-2.5 px-3 text-start">اتحرك بعربية مين</th>
                       <th className="py-2.5 px-3 text-start">اسم العميل</th>
-                      <th className="py-2.5 px-3 text-start">كمية الأوردر النازلة</th>
-                      <th className="py-2.5 px-3 text-start">الكمية المستلمة (جاب كام)</th>
+                      <th className="py-2.5 px-3 text-start">الكمية المطلوبة في الأوردر</th>
+                      <th className="py-2.5 px-3 text-start">الكمية المستلمة</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">

@@ -3,8 +3,9 @@ export const APP_CONFIG = {
   updateCheckUrl: 'https://raw.githubusercontent.com/alim1ragab-coder/fleet-tagaddod2/refs/heads/main/app-update.json',
   appliedVersionKey: 'tagaddod_applied_version_v1',
   justUpdatedKey: 'tagaddod_just_updated_version_v1',
+  sheetUrlVersionKey: 'tagaddod_sheet_url_v1',
   sheetUrl:
-    'https://script.google.com/macros/s/AKfycbxNgdDU-VOv98ERf1K-ZlIso_oOIAuRQSpit4LssEt9H9CU_BLLVyPJCa4etz_AKNTEjg/exec',
+    'https://script.google.com/macros/s/AKfycbwSDs-1oNvKzfPCQqH0pHBi0gO6y1DAH0cqxsOTnsln0ocbiF3pUPinkX3VTGRbJF-J6Q/exec',
   xlsxUrl: 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js',
   sessionKey: 'delta_session_token_v5',
   cacheKey: 'delta_state_cache_v5',
@@ -17,12 +18,63 @@ export const APP_CONFIG = {
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const EASTERN_DIGIT_MAP: Record<string, string> = {
+  '٠': '0',
+  '١': '1',
+  '٢': '2',
+  '٣': '3',
+  '٤': '4',
+  '٥': '5',
+  '٦': '6',
+  '٧': '7',
+  '٨': '8',
+  '٩': '9',
+  '۰': '0',
+  '۱': '1',
+  '۲': '2',
+  '۳': '3',
+  '۴': '4',
+  '۵': '5',
+  '۶': '6',
+  '۷': '7',
+  '۸': '8',
+  '۹': '9',
+};
+
 export function normalizePhone(value: unknown): string {
-  let digits = String(value || '').replace(/\D/g, '');
+  const ascii = String(value || '').replace(/[٠-٩۰-۹]/g, (ch) => EASTERN_DIGIT_MAP[ch] || ch);
+  let digits = ascii.replace(/\D/g, '');
   if (digits.length === 10 && /^(10|11|12|15)/.test(digits)) {
     digits = `0${digits}`;
   }
   return digits;
+}
+
+export function syncSheetUrlSessionScope(): void {
+  try {
+    const prevUrl = localStorage.getItem(APP_CONFIG.sheetUrlVersionKey);
+    if (prevUrl && prevUrl !== APP_CONFIG.sheetUrl) {
+      localStorage.removeItem(APP_CONFIG.sessionKey);
+      const rawCache = localStorage.getItem(APP_CONFIG.cacheKey);
+      if (rawCache) {
+        try {
+          const parsed = JSON.parse(rawCache);
+          if (parsed && typeof parsed === 'object') {
+            parsed.user = null;
+            parsed.accounts = [];
+            localStorage.setItem(APP_CONFIG.cacheKey, JSON.stringify(parsed));
+          }
+        } catch {
+          localStorage.removeItem(APP_CONFIG.cacheKey);
+        }
+      }
+    }
+    if (prevUrl !== APP_CONFIG.sheetUrl) {
+      localStorage.setItem(APP_CONFIG.sheetUrlVersionKey, APP_CONFIG.sheetUrl);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
 }
 
 export function formatMoney(value: unknown): string {

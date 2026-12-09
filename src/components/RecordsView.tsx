@@ -30,6 +30,7 @@ import {
   reviewLabel,
 } from '../utils/sheetsApi';
 import {ExtraShiftIcon, RouteAllowanceIcon} from './FleetIcons';
+import {handleFormFocusCapture} from './FormAssist';
 
 interface RecordsViewProps {
   user: Account;
@@ -538,39 +539,42 @@ export function RecordsView({
               </button>
             </div>
 
-            <div className={`grid grid-cols-1 ${isAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-1'} gap-3 items-end`}>
+            <div
+              onFocusCapture={handleFormFocusCapture}
+              className={`grid grid-cols-1 ${isAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-1'} gap-3 items-end`}
+            >
               {isAdmin && (
                 <>
-                  <label className="text-xs font-bold space-y-1">
+                  <label className="text-sm sm:text-base font-extrabold space-y-1.5">
                     <span>من تاريخ</span>
                     <input
                       type="date"
                       value={fromDate}
                       onChange={(e) => setFromDate(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                      className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
                     />
                   </label>
-                  <label className="text-xs font-bold space-y-1">
+                  <label className="text-sm sm:text-base font-extrabold space-y-1.5">
                     <span>إلى تاريخ</span>
                     <input
                       type="date"
                       value={toDate}
                       onChange={(e) => setToDate(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                      className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
                     />
                   </label>
                 </>
               )}
-              <label className="text-xs font-bold space-y-1">
+              <label className="text-sm sm:text-base font-extrabold space-y-1.5">
                 <span>بحث شامل في كل الأيام</span>
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
                   <input
                     type="search"
                     value={tripSearch}
                     onChange={(e) => setTripSearch(e.target.value)}
                     placeholder={isAdmin ? 'اسم المندوب أو العميل أو المكان...' : 'بحث في كل أيامك بالعميل أو المكان...'}
-                    className="w-full ps-8 pe-3 py-2 text-xs bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                    className="w-full ps-9 pe-3 py-2.5 min-h-[44px] text-sm font-semibold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
                   />
                 </div>
               </label>
@@ -586,9 +590,9 @@ export function RecordsView({
                       setExportBusy(false);
                     }
                   }}
-                  className="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-1.5 h-[36px]"
+                  className="px-4 py-2.5 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-1.5 min-h-[44px]"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-4 h-4" />
                   <span>{exportBusy ? 'جاري التصدير...' : 'تصدير Excel'}</span>
                 </button>
               )}
@@ -869,39 +873,42 @@ export function RecordsView({
               </button>
             </div>
 
-            <div className={`grid grid-cols-1 ${isAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-1'} gap-3 items-end`}>
+            <div
+              onFocusCapture={handleFormFocusCapture}
+              className={`grid grid-cols-1 ${isAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-1'} gap-3 items-end`}
+            >
               {isAdmin && (
                 <>
-                  <label className="text-xs font-bold space-y-1">
+                  <label className="text-sm sm:text-base font-extrabold space-y-1.5">
                     <span>من تاريخ</span>
                     <input
                       type="date"
                       value={extraFromDate}
                       onChange={(e) => setExtraFromDate(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                      className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
                     />
                   </label>
-                  <label className="text-xs font-bold space-y-1">
+                  <label className="text-sm sm:text-base font-extrabold space-y-1.5">
                     <span>إلى تاريخ</span>
                     <input
                       type="date"
                       value={extraToDate}
                       onChange={(e) => setExtraToDate(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                      className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
                     />
                   </label>
                 </>
               )}
-              <label className="text-xs font-bold space-y-1">
+              <label className="text-sm sm:text-base font-extrabold space-y-1.5">
                 <span>بحث شامل في كل الأيام الإضافية</span>
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
                   <input
                     type="search"
                     value={extraSearch}
                     onChange={(e) => setExtraSearch(e.target.value)}
                     placeholder={isAdmin ? 'اسم المندوب أو سبب التكليف...' : 'بحث في كل أيامك الإضافية...'}
-                    className="w-full ps-8 pe-3 py-2 text-xs bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                    className="w-full ps-9 pe-3 py-2.5 min-h-[44px] text-sm font-semibold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
                   />
                 </div>
               </label>
@@ -917,9 +924,9 @@ export function RecordsView({
                       setExportBusy(false);
                     }
                   }}
-                  className="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-1.5 h-[36px]"
+                  className="px-4 py-2.5 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-1.5 min-h-[44px]"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-4 h-4" />
                   <span>{exportBusy ? 'جاري التصدير...' : 'تصدير Excel'}</span>
                 </button>
               )}

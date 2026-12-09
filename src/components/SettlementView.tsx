@@ -3,12 +3,19 @@ import {Plus, Share2, Trash2} from 'lucide-react';
 import {Account, QueuedMutation, Settlement, SettlementExpense} from '../types';
 import {generateAndShareSettlementImage} from '../utils/canvasShare';
 import {formatMoney, getTodayDateString, normalizePhone} from '../utils/sheetsApi';
+import {recordFieldSuggestion} from '../utils/suggestionStore';
 import {SettlementWalletIcon} from './FleetIcons';
+import {
+  SmartSuggestionInput,
+  handleFormEnterAsNext,
+  handleFormFocusCapture,
+} from './FormAssist';
 
 interface SettlementViewProps {
   user: Account;
   isAdmin: boolean;
   accounts: Account[];
+  savedClients?: string[];
   settlements: Settlement[];
   queuedSettlements: QueuedMutation[];
   onEnqueueSettlement: (payload: {
@@ -35,6 +42,7 @@ export function SettlementView({
   user,
   isAdmin,
   accounts,
+  savedClients = [],
   settlements,
   queuedSettlements,
   onEnqueueSettlement,
@@ -118,6 +126,9 @@ export function SettlementView({
       const payload = collectForm();
       const ok = onEnqueueSettlement(payload);
       if (ok) {
+        payload.expenses.forEach((exp) => {
+          if (exp.name.trim()) recordFieldSuggestion('settlement:label', exp.name.trim());
+        });
         setReceivedToday('0');
         setPriorBalance('0');
         setRows([{id: `row-${Date.now()}`, name: '', amount: '', gratuity: ''}]);
@@ -195,27 +206,36 @@ export function SettlementView({
           </div>
         </div>
 
-        <form onSubmit={handleSave} className="space-y-5">
+        <form
+          onSubmit={handleSave}
+          onKeyDown={handleFormEnterAsNext}
+          onFocusCapture={handleFormFocusCapture}
+          className="space-y-5"
+        >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
-              <span>التاريخ</span>
+            <label className="space-y-2">
+              <span className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                1. التاريخ
+              </span>
               <input
                 type="date"
                 required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
             </label>
 
-            <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
-              <span>اسم المندوب</span>
+            <label className="space-y-2">
+              <span className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                2. اسم المندوب
+              </span>
               <select
                 required
                 disabled={!isAdmin}
                 value={isAdmin ? repPhone : user.phone}
                 onChange={(e) => setRepPhone(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-[#6b102e]"
               >
                 {(settlementReps.length ? settlementReps : [user]).map((acc) => (
                   <option key={acc.phone} value={acc.phone}>
@@ -225,38 +245,44 @@ export function SettlementView({
               </select>
             </label>
 
-            <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
-              <span>المبلغ المستلم اليوم (جنيه)</span>
+            <label className="space-y-2">
+              <span className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                3. المستلم اليوم (جنيه)
+              </span>
               <input
                 type="number"
                 min="0"
                 step="0.01"
                 inputMode="decimal"
+                dir="ltr"
                 value={receivedToday}
                 onChange={(e) => setReceivedToday(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
             </label>
 
-            <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
-              <span>المتبقي من رحلات سابقة (جنيه)</span>
+            <label className="space-y-2">
+              <span className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                4. المتبقي السابق (جنيه)
+              </span>
               <input
                 type="number"
                 min="0"
                 step="0.01"
                 inputMode="decimal"
+                dir="ltr"
                 value={priorBalance}
                 onChange={(e) => setPriorBalance(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
             </label>
           </div>
 
           {/* Dynamic Expense Rows */}
-          <div className="space-y-3 pt-2 border-t border-[#EFEAE3] dark:border-[#2C2428]">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
-                المبالغ المصروفة
+          <div className="space-y-3 pt-3 border-t border-[#EFEAE3] dark:border-[#2C2428]">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                5. المبالغ المصروفة
               </h3>
               <button
                 type="button"
@@ -266,44 +292,60 @@ export function SettlementView({
                     {id: `row-${Date.now()}-${prev.length}`, name: '', amount: '', gratuity: ''},
                   ])
                 }
-                className="px-3 py-1.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg inline-flex items-center gap-1 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B]"
+                className="px-4 py-2 text-xs sm:text-sm font-extrabold border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl inline-flex items-center gap-1.5 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] min-h-[42px]"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4" />
                 <span>إضافة بند</span>
               </button>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {rows.map((row) => (
                 <div
                   key={row.id}
-                  className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end p-3 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428]"
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428]"
                 >
-                  <label className="sm:col-span-5 space-y-1 text-[11px] font-bold text-[#5E554F] dark:text-[#A89E96]">
-                    <span>البيان</span>
-                    <input
+                  <div className="sm:col-span-5 space-y-1.5">
+                    <span className="block text-sm sm:text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                      البيان / العميل
+                    </span>
+                    <SmartSuggestionInput
                       type="text"
                       maxLength={150}
+                      fieldKey="settlement:label"
                       value={row.name}
-                      onChange={(e) =>
+                      onChangeValue={(val) =>
                         setRows((prev) =>
-                          prev.map((r) =>
-                            r.id === row.id ? {...r, name: e.target.value} : r
-                          )
+                          prev.map((r) => (r.id === row.id ? {...r, name: val} : r))
                         )
                       }
-                      placeholder="مثال: مصنع التونكايا / بنزين / كارتة"
-                      className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
+                      suggestions={[
+                        ...settlements.flatMap((s) =>
+                          (s.expenses || []).map((e) => e.name).filter(Boolean)
+                        ),
+                        ...savedClients,
+                        'بسكول',
+                        'كارتة',
+                        'بنزين',
+                        'إكرامية',
+                        'صيانة',
+                      ]}
+                      suggestionLabel="اختر البيان"
+                      placeholder="مثال: اسم العميل / بنزين / كارتة"
+                      className="w-full px-3.5 py-2.5 pe-9 min-h-[46px] text-sm sm:text-base font-semibold bg-white dark:bg-[#161214] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
                     />
-                  </label>
+                  </div>
 
-                  <label className="sm:col-span-3 space-y-1 text-[11px] font-bold text-[#5E554F] dark:text-[#A89E96]">
-                    <span>المبلغ (جنيه)</span>
+                  <label className="sm:col-span-3 space-y-1.5">
+                    <span className="block text-sm sm:text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                      المبلغ (جنيه)
+                    </span>
                     <input
                       type="number"
                       min="0"
                       step="0.01"
                       inputMode="decimal"
+                      dir="ltr"
                       value={row.amount}
                       onChange={(e) =>
                         setRows((prev) =>
@@ -313,17 +355,20 @@ export function SettlementView({
                         )
                       }
                       placeholder="0.00"
-                      className="w-full px-3 py-2 text-xs sm:text-sm font-mono-tabular bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
+                      className="w-full px-3.5 py-2.5 min-h-[46px] text-sm sm:text-base font-bold font-mono-tabular bg-white dark:bg-[#161214] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
                     />
                   </label>
 
-                  <label className="sm:col-span-3 space-y-1 text-[11px] font-bold text-[#5E554F] dark:text-[#A89E96]">
-                    <span>الإكرامية (جنيه)</span>
+                  <label className="sm:col-span-3 space-y-1.5">
+                    <span className="block text-sm sm:text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                      الإكرامية (جنيه)
+                    </span>
                     <input
                       type="number"
                       min="0"
                       step="0.01"
                       inputMode="decimal"
+                      dir="ltr"
                       value={row.gratuity}
                       onChange={(e) =>
                         setRows((prev) =>
@@ -333,7 +378,7 @@ export function SettlementView({
                         )
                       }
                       placeholder="0.00"
-                      className="w-full px-3 py-2 text-xs sm:text-sm font-mono-tabular bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
+                      className="w-full px-3.5 py-2.5 min-h-[46px] text-sm sm:text-base font-bold font-mono-tabular bg-white dark:bg-[#161214] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
                     />
                   </label>
 
@@ -346,9 +391,9 @@ export function SettlementView({
                         )
                       }
                       aria-label="حذف البند"
-                      className="p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg"
+                      className="p-2.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl min-h-[46px]"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-5 h-5" />
                     </button>
                   </div>
                 </div>
@@ -357,29 +402,29 @@ export function SettlementView({
           </div>
 
           {/* Totals Summary Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428]">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428]">
             <div>
-              <span className="block text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+              <span className="block text-xs font-extrabold text-[#6B625C] dark:text-[#A89E96]">
                 إجمالي المبلغ معك
               </span>
-              <strong className="text-lg font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0]">
+              <strong className="text-xl font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0]">
                 {formatMoney(totalCash)}
               </strong>
             </div>
             <div>
-              <span className="block text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+              <span className="block text-xs font-extrabold text-[#6B625C] dark:text-[#A89E96]">
                 إجمالي المصروف اليوم
               </span>
-              <strong className="text-lg font-extrabold font-mono-tabular text-amber-700 dark:text-amber-400">
+              <strong className="text-xl font-extrabold font-mono-tabular text-amber-700 dark:text-amber-400">
                 {formatMoney(spent)}
               </strong>
             </div>
             <div>
-              <span className="block text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+              <span className="block text-xs font-extrabold text-[#6B625C] dark:text-[#A89E96]">
                 المتبقي معك
               </span>
               <strong
-                className={`text-lg font-extrabold font-mono-tabular ${
+                className={`text-xl font-extrabold font-mono-tabular ${
                   remaining < 0
                     ? 'text-red-600 dark:text-red-400'
                     : 'text-emerald-700 dark:text-emerald-400'
@@ -393,7 +438,7 @@ export function SettlementView({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              className="px-6 py-2.5 text-sm font-bold text-white bg-[#6b102e] hover:bg-[#881337] rounded-xl"
+              className="flex-1 sm:flex-initial px-6 py-3.5 min-h-[50px] text-base font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] rounded-xl"
             >
               حفظ التسوية
             </button>
@@ -401,7 +446,7 @@ export function SettlementView({
               type="button"
               disabled={shareBusy}
               onClick={handleShareImage}
-              className="px-5 py-2.5 text-sm font-bold border border-[#DDD4CA] dark:border-[#3A3035] bg-white dark:bg-[#1E191B] hover:bg-[#FAF8F5] dark:hover:bg-[#2A2226] rounded-xl inline-flex items-center gap-2"
+              className="flex-1 sm:flex-initial px-5 py-3.5 min-h-[50px] text-sm font-extrabold border-2 border-[#DDD4CA] dark:border-[#3A3035] bg-white dark:bg-[#1E191B] hover:bg-[#FAF8F5] dark:hover:bg-[#2A2226] rounded-xl inline-flex items-center justify-center gap-2"
             >
               <Share2 className="w-4 h-4" />
               <span>{shareBusy ? 'جاري تجهيز الصورة...' : 'مشاركة صورة التسوية'}</span>

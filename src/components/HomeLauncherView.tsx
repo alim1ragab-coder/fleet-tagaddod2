@@ -1,10 +1,8 @@
 import {useState} from 'react';
 import {
-  AlertTriangle,
-  ArrowLeft,
-  BellRing,
-  CheckCircle2,
+  ChevronLeft,
   CloudOff,
+  LogIn,
   RefreshCw,
 } from 'lucide-react';
 import {Account, TabId} from '../types';
@@ -12,6 +10,7 @@ import {
   BasculeTollIcon,
   ClientGpsIcon,
   DailyClosingIcon,
+  DispatchSendIcon,
   ExtraShiftIcon,
   FleetAdminIcon,
   OilBeakerIcon,
@@ -25,10 +24,10 @@ interface HomeLauncherViewProps {
   user: Account | null;
   isAdmin: boolean;
   pendingExtraCount: number;
-  todayTripsCount: number;
-  todayClosingsCount: number;
+  todayTripsCount?: number;
+  todayClosingsCount?: number;
   basculeCurrentBalance?: number;
-  savedLocationsCount: number;
+  savedLocationsCount?: number;
   queuedPendingCount: number;
   queuedFailedCount: number;
   online: boolean;
@@ -37,29 +36,13 @@ interface HomeLauncherViewProps {
   onOpenLogin: () => void;
 }
 
-const HERO_TANKER_IMG = '/src/assets/images/hero_fleet_tagaddod_1796758674081.jpg';
+const HERO_TAGADDOD_IMG = '/src/assets/images/hero_fleet_tagaddod_1796758674081.jpg';
 const BRAND_LOGO_URL = '/assets/aistudio/logo_a5e4a73f.PNG';
-
-const SERVICE_IMAGES = {
-  analysis: '/src/assets/images/lab_beaker_tagaddod_1796758674034.jpg',
-  dailyClosing: '/src/assets/images/closing_invoice_shift_1796759440163.jpg',
-  basculeTolls: '/src/assets/images/bascule_scale_booth_1796759441520.jpg',
-  trips: '/src/assets/images/trip_delta_highway_1796759442206.jpg',
-  extraDay: '/src/assets/images/extra_shift_overtime_1796759442898.jpg',
-  locations: '/src/assets/images/client_gps_pin_1796759442003.jpg',
-  settlement: '/src/assets/images/cash_custody_settlement_1796759443640.jpg',
-  records: '/src/assets/images/settlement_fleet_tagaddod_1796758675651.jpg',
-  admin: '/src/assets/images/hero_fleet_tagaddod_1796758674081.jpg',
-};
 
 export function HomeLauncherView({
   user,
   isAdmin,
   pendingExtraCount,
-  todayTripsCount,
-  todayClosingsCount,
-  basculeCurrentBalance,
-  savedLocationsCount,
   queuedPendingCount,
   queuedFailedCount,
   online,
@@ -68,415 +51,376 @@ export function HomeLauncherView({
   onOpenLogin,
 }: HomeLauncherViewProps) {
   const [heroError, setHeroError] = useState(false);
-
   const hasOfflineQueue = queuedPendingCount > 0 || queuedFailedCount > 0;
-  const needsTripToday = Boolean(user) && todayTripsCount === 0;
-  const needsClosingToday = Boolean(user) && todayClosingsCount === 0;
 
   return (
     <div className="space-y-6">
-      {/* Executive Dark-Burgundy Fleet Command Hero */}
-      <section className="relative bg-gradient-to-bl from-[#4E0B22] via-[#340817] to-[#19050B] text-white rounded-3xl overflow-hidden shadow-lg border border-[#6b102e]/50">
-        <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-6 relative z-10">
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-amber-300">
-                <TankerTruckIcon className="w-4 h-4" />
-                <span>FLEET TAGADDOD</span>
-                <span className="text-white/40" aria-hidden="true">·</span>
-                <span className="text-white/90">مشغلي الحركة رجالة الدلتا</span>
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-snug text-balance">
-                {user
-                  ? `أهلاً بك، ${user.name}`
-                  : 'منظومة تشغيل مناديب جمع الزيوت — TAGADDOD'}
-              </h1>
-              <div className="pt-1 w-full">
-                <div className="w-full bg-white rounded-2xl p-2.5 sm:p-3.5 shadow-md border border-white/50 flex items-center justify-center overflow-hidden">
-                  <img
-                    src={BRAND_LOGO_URL}
-                    alt="مُشغّلي الحركة - الدّلتا | TAGADDOD - DELTA FLEET OPERATIONS"
-                    className="w-full h-auto max-h-56 sm:max-h-64 object-contain"
-                  />
-                </div>
-              </div>
-              <p className="text-sm sm:text-base text-white/80 leading-relaxed max-w-xl">
-                {user
-                  ? 'حلل عينات الزيت بدقة، سجّل رحلاتك وبدل السفر، تابع تقفيل اليوم، وأدر العهدة ومواقع العملاء من مكان واحد.'
-                  : 'يمكنك استخدام أداة تحليل عينات الزيت ومشاركتها الآن، أو تسجيل الدخول برقم المندوب للوصول إلى الرحلات والعهدة ومواقع العملاء.'}
-              </p>
+      {/* Seamless Integrated TAGADDOD Hero Canvas (No Framed Box / No Metric Strip) */}
+      <section className="relative rounded-[28px] overflow-hidden bg-gradient-to-bl from-[#162146] via-[#3A112D] to-[#6b102e] text-white shadow-lg">
+        {/* Seamless edge-faded TAGADDOD fleet artwork woven directly into the hero canvas */}
+        {!heroError && (
+          <div className="relative md:absolute md:inset-y-0 md:end-0 md:w-[54%] h-48 sm:h-56 md:h-full overflow-hidden pointer-events-none select-none">
+            <img
+              src={HERO_TAGADDOD_IMG}
+              alt="TAGADDOD Fleet"
+              referrerPolicy="no-referrer"
+              onError={() => setHeroError(true)}
+              className="w-full h-full object-cover object-center opacity-90"
+              style={{
+                maskImage:
+                  'linear-gradient(to bottom, rgba(0,0,0,0.95) 55%, rgba(0,0,0,0) 100%)',
+                WebkitMaskImage:
+                  'linear-gradient(to bottom, rgba(0,0,0,0.95) 55%, rgba(0,0,0,0) 100%)',
+              }}
+            />
+            {/* Soft seamless fade blending photo edges into the burgundy/navy hero */}
+            <div className="hidden md:block absolute inset-0 bg-gradient-to-r from-[#3A112D] via-[#3A112D]/45 to-transparent rtl:bg-gradient-to-l" />
+            <div className="md:hidden absolute inset-0 bg-gradient-to-t from-[#3A112D] via-[#3A112D]/35 to-transparent" />
+            <div
+              dir="ltr"
+              className="absolute bottom-3 end-4 text-xs sm:text-sm font-black tracking-[0.28em] text-white/85 drop-shadow"
+            >
+              TAGADDOD
             </div>
+          </div>
+        )}
 
-            <div className="flex flex-wrap items-center gap-3">
+        <div className="relative z-10 px-5 pb-6 pt-2 md:py-7 md:px-8 md:w-[58%] space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-10 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 shadow-xs">
+              <img
+                src={BRAND_LOGO_URL}
+                alt="TAGADDOD"
+                className="w-full h-full object-contain"
+              />
+            </div>
+            <div className="min-w-0">
+              <span
+                dir="ltr"
+                className="inline-block text-[11px] font-black tracking-[0.18em] text-amber-300"
+              >
+                TAGADDOD · DELTA FLEET
+              </span>
+              <span className="block text-xs font-bold text-white/85 truncate">
+                بوابة مشغلي الحركة والمناديب
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-snug text-balance">
+              {user ? `أهلاً بك، ${user.name}` : 'منظومة الحركة الميدانية'}
+            </h1>
+            <p className="text-xs sm:text-sm text-white/85 leading-relaxed max-w-xl">
+              {user
+                ? 'إدارة متكاملة لتحليل العينات، تقفيل اليوم، العهدة والبسكول، بدل السفر ومواقع العملاء.'
+                : 'ابدأ فحص عينة الزيت مباشرة أو سجّل الدخول برقمك للوصول إلى كافة خدمات الأسطول.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => onOpenTab('analysisTab')}
+              className="px-5 py-3 min-h-[46px] text-sm font-extrabold text-[#1E171A] bg-amber-400 hover:bg-amber-300 rounded-2xl inline-flex items-center gap-2 whitespace-nowrap shadow-sm active:scale-[0.98] transition-all"
+            >
+              <OilBeakerIcon className="w-4 h-4 text-[#6b102e]" />
+              <span>تحليل عينة زيت</span>
+            </button>
+
+            {!user ? (
               <button
                 type="button"
-                onClick={() => onOpenTab('analysisTab')}
-                className="px-5 py-3 text-sm font-bold text-[#1E1A18] bg-gradient-to-l from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 rounded-xl transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 shadow-md"
+                onClick={onOpenLogin}
+                className="px-5 py-3 min-h-[46px] text-sm font-extrabold text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-2xl inline-flex items-center gap-2 whitespace-nowrap active:scale-[0.98] transition-all"
               >
-                <OilBeakerIcon className="w-4 h-4" />
-                <span>بدء تحليل عينة زيت</span>
+                <LogIn className="w-4 h-4" />
+                <span>تسجيل الدخول</span>
               </button>
-
-              {!user ? (
-                <button
-                  type="button"
-                  onClick={onOpenLogin}
-                  className="px-5 py-3 text-sm font-bold border border-white/30 bg-white/10 hover:bg-white/20 text-white rounded-xl transition-colors whitespace-nowrap shrink-0"
-                >
-                  تسجيل دخول المندوبين
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onOpenTab('newTripTab')}
-                  className="px-5 py-3 text-sm font-bold border border-white/30 bg-white/10 hover:bg-white/20 text-white rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
-                >
-                  <RouteAllowanceIcon className="w-4 h-4 text-amber-300" />
-                  <span>تسجيل رحلة جديدة</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Right Media Column */}
-          <div className="lg:col-span-5 relative min-h-[220px] lg:min-h-full bg-[#1C070E]">
-            {!heroError ? (
-              <img
-                src={HERO_TANKER_IMG}
-                alt="سيارة فنطاس لنقل وجمع الزيت المستعمل TAGADDOD"
-                referrerPolicy="no-referrer"
-                onError={() => setHeroError(true)}
-                className="w-full h-full object-cover lg:absolute lg:inset-0"
-              />
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-6 text-white/80 gap-2">
-                <TankerTruckIcon className="w-12 h-12 text-amber-400" />
-                <span className="text-xs font-semibold">أسطول جمع الزيوت — TAGADDOD</span>
-              </div>
+              <button
+                type="button"
+                onClick={() => onOpenTab('dailyClosingTab')}
+                className="px-5 py-3 min-h-[46px] text-sm font-extrabold text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-2xl inline-flex items-center gap-2 whitespace-nowrap active:scale-[0.98] transition-all"
+              >
+                <DailyClosingIcon className="w-4 h-4 text-amber-300" />
+                <span>تقفيل اليوم</span>
+              </button>
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-[#19050B] via-[#19050B]/30 to-transparent lg:bg-gradient-to-r lg:from-transparent lg:to-[#340817]/75 flex items-end p-5">
-              <div className="w-full bg-black/50 backdrop-blur-xs border border-white/15 rounded-2xl p-3.5 text-white space-y-1">
-                <p className="text-[11px] text-amber-300 font-bold">
-                  حالة التشغيل الميداني
-                </p>
-                <p className="text-sm font-extrabold font-mono-tabular">
-                  {user
-                    ? `${todayTripsCount} رحلة اليوم · ${savedLocationsCount} موقع عميل`
-                    : 'تحليل جودة الزيت وحساب الصافي والخصم بالطن'}
-                </p>
-              </div>
-            </div>
           </div>
         </div>
+
+        {heroError && (
+          <div className="hidden md:flex items-center justify-center absolute inset-y-0 end-8 text-amber-300/30 pointer-events-none">
+            <TankerTruckIcon className="w-28 h-28" />
+          </div>
+        )}
       </section>
 
-      {/* Feature #4: Smart Daily Reminders & Offline Sync Alerts */}
-      {user && (
-        <section aria-label="تنبيهات التشغيل اليومية" className="space-y-2.5">
-          {hasOfflineQueue && (
-            <div className="p-4 rounded-2xl bg-[#FDF2F6] dark:bg-[#231018] border border-[#7D0F2E]/30 dark:border-[#6b102e] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start sm:items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#6b102e] text-white flex items-center justify-center shrink-0">
-                  <CloudOff className="w-4 h-4" />
-                </div>
-                <div className="text-xs space-y-0.5">
-                  <p className="font-extrabold text-[#6b102e] dark:text-rose-200">
-                    تنبيه المزامنة: لديك {queuedPendingCount + queuedFailedCount} طلب محفوظ محلياً على الجهاز
-                  </p>
-                  <p className="text-[#5E554F] dark:text-[#C4B5AE]">
-                    {queuedFailedCount > 0
-                      ? `منها ${queuedFailedCount} طلب تعذر إرساله — افتح السجلات أو اضغط مزامنة الآن.`
-                      : online
-                        ? 'الاتصال متاح الآن — يمكنك مزامنة الطلبات فوراً مع Google Sheets.'
-                        : 'سيتم رفع الطلبات تلقائياً فور عودة الإنترنت.'}
-                  </p>
-                </div>
+      {/* Offline Queue Sync Alert (Shown only when pending offline records exist) */}
+      {user && hasOfflineQueue && (
+        <section aria-label="تنبيه المزامنة">
+          <div className="p-4 rounded-2xl bg-[#FDF2F6] dark:bg-[#231018] border-2 border-[#7D0F2E]/35 dark:border-[#6b102e] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#6b102e] text-white flex items-center justify-center shrink-0">
+                <CloudOff className="w-5 h-5" />
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={onSyncQueueNow}
-                  className="px-3.5 py-2 text-xs font-bold text-white bg-[#6b102e] hover:bg-[#881337] rounded-xl inline-flex items-center gap-1.5"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>مزامنة الآن</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenTab('recordsTab')}
-                  className="px-3 py-2 text-xs font-bold border border-[#7D0F2E]/35 text-[#6b102e] dark:text-rose-200 rounded-xl"
-                >
-                  مراجعة السجل
-                </button>
+              <div className="text-xs sm:text-sm space-y-0.5">
+                <p className="font-extrabold text-[#6b102e] dark:text-rose-200">
+                  لديك {queuedPendingCount + queuedFailedCount} عملية محفوظة على الجهاز
+                </p>
+                <p className="text-[#5E554F] dark:text-[#C4B5AE]">
+                  {queuedFailedCount > 0
+                    ? `منها ${queuedFailedCount} لم تكتمل — اضغط مزامنة لإعادة الإرسال.`
+                    : online
+                      ? 'الإنترنت متصل — يمكنك المزامنة الآن مع Google Sheets.'
+                      : 'سيتم رفع العمليات تلقائياً فور توفر الإنترنت.'}
+                </p>
               </div>
             </div>
-          )}
-
-          {(needsTripToday || needsClosingToday) && (
-            <div className="p-4 rounded-2xl bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 flex items-center justify-center shrink-0">
-                  <BellRing className="w-4 h-4" />
-                </div>
-                <div className="text-xs space-y-0.5">
-                  <p className="font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                    تذكير مهام اليوم
-                  </p>
-                  <p className="text-[#6B625C] dark:text-[#A89E96]">
-                    {needsTripToday && needsClosingToday
-                      ? 'لم يتم تسجيل بدل سفر أو تقفيل اليوم حتى الآن.'
-                      : needsTripToday
-                        ? 'لم تسجل رحلة بدل السفر لليوم بعد.'
-                        : 'تم تسجيل رحلة اليوم — تذكر تسجيل «تقفيل اليوم» بعد التحميل.'}
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {needsTripToday && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenTab('newTripTab')}
-                    className="px-3.5 py-2 text-xs font-bold text-white bg-[#6b102e] hover:bg-[#881337] rounded-xl inline-flex items-center gap-1.5"
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-300" />
-                    <span>تسجيل رحلة اليوم</span>
-                  </button>
-                )}
-                {needsClosingToday && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenTab('dailyClosingTab')}
-                    className="px-3.5 py-2 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] rounded-xl inline-flex items-center gap-1.5"
-                  >
-                    <DailyClosingIcon className="w-3.5 h-3.5 text-[#6b102e] dark:text-amber-400" />
-                    <span>تقفيل اليوم</span>
-                  </button>
-                )}
-              </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onSyncQueueNow}
+                className="px-4 py-2.5 text-xs font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] rounded-xl inline-flex items-center gap-1.5 min-h-[42px]"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>مزامنة الآن</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenTab('recordsTab')}
+                className="px-3.5 py-2.5 text-xs font-extrabold border border-[#7D0F2E]/35 text-[#6b102e] dark:text-rose-200 rounded-xl min-h-[42px]"
+              >
+                السجلات
+              </button>
             </div>
-          )}
-
-          {!hasOfflineQueue && !needsTripToday && !needsClosingToday && (
-            <div className="px-4 py-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 flex items-center gap-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>تم تسجيل رحلة اليوم وتقفيل اليوم، وجميع الطلبات متزامنة مع Google Sheets.</span>
-            </div>
-          )}
+          </div>
         </section>
       )}
 
-      {/* Main Modules Grid — Custom Image + Bespoke Logo Badge per Button */}
-      <section className="space-y-4">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-            خدمات الحركة الميدانية
+      {/* Admin-Only Command Strip */}
+      {isAdmin && (
+        <section className="space-y-3">
+          <div className="flex items-baseline justify-between px-1">
+            <h2 className="text-base sm:text-lg font-extrabold text-[#1E171A] dark:text-[#F7F3F5]">
+              أدوات المشرف
+            </h2>
+            <span className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+              تحكم ومتابعة فورية
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <WideCommandTile
+              title="تحرك السيارات (جروب الواتساب)"
+              subtitle="تجهيز، حفظ ومنع تكرار خطوط سير السيارات والسائقين"
+              icon={<DispatchSendIcon className="w-6 h-6" />}
+              cardStyle="bg-gradient-to-br from-[#ECFDF5] via-[#F7FEFA] to-[#D1FAE5] border-[#7BD8AF] hover:border-emerald-600 dark:from-[#0E241A] dark:via-[#111B16] dark:to-[#132E21] dark:border-emerald-700/70"
+              iconTone="bg-emerald-600 text-white shadow-xs"
+              onClick={() => onOpenTab('dispatchTab')}
+            />
+            <WideCommandTile
+              title="إدارة النظام"
+              subtitle="مؤشرات الأداء، الحسابات، البدل والنسخ الاحتياطي"
+              icon={<FleetAdminIcon className="w-6 h-6" />}
+              cardStyle="bg-gradient-to-br from-[#FDF2F6] via-[#FFF9FB] to-[#FADCE8] border-[#DF9BB3] hover:border-[#6b102e] dark:from-[#261119] dark:via-[#1A1014] dark:to-[#2E131F] dark:border-[#7A2742]"
+              iconTone="bg-[#6b102e] text-amber-300 shadow-xs"
+              onClick={() => onOpenTab('adminTab')}
+            />
+          </div>
+        </section>
+      )}
+
+      {/* Centered Colorful Framed Icon Service Grid */}
+      <section className="space-y-3.5">
+        <div className="flex items-baseline justify-between px-1">
+          <h2 className="text-base sm:text-lg font-extrabold text-[#1E171A] dark:text-[#F5F2F0]">
+            خدماتنا
           </h2>
-          <span className="text-xs font-medium text-[#6B625C] dark:text-[#A89E96]">
-            اختر القسم للدخول المباشر
+          <span className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+            اختر الخدمة المطلوبة
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          <ServiceTile
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+          <CenteredIconServiceTile
             title="تحليل العينات"
-            kicker="متاح للجميع · جودة الزيت"
-            description="حساب نسب المياه والرواسب والأحماض والخصم بالطن ومشاركة صورة التحليل."
-            imageUrl={SERVICE_IMAGES.analysis}
-            imageAlt="تحليل عينة زيت نباتي"
-            icon={<OilBeakerIcon className="w-6 h-6" />}
-            logoBg="bg-gradient-to-br from-[#6b102e] to-[#9b1640] text-amber-300 border-amber-300/40"
+            subtitle="حساب الجودة والخصم"
+            icon={<OilBeakerIcon className="w-7 h-7" />}
+            cardStyle="bg-gradient-to-br from-[#FFF4F6] via-[#FFFAFB] to-[#FCE2EA] border-[#E5A7BA] hover:border-[#7D0F2E] dark:from-[#28111A] dark:via-[#191114] dark:to-[#311420] dark:border-[#772641]"
+            iconStyle="bg-[#7D0F2E] text-amber-300 shadow-sm"
+            titleClass="text-[#690D28] dark:text-rose-100"
             onClick={() => onOpenTab('analysisTab')}
           />
 
-          <ServiceTile
+          <CenteredIconServiceTile
             title="تقفيل اليوم"
-            kicker="إغلاق الوردية · مشاركة شاملة"
-            description="تسجيل التاريخ والكمية وعربية مين وصورة الفاتورة وحفظها ومشاركتها عبر أي تطبيق مراسلة."
-            imageUrl={SERVICE_IMAGES.dailyClosing}
-            imageAlt="تقفيل اليوم وفاتورة الحمولة"
-            icon={<DailyClosingIcon className="w-6 h-6" />}
-            logoBg="bg-gradient-to-br from-rose-700 to-amber-700 text-white border-amber-300/40"
+            subtitle="الفاتورة والكمية"
+            icon={<DailyClosingIcon className="w-7 h-7" />}
+            cardStyle="bg-gradient-to-br from-[#FFF2F5] via-[#FFF9FA] to-[#FFE0E8] border-[#F0A4B8] hover:border-rose-600 dark:from-[#291017] dark:via-[#1A1013] dark:to-[#34141F] dark:border-rose-800/75"
+            iconStyle="bg-rose-600 text-white shadow-sm"
+            titleClass="text-rose-900 dark:text-rose-100"
             onClick={() => onOpenTab('dailyClosingTab')}
           />
 
-          <ServiceTile
-            title="مصاريف البسكول والكارتات"
-            kicker={
-              basculeCurrentBalance != null
-                ? `الرصيد المتبقي: ${
-                    Number.isInteger(basculeCurrentBalance)
-                      ? basculeCurrentBalance
-                      : basculeCurrentBalance.toFixed(2)
-                  } جنيه`
-                : 'عهدة ثابتة · بسكول وكارتات'
-            }
-            description="تثبيت العهدة وخصم البسكول والكارتات بصور الإثبات مع تذكر آخر رصيد متبقي والمشاركة لأي تطبيق."
-            imageUrl={SERVICE_IMAGES.basculeTolls}
-            imageAlt="بسكول وزن السيارة وكارتة الطريق"
-            icon={<BasculeTollIcon className="w-6 h-6" />}
-            logoBg="bg-gradient-to-br from-orange-600 to-rose-700 text-white border-amber-300/40"
+          <CenteredIconServiceTile
+            title="البسكول والكارتات"
+            subtitle="الميزان وإيصالات الطريق"
+            icon={<BasculeTollIcon className="w-7 h-7" />}
+            cardStyle="bg-gradient-to-br from-[#FFFBEB] via-[#FFFDF4] to-[#FDE8B4] border-[#ECC15A] hover:border-amber-600 dark:from-[#251B0B] dark:via-[#19140E] dark:to-[#30230D] dark:border-amber-700/75"
+            iconStyle="bg-amber-600 text-white shadow-sm"
+            titleClass="text-amber-950 dark:text-amber-100"
             onClick={() => onOpenTab('basculeTollsTab')}
           />
 
-          <ServiceTile
-            title="تسجيل بدل السفر"
-            kicker="الرحلات وخطوط السير"
-            description="إضافة رحلة يومية وتوثيق المنطقة والعميل وبدل السفر مع دعم الحفظ أوفلاين."
-            imageUrl={SERVICE_IMAGES.trips}
-            imageAlt="سيارة فنطاس في خط السير"
-            icon={<RouteAllowanceIcon className="w-6 h-6" />}
-            logoBg="bg-gradient-to-br from-blue-700 to-blue-900 text-white border-blue-300/40"
+          <CenteredIconServiceTile
+            title="بدل السفر"
+            subtitle="الرحلات والمحافظات"
+            icon={<RouteAllowanceIcon className="w-7 h-7" />}
+            cardStyle="bg-gradient-to-br from-[#F0F7FF] via-[#F7FBFF] to-[#DBEAFE] border-[#8EC0FA] hover:border-[#18529D] dark:from-[#0F1C2E] dark:via-[#111722] dark:to-[#132640] dark:border-sky-800/75"
+            iconStyle="bg-[#18529D] text-white shadow-sm"
+            titleClass="text-[#123D77] dark:text-sky-100"
             onClick={() => onOpenTab('newTripTab')}
           />
 
-          <ServiceTile
-            title="تسجيل يوم عمل إضافي"
-            kicker="التكليفات الإضافية"
-            description="توثيق أيام العمل الإضافية وسبب التكليف وإرفاق صورة الفاتورة أو الإثبات."
-            imageUrl={SERVICE_IMAGES.extraDay}
-            imageAlt="وردية عمل إضافي لأسطول الفناطيس"
-            icon={<ExtraShiftIcon className="w-6 h-6" />}
-            logoBg="bg-gradient-to-br from-amber-600 to-amber-800 text-white border-amber-200/40"
-            onClick={() => onOpenTab('extraDayTab')}
-          />
-
-          <ServiceTile
+          <CenteredIconServiceTile
             title="مواقع العملاء"
-            kicker="دليل GPS المشترك"
-            description="حفظ ومشاركة مواقع المصانع والمطاعم عبر خرائط جوجل لتوجيه أي سائق فوراً."
-            imageUrl={SERVICE_IMAGES.locations}
-            imageAlt="فنطاس جمع زيت عند موقع العميل"
-            icon={<ClientGpsIcon className="w-6 h-6" />}
-            logoBg="bg-gradient-to-br from-teal-600 to-teal-800 text-white border-teal-200/40"
+            subtitle="دليل خرائط GPS"
+            icon={<ClientGpsIcon className="w-7 h-7" />}
+            cardStyle="bg-gradient-to-br from-[#EEFCF9] via-[#F6FEFC] to-[#CCFBF1] border-[#7ADBCF] hover:border-teal-600 dark:from-[#0D2321] dark:via-[#101818] dark:to-[#102E2A] dark:border-teal-800/75"
+            iconStyle="bg-teal-600 text-white shadow-sm"
+            titleClass="text-teal-950 dark:text-teal-100"
             onClick={() => onOpenTab('locationsTab')}
           />
 
-          <ServiceTile
-            title="تسوية العهدة"
-            kicker="المصروفات والإكراميات"
-            description="حساب العهدة اليومية وبنود الصرف والمتبقي وتوليد بيان مصروفات TAGADDOD للمشاركة."
-            imageUrl={SERVICE_IMAGES.settlement}
-            imageAlt="تسوية العهدة والفواتير اليومية"
-            icon={<SettlementWalletIcon className="w-6 h-6" />}
-            logoBg="bg-gradient-to-br from-emerald-600 to-emerald-800 text-white border-emerald-200/40"
-            onClick={() => onOpenTab('settlementTab')}
+          <CenteredIconServiceTile
+            title="يوم عمل إضافي"
+            subtitle="تسجيل ومراجعة"
+            icon={<ExtraShiftIcon className="w-7 h-7" />}
+            cardStyle="bg-gradient-to-br from-[#FFF7ED] via-[#FFFAF4] to-[#FFDFBE] border-[#F6B274] hover:border-orange-600 dark:from-[#27160B] dark:via-[#1A130E] dark:to-[#331C0D] dark:border-orange-800/75"
+            iconStyle="bg-orange-600 text-white shadow-sm"
+            titleClass="text-orange-950 dark:text-orange-100"
+            onClick={() => onOpenTab('extraDayTab')}
           />
 
-          <ServiceTile
+          <CenteredIconServiceTile
             title="السجلات"
-            kicker={
+            subtitle={
               isAdmin && pendingExtraCount > 0
-                ? `${pendingExtraCount} طلب بانتظار المراجعة`
-                : 'الرحلات والأيام الإضافية'
+                ? `${pendingExtraCount} بانتظار المراجعة`
+                : 'سجل الرحلات الشهري'
             }
-            description="استعراض سجل بدل السفر والملخص الشهري ومراجعة طلبات الأيام الإضافية."
-            imageUrl={SERVICE_IMAGES.records}
-            imageAlt="دفتر وسجلات حركة الأسطول"
-            icon={<RecordsLedgerIcon className="w-6 h-6" />}
-            logoBg="bg-gradient-to-br from-violet-700 to-indigo-900 text-white border-violet-200/40"
+            icon={<RecordsLedgerIcon className="w-7 h-7" />}
+            cardStyle="bg-gradient-to-br from-[#F3F4FF] via-[#F9FAFF] to-[#E0E7FF] border-[#A7B6FA] hover:border-indigo-600 dark:from-[#161930] dark:via-[#131521] dark:to-[#1D203E] dark:border-indigo-800/75"
+            iconStyle="bg-indigo-600 text-white shadow-sm"
+            titleClass="text-indigo-950 dark:text-indigo-100"
             badgeCount={isAdmin ? pendingExtraCount : 0}
             onClick={() => onOpenTab('recordsTab')}
           />
 
-          {isAdmin && (
-            <ServiceTile
-              title="إدارة النظام"
-              kicker="لوحة المشرف"
-              description="مؤشرات الأداء الشهرية، إدارة حسابات المناديب، وتحديد قيمة بدل السفر الافتراضي."
-              imageUrl={SERVICE_IMAGES.admin}
-              imageAlt="غرفة متابعة وإدارة أسطول الفناطيس"
-              icon={<FleetAdminIcon className="w-6 h-6" />}
-              logoBg="bg-gradient-to-br from-slate-700 to-slate-900 text-amber-300 border-slate-400/40"
-              onClick={() => onOpenTab('adminTab')}
-            />
-          )}
+          <CenteredIconServiceTile
+            title="تسوية العهدة"
+            subtitle="المصروفات والإكراميات"
+            icon={<SettlementWalletIcon className="w-7 h-7" />}
+            cardStyle="bg-gradient-to-br from-[#ECFDF5] via-[#F5FEFA] to-[#D1FAE5] border-[#78DCB1] hover:border-emerald-600 dark:from-[#0C2419] dark:via-[#101915] dark:to-[#103021] dark:border-emerald-800/75"
+            iconStyle="bg-emerald-600 text-white shadow-sm"
+            titleClass="text-emerald-950 dark:text-emerald-100"
+            onClick={() => onOpenTab('settlementTab')}
+          />
         </div>
       </section>
     </div>
   );
 }
 
-function ServiceTile({
+function WideCommandTile({
   title,
-  kicker,
-  description,
-  imageUrl,
-  imageAlt,
+  subtitle,
   icon,
-  logoBg,
-  badgeCount = 0,
+  cardStyle,
+  iconTone,
   onClick,
 }: {
   title: string;
-  kicker: string;
-  description: string;
-  imageUrl: string;
-  imageAlt: string;
+  subtitle: string;
   icon: React.ReactNode;
-  logoBg: string;
-  badgeCount?: number;
+  cardStyle: string;
+  iconTone: string;
   onClick: () => void;
 }) {
-  const [imgErr, setImgErr] = useState(false);
-
   return (
     <button
       type="button"
       onClick={onClick}
-      className="group text-start bg-gradient-to-b from-[#F5EFF3] to-[#E9DFE5] dark:from-[#1D1318] dark:to-[#130C10] border border-[#D4C2CD] dark:border-[#3D2732] hover:border-[#6b102e]/75 dark:hover:border-amber-400/60 rounded-2xl overflow-hidden flex flex-col justify-between transition-all duration-200 hover:-translate-y-1 hover:shadow-lg shadow-xs relative"
+      className={`group w-full text-start p-4 rounded-2xl border-2 shadow-xs hover:shadow-md transition-all flex items-center justify-between gap-3 active:scale-[0.99] ${cardStyle}`}
     >
-      <div>
-        {/* Card Cover Image */}
-        <div className="relative h-36 w-full bg-[#241319] overflow-hidden">
-          {!imgErr ? (
-            <img
-              src={imageUrl}
-              alt={imageAlt}
-              referrerPolicy="no-referrer"
-              onError={() => setImgErr(true)}
-              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-white/60">
-              {icon}
-            </div>
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent" />
-
-          {/* Pending Notification Badge */}
-          {badgeCount > 0 && (
-            <span className="absolute top-3 end-3 px-2.5 py-0.5 text-xs font-bold font-mono-tabular bg-red-600 text-white rounded-md shadow-md">
-              {badgeCount > 99 ? '99+' : badgeCount}
-            </span>
-          )}
+      <div className="flex items-center gap-3.5 min-w-0">
+        <div
+          className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${iconTone}`}
+        >
+          {icon}
         </div>
-
-        {/* Floating Bespoke Service Logo Emblem */}
-        <div className="px-5 relative">
-          <div
-            className={`-mt-7 w-13 h-13 rounded-2xl border-2 shadow-md flex items-center justify-center relative z-10 ${logoBg}`}
-          >
-            {icon}
-          </div>
-        </div>
-
-        {/* Title & Copy */}
-        <div className="px-5 pt-3 pb-4 space-y-1">
-          <p className="text-[11px] font-semibold text-[#6E5C65] dark:text-[#BBAAB2]">
-            {kicker}
-          </p>
-          <h3 className="text-base font-extrabold text-[#2A0E18] dark:text-[#F5F2F0] group-hover:text-[#6b102e] dark:group-hover:text-amber-300 transition-colors">
+        <div className="min-w-0 space-y-0.5">
+          <h3 className="text-sm sm:text-base font-extrabold text-[#1E171A] dark:text-[#F7F3F5] group-hover:text-[#6b102e] dark:group-hover:text-amber-300 transition-colors truncate">
             {title}
           </h3>
-          <p className="text-xs text-[#4F434A] dark:text-[#BEB2B8] leading-relaxed">
-            {description}
+          <p className="text-xs text-[#5B524C] dark:text-[#C0B2B8] line-clamp-1">
+            {subtitle}
           </p>
         </div>
       </div>
+      <ChevronLeft className="w-5 h-5 text-[#6E6066] group-hover:text-[#6b102e] dark:text-white/60 dark:group-hover:text-amber-300 group-hover:-translate-x-1 transition-all shrink-0" />
+    </button>
+  );
+}
 
-      <div className="px-5 py-3 bg-[#E3D5DE]/65 dark:bg-[#24161D]/75 border-t border-[#D4C2CD]/70 dark:border-[#3D2732] flex items-center justify-between text-xs font-extrabold text-[#6b102e] dark:text-amber-300">
-        <span>فتح القسم</span>
-        <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-1" />
+function CenteredIconServiceTile({
+  title,
+  subtitle,
+  icon,
+  cardStyle,
+  iconStyle,
+  titleClass,
+  badgeCount = 0,
+  onClick,
+}: {
+  title: string;
+  subtitle: string;
+  icon: React.ReactNode;
+  cardStyle: string;
+  iconStyle: string;
+  titleClass: string;
+  badgeCount?: number;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`group relative rounded-[22px] border-2 p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-2.5 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all min-h-[146px] ${cardStyle}`}
+    >
+      {badgeCount > 0 && (
+        <span className="absolute top-2.5 end-2.5 px-1.5 min-w-[20px] h-5 text-[10px] font-extrabold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center shadow">
+          {badgeCount > 99 ? '99+' : badgeCount}
+        </span>
+      )}
+
+      <div
+        className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-transform duration-200 group-hover:scale-105 ${iconStyle}`}
+      >
+        {icon}
+      </div>
+
+      <div className="space-y-0.5 w-full">
+        <h3
+          className={`text-sm sm:text-base font-extrabold transition-colors leading-snug ${titleClass}`}
+        >
+          {title}
+        </h3>
+        <p className="text-[11px] font-bold text-[#5C534E] dark:text-[#BDB0B6] truncate">
+          {subtitle}
+        </p>
       </div>
     </button>
   );

@@ -14,7 +14,13 @@ import {
   getCurrentGpsCoordinates,
   normalizePhone,
 } from '../utils/sheetsApi';
+import {recordFieldSuggestion} from '../utils/suggestionStore';
 import {ClientGpsIcon} from './FleetIcons';
+import {
+  SmartSuggestionInput,
+  handleFormEnterAsNext,
+  handleFormFocusCapture,
+} from './FormAssist';
 
 interface LocationsViewProps {
   user: Account;
@@ -170,6 +176,10 @@ export function LocationsView({
         notes: notes.trim(),
       });
       if (ok) {
+        recordFieldSuggestion('location:client', trimmedName);
+        if (place.trim()) {
+          recordFieldSuggestion('location:place', place.trim());
+        }
         setClientName('');
         setPlace('');
         setMapsUrl('');
@@ -226,83 +236,108 @@ export function LocationsView({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
-            <span>اسم العميل</span>
-            <input
-              type="text"
-              list="locClientsList"
-              maxLength={150}
-              required
-              value={clientName}
-              onChange={(e) => setClientName(e.target.value)}
-              placeholder="اسم العميل أو المصنع"
-              className="w-full px-3.5 py-2.5 text-sm bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
-            />
-            <datalist id="locClientsList">
-              {savedClients.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
-          </label>
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={handleFormEnterAsNext}
+          onFocusCapture={handleFormFocusCapture}
+          className="space-y-4"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+              <label
+                htmlFor="locClientInput"
+                className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              >
+                1. اسم العميل
+              </label>
+              <SmartSuggestionInput
+                id="locClientInput"
+                type="text"
+                maxLength={150}
+                required
+                fieldKey="location:client"
+                value={clientName}
+                onChangeValue={setClientName}
+                suggestions={[...clientLocations.map((l) => l.clientName), ...savedClients]}
+                suggestionLabel="اختر العميل"
+                placeholder="اضغط لاختيار العميل أو اكتب اسمه"
+                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+              />
+            </div>
 
-          <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
-            <span>المنطقة / المحافظة</span>
-            <input
-              type="text"
-              list="locPlacesList"
-              maxLength={150}
-              value={place}
-              onChange={(e) => setPlace(e.target.value)}
-              placeholder="مثال: طنطا / كفر الشيخ"
-              className="w-full px-3.5 py-2.5 text-sm bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
-            />
-            <datalist id="locPlacesList">
-              {savedPlaces.map((p) => (
-                <option key={p} value={p} />
-              ))}
-            </datalist>
-          </label>
+            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+              <label
+                htmlFor="locPlaceInput"
+                className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              >
+                2. المنطقة / المحافظة
+              </label>
+              <SmartSuggestionInput
+                id="locPlaceInput"
+                type="text"
+                maxLength={150}
+                fieldKey="location:place"
+                value={place}
+                onChangeValue={setPlace}
+                suggestions={[...clientLocations.map((l) => l.place), ...savedPlaces]}
+                suggestionLabel="اختر المنطقة"
+                placeholder="مثال: طنطا / كفر الشيخ"
+                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+              />
+            </div>
 
-          <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
-            <span>رابط خرائط جوجل (اختياري — يُملأ تلقائياً)</span>
-            <input
-              type="url"
-              dir="ltr"
-              value={mapsUrl}
-              onChange={(e) => setMapsUrl(e.target.value)}
-              placeholder="يُلتقط تلقائياً من GPS أو الصق رابط الخريطة"
-              className="w-full px-3.5 py-2.5 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
-            />
-          </label>
+            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+              <label
+                htmlFor="locMapsUrlInput"
+                className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              >
+                3. رابط خرائط جوجل (يُملأ تلقائياً)
+              </label>
+              <input
+                id="locMapsUrlInput"
+                type="url"
+                dir="ltr"
+                value={mapsUrl}
+                onChange={(e) => setMapsUrl(e.target.value)}
+                placeholder="يُلتقط تلقائياً من GPS أو الصق الرابط"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-mono-tabular bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+              />
+            </div>
 
-          <label className="space-y-1.5 text-xs font-bold text-[#4A433E] dark:text-[#C5BBB4]">
-            <span>ملاحظات الوصول (اختياري)</span>
-            <input
-              type="text"
-              maxLength={250}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="مثال: بجوار كوبري ... / مدخل الشحن الخلفي"
-              className="w-full px-3.5 py-2.5 text-sm bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
-            />
-          </label>
+            <div className="p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] space-y-2">
+              <label
+                htmlFor="locNotesInput"
+                className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+              >
+                4. ملاحظات الوصول (اختياري)
+              </label>
+              <input
+                id="locNotesInput"
+                type="text"
+                maxLength={250}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="مثال: بجوار كوبري ... / مدخل الشحن"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-semibold bg-white dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+              />
+            </div>
+          </div>
 
-          <div className="sm:col-span-2 flex flex-wrap items-center gap-3 pt-1">
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
               type="button"
               disabled={gpsBusy || saveBusy}
               onClick={handleCaptureGps}
-              className="px-4 py-2.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#1E191B] hover:bg-[#EFEAE1] dark:hover:bg-[#2A2226] rounded-xl inline-flex items-center gap-1.5 min-h-[44px]"
+              className="px-4 py-3 text-sm font-extrabold border-2 border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#1E191B] hover:bg-[#EFEAE1] dark:hover:bg-[#2A2226] rounded-xl inline-flex items-center gap-2 min-h-[50px]"
             >
-              <MapPin className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              <MapPin className="w-5 h-5 text-teal-700 dark:text-teal-400" />
               <span>{gpsBusy ? 'جاري تحديد الموقع...' : 'تحديد موقعي الحالي (GPS)'}</span>
             </button>
 
             <button
               type="submit"
               disabled={saveBusy || gpsBusy}
-              className="flex-1 sm:flex-initial px-6 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl min-h-[44px]"
+              className="flex-1 sm:flex-initial px-6 py-3 text-base font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl min-h-[50px]"
             >
               {saveBusy ? 'جاري تحديد الموقع وحفظ العميل...' : 'حفظ موقع العميل'}
             </button>

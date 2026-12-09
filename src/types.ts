@@ -17,6 +17,7 @@ export type TabId =
   | 'locationsTab'
   | 'recordsTab'
   | 'settlementTab'
+  | 'dispatchTab'
   | 'adminTab';
 
 export type RecordsSubView = 'home' | 'trips' | 'extra';
@@ -160,6 +161,8 @@ export interface AppState {
   custodySettlements: Settlement[];
   closeDays: CloseDaySheetRecord[];
   custodyBalances: Record<string, number>;
+  dispatches?: DispatchHistoryItem[];
+  dispatchesSupported?: boolean;
   monthlySummary: MonthlySummaryRow[];
   summaryMonth: string;
   adminKpis: AdminKpis | null;
@@ -250,4 +253,27 @@ export interface BasculeTollLedger {
   fixedCustody: number;
   currentBalance: number;
   entries: BasculeTollEntry[];
+}
+
+export interface DispatchVehicleMapping {
+  vehicleNumber: string;
+  vehicleType: string;
+  driverName: string;
+  driverPhone: string;
+  updatedAt: string;
+}
+
+export interface DispatchHistoryItem {
+  id: string;
+  vehicleType: string;
+  vehicleNumber: string;
+  routeFrom: string;
+  routeTo: string;
+  driverName: string;
+  driverPhone: string;
+  hasRep: boolean;
+  repName: string;
+  repPhone: string;
+  message: string;
+  createdAt: string;
 }

@@ -8,7 +8,7 @@ const __dirname = path.dirname(__filename);
 
 const SHEET_URL =
   process.env.TAGADDOD_SHEET_URL ||
-  'https://script.google.com/macros/s/AKfycbxNgdDU-VOv98ERf1K-ZlIso_oOIAuRQSpit4LssEt9H9CU_BLLVyPJCa4etz_AKNTEjg/exec';
+  'https://script.google.com/macros/s/AKfycbwSDs-1oNvKzfPCQqH0pHBi0gO6y1DAH0cqxsOTnsln0ocbiF3pUPinkX3VTGRbJF-J6Q/exec';
 
 async function startServer() {
   const app = express();
