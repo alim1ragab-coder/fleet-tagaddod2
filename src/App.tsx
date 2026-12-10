@@ -260,13 +260,7 @@ function AppContent() {
   const [updateState, setUpdateState] = useState<InAppUpdateState | null>(null);
   const pendingApkRef = useRef<{url: string; version: string} | null>(null);
   const [dismissedOfflineSig, setDismissedOfflineSig] = useState('');
-  const [dismissedTripReminderKey, setDismissedTripReminderKey] = useState(() => {
-    try {
-      return localStorage.getItem('tagaddod_dismissed_trip_reminder') || '';
-    } catch {
-      return '';
-    }
-  });
+  const [dismissedTripReminderKey, setDismissedTripReminderKey] = useState('');
 
   useEffect(() => {
     stateRef.current = state;
@@ -2275,14 +2269,6 @@ function AppContent() {
             lastTripInfo={lastRecordedTripInfo}
             onDismissTripReminder={() => {
               setDismissedTripReminderKey(currentTripReminderKey);
-              try {
-                localStorage.setItem(
-                  'tagaddod_dismissed_trip_reminder',
-                  currentTripReminderKey
-                );
-              } catch {
-                // Ignore quota
-              }
             }}
             onOpenNewTrip={() => handleOpenTab('newTripTab')}
           />
