@@ -128,3 +128,85 @@ export function DispatchSendIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+/** Colorful modern illustrated header badge icons matching Home tiles */
+export function HeaderUpdateBadgeIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 32 32" fill="none" {...props}>
+      <circle cx="16" cy="16" r="14" fill="#10B981" />
+      <circle cx="16" cy="16" r="11" fill="#059669" />
+      <path
+        d="M21.5 14A6 6 0 0 0 11 12.2M10.5 18A6 6 0 0 0 21 19.8"
+        stroke="#FFFFFF"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <path d="M22 10.5v3.8h-3.8" stroke="#FDE047" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M10 21.5v-3.8h3.8" stroke="#FDE047" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function HeaderMoonBadgeIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 32 32" fill="none" {...props}>
+      <circle cx="16" cy="16" r="14" fill="#7D0F2E" />
+      <path
+        d="M20.8 18.8A6.8 6.8 0 0 1 13.2 11.2a6.6 6.6 0 0 1 .4-2.3A7.3 7.3 0 1 0 23.1 18.4c-.7.26-1.5.4-2.3.4z"
+        fill="#FBBF24"
+      />
+      <circle cx="21.5" cy="10.5" r="1.5" fill="#FDE68A" />
+      <circle cx="24" cy="13.5" r="0.9" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
+export function HeaderSunBadgeIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 32 32" fill="none" {...props}>
+      <circle cx="16" cy="16" r="14" fill="#F59E0B" />
+      <circle cx="16" cy="16" r="5.5" fill="#FEF3C7" />
+      <path
+        d="M16 5.5v2.2M16 24.3v2.2M5.5 16h2.2M24.3 16h2.2M8.6 8.6l1.6 1.6M21.8 21.8l1.6 1.6M23.4 8.6l-1.6 1.6M10.2 21.8l-1.6 1.6"
+        stroke="#FFFFFF"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function HeaderProfileBadgeIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 32 32" fill="none" {...props}>
+      <circle cx="16" cy="16" r="14" fill="#18529D" />
+      <circle cx="16" cy="12" r="4.2" fill="#FFFFFF" />
+      <path
+        d="M9 24.2c1.2-3.4 3.8-5.2 7-5.2s5.8 1.8 7 5.2"
+        fill="#BAE6FD"
+      />
+      <circle cx="24.5" cy="9.5" r="3" fill="#34D399" stroke="#FFFFFF" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+export function HeaderLogoutBadgeIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 32 32" fill="none" {...props}>
+      <circle cx="16" cy="16" r="14" fill="#DC2626" />
+      <path
+        d="M14.5 9.5H11a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3.5"
+        stroke="#FFFFFF"
+        strokeWidth="2.3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M15 16h8.5M20 12.2L23.8 16 20 19.8"
+        stroke="#FDE047"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

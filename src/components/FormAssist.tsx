@@ -8,7 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import {Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Plus, Sparkles, X} from 'lucide-react';
+import {Camera, Check, ChevronDown, ChevronUp, Plus, Sparkles, X} from 'lucide-react';
 import {
   dismissFieldSuggestion,
   normalizeSuggestionTerm,
@@ -577,7 +577,8 @@ interface CompactPhotoPickerProps {
 
 /**
  * Compact single-button photo attachment trigger.
- * Tapping the button opens Camera / Gallery choices cleanly without inflating row height.
+ * Single direct image attachment trigger: lets user capture with camera or pick from gallery
+ * in one tap without a redundant second camera button.
  */
 export function CompactPhotoPicker({
   label,
@@ -587,28 +588,41 @@ export function CompactPhotoPicker({
   onPreviewPhoto,
   accent = 'burgundy',
 }: CompactPhotoPickerProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
-
   const btnStyle =
     accent === 'amber'
       ? 'bg-amber-400 hover:bg-amber-300 text-[#1E1A18] border-amber-500/40'
       : 'bg-[#6b102e] hover:bg-[#881337] text-white border-[#6b102e]';
 
+  const hasRequiredStar = label.trim().endsWith('*');
+  const cleanLabel = label.replace(/\s*\*$/, '').trim();
+  const actionLabel =
+    photos.length > 0
+      ? `التقاط أو اختيار صورة أخرى (${photos.length})`
+      : `التقاط أو اختيار ${cleanLabel}${hasRequiredStar ? ' *' : ''}`;
+
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setMenuOpen((prev) => !prev)}
-          className={`px-3.5 py-2 min-h-[42px] text-xs sm:text-sm font-extrabold rounded-xl border inline-flex items-center gap-2 shadow-2xs transition-colors ${btnStyle}`}
+        <label
+          className={`cursor-pointer px-3.5 py-2.5 min-h-[44px] text-xs sm:text-sm font-extrabold rounded-xl border inline-flex items-center gap-2 shadow-2xs transition-colors active:scale-[0.98] ${btnStyle}`}
         >
           {photos.length > 0 ? (
             <Plus className="w-4 h-4 shrink-0" />
           ) : (
             <Camera className="w-4 h-4 shrink-0" />
           )}
-          <span>{photos.length > 0 ? `${label} (${photos.length})` : label}</span>
-        </button>
+          <span>{actionLabel}</span>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/*"
+            onChange={async (e) => {
+              const files = e.target.files;
+              await onFilesSelected(files);
+              e.target.value = '';
+            }}
+            className="hidden"
+          />
+        </label>
 
         {photos.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -633,53 +647,6 @@ export function CompactPhotoPicker({
           </div>
         )}
       </div>
-
-      {menuOpen && (
-        <div className="p-2 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] flex flex-wrap items-center gap-2 shadow-xs">
-          <label className="flex-1 min-w-[130px] cursor-pointer px-3 py-2.5 min-h-[42px] text-xs font-extrabold bg-[#6b102e] hover:bg-[#881337] text-white rounded-lg inline-flex items-center justify-center gap-1.5">
-            <Camera className="w-4 h-4 shrink-0" />
-            <span>التقاط بالكاميرا</span>
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={async (e) => {
-                const files = e.target.files;
-                setMenuOpen(false);
-                await onFilesSelected(files);
-                e.target.value = '';
-              }}
-              className="hidden"
-            />
-          </label>
-
-          <label className="flex-1 min-w-[130px] cursor-pointer px-3 py-2.5 min-h-[42px] text-xs font-extrabold bg-white dark:bg-[#141012] text-[#1E1A18] dark:text-[#F5F2F0] border border-[#DDD4CA] dark:border-[#3A3035] hover:border-[#6b102e]/60 rounded-lg inline-flex items-center justify-center gap-1.5">
-            <ImageIcon className="w-4 h-4 shrink-0" />
-            <span>اختيار من المعرض</span>
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              onChange={async (e) => {
-                const files = e.target.files;
-                setMenuOpen(false);
-                await onFilesSelected(files);
-                e.target.value = '';
-              }}
-              className="hidden"
-            />
-          </label>
-
-          <button
-            type="button"
-            onClick={() => setMenuOpen(false)}
-            aria-label="إغلاق"
-            className="p-2 text-[#6B625C] hover:text-[#1E1A18] dark:text-[#A89E96] dark:hover:text-white rounded-lg"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
     </div>
   );
 }

@@ -9,11 +9,6 @@ import {
   ChevronLeft,
   LayoutGrid,
   LogIn,
-  LogOut,
-  Moon,
-  RefreshCw,
-  Sun,
-  User as UserIcon,
   Wifi,
   WifiOff,
   X,
@@ -36,6 +31,11 @@ import {
   DispatchSendIcon,
   ExtraShiftIcon,
   FleetAdminIcon,
+  HeaderLogoutBadgeIcon,
+  HeaderMoonBadgeIcon,
+  HeaderProfileBadgeIcon,
+  HeaderSunBadgeIcon,
+  HeaderUpdateBadgeIcon,
   OilBeakerIcon,
   RecordsLedgerIcon,
   RouteAllowanceIcon,
@@ -235,7 +235,13 @@ function AppContent() {
   const [recordsSyncReady, setRecordsSyncReady] = useState(false);
   const [recordsSyncBusy, setRecordsSyncBusy] = useState(false);
   const [recordsSyncError, setRecordsSyncError] = useState('');
-  const [recordsLastUpdate, setRecordsLastUpdate] = useState('');
+  const [recordsLastUpdate, setRecordsLastUpdate] = useState(() => {
+    try {
+      return localStorage.getItem('tagaddod_last_sync_time') || '';
+    } catch {
+      return '';
+    }
+  });
   const [syncStatusMessage, setSyncStatusMessage] = useState('حالة المزامنة جاهزة.');
 
   const [toast, setToast] = useState<{
@@ -473,8 +479,14 @@ function AppContent() {
           const timeStr = new Date().toLocaleTimeString('ar-EG', {
             hour: '2-digit',
             minute: '2-digit',
+            hour12: true,
           });
           setRecordsLastUpdate(timeStr);
+          try {
+            localStorage.setItem('tagaddod_last_sync_time', timeStr);
+          } catch {
+            // Ignore quota
+          }
           setSyncStatusMessage(`تم التحديث بنجاح (${timeStr})`);
           if (showMessage) {
             showToast('تم تحديث البيانات من Google Sheets.', 'success');
@@ -1869,9 +1881,9 @@ function AppContent() {
               className="px-2.5 py-2.5 text-xs font-extrabold border border-amber-400/35 bg-white/10 hover:bg-white/15 text-white rounded-xl flex flex-col items-center justify-center gap-1 transition-colors"
             >
               {themeMode === 'dark' ? (
-                <Sun className="w-5 h-5 text-amber-300" />
+                <HeaderSunBadgeIcon className="w-6 h-6" />
               ) : (
-                <Moon className="w-5 h-5 text-amber-300" />
+                <HeaderMoonBadgeIcon className="w-6 h-6" />
               )}
               <span className="text-[11px]">
                 {themeMode === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'}
@@ -1882,8 +1894,8 @@ function AppContent() {
               onClick={() => checkForUpdate(true)}
               className="px-2.5 py-2.5 text-xs font-extrabold border border-white/15 bg-white/5 hover:bg-white/10 text-white rounded-xl flex flex-col items-center justify-center gap-1 transition-colors"
             >
-              <RefreshCw className="w-5 h-5 text-amber-300" />
-              <span className="text-[11px]">تحديث الإصدار</span>
+              <HeaderUpdateBadgeIcon className="w-6 h-6" />
+              <span className="text-[11px] text-center leading-tight">البحث عن تحديثات</span>
             </button>
           </div>
 
@@ -1908,7 +1920,11 @@ function AppContent() {
                   </p>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div
+                className={`grid gap-1.5 ${
+                  view === 'app' && activeTab === 'homeTab' ? 'grid-cols-2' : 'grid-cols-1'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => setView('profile')}
@@ -1916,22 +1932,24 @@ function AppContent() {
                 >
                   حسابي
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (navigator.onLine && sessionToken()) {
-                      apiPost('logout', {}, sessionToken()).catch(() => {});
-                    }
-                    localStorage.removeItem(APP_CONFIG.sessionKey);
-                    setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
-                    setView('app');
-                    setActiveTab('homeTab');
-                    showToast('تم تسجيل الخروج.', 'success');
-                  }}
-                  className="py-1.5 text-[11px] font-bold text-red-200 bg-red-500/20 hover:bg-red-500/30 rounded-lg"
-                >
-                  خروج
-                </button>
+                {view === 'app' && activeTab === 'homeTab' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (navigator.onLine && sessionToken()) {
+                        apiPost('logout', {}, sessionToken()).catch(() => {});
+                      }
+                      localStorage.removeItem(APP_CONFIG.sessionKey);
+                      setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
+                      setView('app');
+                      setActiveTab('homeTab');
+                      showToast('تم تسجيل الخروج.', 'success');
+                    }}
+                    className="py-1.5 text-[11px] font-bold text-red-200 bg-red-500/20 hover:bg-red-500/30 rounded-lg"
+                  >
+                    خروج
+                  </button>
+                )}
               </div>
             </div>
           ) : (
@@ -1953,56 +1971,68 @@ function AppContent() {
           keyboardOpen ? 'pb-24 lg:pb-8' : 'pb-20 lg:pb-8'
         }`}
       >
-        {/* Compact Top Bar */}
-        <header className="h-16 px-2.5 sm:px-7 bg-white/95 dark:bg-[#141012]/95 backdrop-blur-xs border-b border-[#E5DDD5] dark:border-[#2C2428] sticky top-0 z-30 flex items-center justify-between gap-2.5">
+        {/* Compact Top Bar with Enlarged Colorful Tile Icons */}
+        <header className="h-[68px] sm:h-[72px] px-3 sm:px-7 bg-white/95 dark:bg-[#141012]/95 backdrop-blur-xs border-b border-[#E5DDD5] dark:border-[#2C2428] sticky top-0 z-30 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <img
-              src={BRAND_LOGO_URL}
-              alt="TAGADDOD"
-              referrerPolicy="no-referrer"
-              className="w-11 h-8 rounded-lg object-contain bg-white p-0.5 border border-[#E5DDD5] lg:hidden shrink-0"
-            />
-            <span className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
-              {view === 'auth'
-                ? 'بوابة دخول المناديب'
-                : view === 'profile'
-                  ? 'بيانات الحساب'
-                  : navItems.find((n) => n.id === activeTab)?.label || 'مشغلي الحركة'}
-            </span>
+            <div className="min-w-0 flex flex-col justify-center gap-0.5">
+              <span className="text-sm sm:text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate leading-tight">
+                {view === 'auth'
+                  ? 'بوابة دخول المناديب'
+                  : view === 'profile'
+                    ? 'بيانات الحساب'
+                    : navItems.find((n) => n.id === activeTab)?.label || 'مشغلي الحركة'}
+              </span>
+              <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold leading-none min-w-0">
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md shrink-0 ${
+                    online
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
+                  }`}
+                >
+                  {online ? (
+                    <Wifi className="w-3 h-3 shrink-0" />
+                  ) : (
+                    <WifiOff className="w-3 h-3 shrink-0" />
+                  )}
+                  <span>{online ? 'متصل' : 'أوفلاين'}</span>
+                </span>
+                {recordsLastUpdate && (
+                  <span className="text-[#5E554F] dark:text-[#A89E96] truncate font-mono-tabular">
+                    آخر تحديث: {recordsLastUpdate}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <span
-              className={`lg:hidden px-1.5 py-1 rounded-md text-[10px] font-bold inline-flex items-center gap-1 ${
-                online
-                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-                  : 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
-              }`}
-            >
-              {online ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-              <span className="hidden xs:inline">{online ? 'متصل' : 'أوفلاين'}</span>
-            </span>
-
             <button
               type="button"
               onClick={() => checkForUpdate(true)}
-              className="lg:hidden min-h-[46px] min-w-[48px] px-2 py-1 rounded-xl border border-emerald-600/30 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-800 dark:text-emerald-300 flex flex-col items-center justify-center gap-0.5 shadow-2xs"
-              aria-label="فحص تحديثات التطبيق"
+              className="lg:hidden min-h-[52px] min-w-[60px] px-2 py-1 rounded-2xl border-2 border-[#6EE7B7] dark:border-emerald-700/80 bg-gradient-to-br from-[#ECFDF5] via-[#F7FEFA] to-[#D1FAE5] dark:from-[#0E241A] dark:to-[#132E21] text-emerald-950 dark:text-emerald-200 flex flex-col items-center justify-center gap-0.5 shadow-xs active:scale-95 transition-transform"
+              aria-label="البحث عن تحديثات"
             >
-              <RefreshCw className="w-4 h-4" />
-              <span className="text-[9px] font-extrabold leading-none whitespace-nowrap">
-                تحديث
+              <HeaderUpdateBadgeIcon className="w-6 h-6 shrink-0" />
+              <span className="text-[9.5px] font-extrabold leading-[1.1] text-center whitespace-nowrap">
+                البحث عن
+                <br />
+                تحديثات
               </span>
             </button>
 
             <button
               type="button"
               onClick={() => setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-              className="lg:hidden min-h-[46px] min-w-[50px] px-2 py-1 rounded-xl border border-[#7D0F2E]/25 dark:border-amber-400/35 bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 flex flex-col items-center justify-center gap-0.5 shadow-2xs"
+              className="lg:hidden min-h-[52px] min-w-[54px] px-2 py-1 rounded-2xl border-2 border-[#E5A7BA] dark:border-[#772641] bg-gradient-to-br from-[#FFF4F6] via-[#FFFAFB] to-[#FCE2EA] dark:from-[#28111A] dark:to-[#311420] text-[#690D28] dark:text-amber-200 flex flex-col items-center justify-center gap-0.5 shadow-xs active:scale-95 transition-transform"
               aria-label="تبديل الوضع الليلي والنهاري"
             >
-              {themeMode === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              <span className="text-[9px] font-extrabold leading-none whitespace-nowrap">
+              {themeMode === 'dark' ? (
+                <HeaderSunBadgeIcon className="w-6 h-6 shrink-0" />
+              ) : (
+                <HeaderMoonBadgeIcon className="w-6 h-6 shrink-0" />
+              )}
+              <span className="text-[10px] font-extrabold leading-none whitespace-nowrap">
                 {themeMode === 'dark' ? 'نهاري' : 'ليلي'}
               </span>
             </button>
@@ -2012,31 +2042,43 @@ function AppContent() {
                 <button
                   type="button"
                   onClick={() => setView('profile')}
-                  className="p-2 rounded-lg border border-[#DDD4CA] dark:border-[#3A3035]"
+                  className="min-h-[52px] min-w-[54px] px-2 py-1 rounded-2xl border-2 border-[#8EC0FA] dark:border-sky-800/80 bg-gradient-to-br from-[#F0F7FF] via-[#F7FBFF] to-[#DBEAFE] dark:from-[#0F1C2E] dark:to-[#132640] text-[#123D77] dark:text-sky-200 flex flex-col items-center justify-center gap-0.5 shadow-xs active:scale-95 transition-transform"
                   aria-label="حسابي"
                 >
-                  <UserIcon className="w-4 h-4" />
+                  <HeaderProfileBadgeIcon className="w-6 h-6 shrink-0" />
+                  <span className="text-[10px] font-extrabold leading-none whitespace-nowrap">
+                    حسابي
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    localStorage.removeItem(APP_CONFIG.sessionKey);
-                    setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
-                    setView('app');
-                    setActiveTab('homeTab');
-                  }}
-                  className="p-2 rounded-lg bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300"
-                  aria-label="خروج"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
+                {view === 'app' && activeTab === 'homeTab' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (navigator.onLine && sessionToken()) {
+                        apiPost('logout', {}, sessionToken()).catch(() => {});
+                      }
+                      localStorage.removeItem(APP_CONFIG.sessionKey);
+                      setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
+                      setView('app');
+                      setActiveTab('homeTab');
+                      showToast('تم تسجيل الخروج.', 'success');
+                    }}
+                    className="min-h-[52px] min-w-[54px] px-2 py-1 rounded-2xl border-2 border-[#FDA4AF] dark:border-rose-800/80 bg-gradient-to-br from-[#FFF1F2] via-[#FFF8F9] to-[#FFE4E6] dark:from-[#291017] dark:to-[#34141F] text-red-900 dark:text-rose-200 flex flex-col items-center justify-center gap-0.5 shadow-xs active:scale-95 transition-transform"
+                    aria-label="تسجيل الخروج"
+                  >
+                    <HeaderLogoutBadgeIcon className="w-6 h-6 shrink-0" />
+                    <span className="text-[10px] font-extrabold leading-none whitespace-nowrap">
+                      خروج
+                    </span>
+                  </button>
+                )}
               </div>
             ) : (
               view !== 'auth' && (
                 <button
                   type="button"
                   onClick={() => setView('auth')}
-                  className="px-3 py-1.5 text-xs font-bold text-white bg-[#6b102e] hover:bg-[#881337] rounded-lg whitespace-nowrap shrink-0"
+                  className="lg:hidden min-h-[48px] px-3.5 py-2 text-xs font-extrabold text-white bg-gradient-to-l from-[#6b102e] to-[#881337] rounded-2xl whitespace-nowrap shrink-0 shadow-xs"
                 >
                   دخول
                 </button>
@@ -2046,18 +2088,18 @@ function AppContent() {
             <button
               type="button"
               onClick={() => checkForUpdate(true)}
-              className="hidden lg:inline-flex px-3.5 py-1.5 text-xs font-bold border border-emerald-600/30 dark:border-emerald-500/40 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/35 dark:hover:bg-emerald-950/55 text-emerald-800 dark:text-emerald-300 rounded-lg items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="hidden lg:inline-flex px-3.5 py-2 text-xs font-extrabold border-2 border-[#6EE7B7] dark:border-emerald-700 bg-gradient-to-br from-[#ECFDF5] to-[#D1FAE5] hover:opacity-90 dark:from-[#0E241A] dark:to-[#132E21] text-emerald-900 dark:text-emerald-200 rounded-xl items-center gap-2 whitespace-nowrap shrink-0 shadow-2xs"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>تحديث التطبيق</span>
+              <HeaderUpdateBadgeIcon className="w-5 h-5" />
+              <span>البحث عن تحديثات</span>
             </button>
 
             <button
               type="button"
               onClick={() => handleOpenTab('analysisTab')}
-              className="hidden lg:inline-flex px-3.5 py-1.5 text-xs font-bold text-white bg-[#6b102e] hover:bg-[#881337] rounded-lg items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="hidden lg:inline-flex px-3.5 py-2 text-xs font-extrabold text-white bg-gradient-to-l from-[#6b102e] to-[#881337] hover:opacity-95 rounded-xl items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs"
             >
-              <OilBeakerIcon className="w-3.5 h-3.5 text-amber-300" />
+              <OilBeakerIcon className="w-4 h-4 text-amber-300" />
               <span>تحليل عينة زيت</span>
             </button>
           </div>

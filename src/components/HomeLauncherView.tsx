@@ -35,7 +35,6 @@ interface HomeLauncherViewProps {
 }
 
 const HERO_TAGADDOD_IMG = '/src/assets/images/hero_fleet_tagaddod_1796758674081.jpg';
-const BRAND_LOGO_URL = '/assets/aistudio/logo_a5e4a73f.PNG';
 
 const TILE_IMAGES = {
   analysis: '/assets/tiles/tile_oil_analysis.jpg',
@@ -90,27 +89,17 @@ export function HomeLauncherView({
           </div>
         )}
 
-        <div className="relative z-10 px-5 pb-6 pt-2 md:py-7 md:px-8 md:w-[58%] space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-10 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 shadow-xs">
-              <img
-                src={BRAND_LOGO_URL}
-                alt="TAGADDOD"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain"
-              />
-            </div>
-            <div className="min-w-0">
-              <span
-                dir="ltr"
-                className="inline-block text-[11px] font-black tracking-[0.18em] text-amber-300"
-              >
-                TAGADDOD · DELTA FLEET
-              </span>
-              <span className="block text-xs font-bold text-white/85 truncate">
-                بوابة مشغلي الحركة والمناديب
-              </span>
-            </div>
+        <div className="relative z-10 px-5 pb-6 pt-3 md:py-7 md:px-8 md:w-[58%] space-y-4">
+          <div className="min-w-0 space-y-0.5">
+            <span
+              dir="ltr"
+              className="inline-block text-[11px] font-black tracking-[0.18em] text-amber-300"
+            >
+              TAGADDOD · DELTA FLEET
+            </span>
+            <span className="block text-xs font-bold text-white/85 truncate">
+              بوابة مشغلي الحركة والمناديب
+            </span>
           </div>
 
           <div className="space-y-1.5">

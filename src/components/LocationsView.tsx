@@ -1,14 +1,15 @@
 import {useEffect, useMemo, useState} from 'react';
 import {
   AlertTriangle,
-  Copy,
   ExternalLink,
   MapPin,
   RefreshCw,
   Search,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import {Account, ClientLocation, QueuedMutation} from '../types';
+import {SharePayload, triggerUniversalShare} from '../utils/shareHelper';
 import {
   checkGeolocationPermission,
   getCurrentGpsCoordinates,
@@ -21,6 +22,7 @@ import {
   handleFormEnterAsNext,
   handleFormFocusCapture,
 } from './FormAssist';
+import {ShareAppModal} from './ShareAppModal';
 
 interface LocationsViewProps {
   user: Account;
@@ -71,6 +73,28 @@ export function LocationsView({
   const [saveBusy, setSaveBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const [gpsWarning, setGpsWarning] = useState('');
+  const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
+
+  const handleShareLocation = async (loc: ClientLocation) => {
+    const clientLabel = loc.clientName?.trim() || 'عميل';
+    const regionLabel = loc.place?.trim() || 'غير محددة';
+    const lines = [
+      `📍 اسم العميل: ${clientLabel}`,
+      `📌 المنطقة: ${regionLabel}`,
+      ...(loc.notes?.trim() ? [`📝 ملاحظات: ${loc.notes.trim()}`] : []),
+      `🗺️ رابط الموقع: ${loc.mapsUrl}`,
+    ];
+    const payload: SharePayload = {
+      title: `موقع العميل: ${clientLabel} (${regionLabel})`,
+      text: lines.join('\n'),
+    };
+    const res = await triggerUniversalShare(payload);
+    if (res === 'shared') {
+      onToast('تمت مشاركة موقع العميل بنجاح.', 'success');
+    } else if (res === 'fallback') {
+      setSharePayload(payload);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -477,18 +501,11 @@ export function LocationsView({
                       </a>
                       <button
                         type="button"
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(loc.mapsUrl);
-                            onToast('تم نسخ رابط الموقع.', 'success');
-                          } catch {
-                            onToast('تعذر النسخ التلقائي.', 'warning');
-                          }
-                        }}
-                        className="py-2.5 px-3.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] bg-white dark:bg-[#161214] rounded-xl text-[#3D3631] dark:text-[#D5CCC4] inline-flex items-center gap-1.5 min-h-[42px]"
+                        onClick={() => void handleShareLocation(loc)}
+                        className="py-2.5 px-3.5 text-xs font-extrabold border border-emerald-600/35 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl inline-flex items-center gap-1.5 min-h-[42px] shadow-2xs transition-colors"
                       >
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>نسخ</span>
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>مشاركة</span>
                       </button>
                     </div>
                   )}
@@ -557,18 +574,12 @@ export function LocationsView({
                             </a>
                             <button
                               type="button"
-                              onClick={async () => {
-                                try {
-                                  await navigator.clipboard.writeText(loc.mapsUrl);
-                                  onToast('تم نسخ رابط الموقع.', 'success');
-                                } catch {
-                                  onToast('تعذر النسخ التلقائي.', 'warning');
-                                }
-                              }}
-                              className="p-1.5 border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg text-[#5E554F] dark:text-[#B5ABA3] hover:text-[#1E1A18]"
-                              title="نسخ الرابط"
+                              onClick={() => void handleShareLocation(loc)}
+                              className="px-2.5 py-1.5 text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg inline-flex items-center gap-1 transition-colors"
+                              title="مشاركة موقع العميل"
                             >
-                              <Copy className="w-3.5 h-3.5" />
+                              <Share2 className="w-3 h-3" />
+                              <span>مشاركة</span>
                             </button>
                           </div>
                         ) : (
@@ -622,6 +633,12 @@ export function LocationsView({
           </table>
         </div>
       </section>
+
+      <ShareAppModal
+        payload={sharePayload}
+        onClose={() => setSharePayload(null)}
+        onToast={onToast}
+      />
     </div>
   );
 }
