@@ -8,6 +8,7 @@ import {
   ArrowRight,
   ChevronLeft,
   LayoutGrid,
+  Loader2,
   LogIn,
   Wifi,
   WifiOff,
@@ -58,6 +59,7 @@ import {
   BasculeTollEntry,
   BasculeTollLedger,
   ClientLocation,
+  CloseDaySheetRecord,
   DailyClosingRecord,
   ExtraDay,
   QueuedMutation,
@@ -250,6 +252,9 @@ function AppContent() {
     message: string;
     kind: 'info' | 'success' | 'warning' | 'error';
   } | null>(null);
+  const [sheetTasks, setSheetTasks] = useState<
+    {id: string; kind: 'pull' | 'write' | 'fetch'; label: string}[]
+  >([]);
   const toastTimerRef = useRef<number | null>(null);
   const queueSyncBusyRef = useRef(false);
   const mutationChainRef = useRef<Promise<any>>(Promise.resolve());
@@ -335,6 +340,23 @@ function AppContent() {
     []
   );
 
+  const startSheetTask = useCallback(
+    (kind: 'pull' | 'write' | 'fetch', label: string): string => {
+      const id = `sheet_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      setSheetTasks((prev) => [...prev, {id, kind, label}]);
+      return id;
+    },
+    []
+  );
+
+  const updateSheetTaskLabel = useCallback((id: string, label: string) => {
+    setSheetTasks((prev) => prev.map((t) => (t.id === id ? {...t, label} : t)));
+  }, []);
+
+  const finishSheetTask = useCallback((id: string) => {
+    setSheetTasks((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
   const sessionToken = () => localStorage.getItem(APP_CONFIG.sessionKey) || '';
   const isAdmin = state.user?.role === 'admin';
 
@@ -371,6 +393,10 @@ function AppContent() {
 
       let run!: Promise<boolean>;
       run = (async () => {
+        const pullTaskId = startSheetTask(
+          'pull',
+          'جاري تجميع وتحديث البيانات من Google Sheets...'
+        );
         setRecordsSyncBusy(true);
         setRecordsSyncError('');
         try {
@@ -513,6 +539,7 @@ function AppContent() {
           }
           return false;
         } finally {
+          finishSheetTask(pullTaskId);
           setRecordsSyncBusy(false);
           if (inFlightPullRef.current === run) {
             inFlightPullRef.current = null;
@@ -523,8 +550,73 @@ function AppContent() {
       inFlightPullRef.current = run;
       return run;
     },
-    [currentPage, extraCurrentPage, summaryMonth, showToast]
+    [currentPage, extraCurrentPage, finishSheetTask, showToast, startSheetTask, summaryMonth]
   );
+
+  const getQueuedActionActiveLabel = useCallback(
+    (action: string, payload: Record<string, any> = {}): string => {
+      if (action === 'review_records') {
+        return payload?.status === 'approved'
+          ? 'جاري تسجيل الموافقة على اليوم الإضافي في Google Sheets...'
+          : 'جاري تسجيل رفض اليوم الإضافي في Google Sheets...';
+      }
+      if (action === 'add_trip') return 'جاري تسجيل بدل السفر في Google Sheets...';
+      if (action === 'add_extra_day') return 'جاري تسجيل اليوم الإضافي في Google Sheets...';
+      if (action === 'add_close_day') return 'جاري حفظ تقفيل اليوم في Google Sheets...';
+      if (action === 'add_settlement') {
+        return payload?.isCustody
+          ? 'جاري حفظ مصاريف العهدة في Google Sheets...'
+          : 'جاري حفظ التسوية في Google Sheets...';
+      }
+      if (action === 'add_location') return 'جاري حفظ موقع العميل في Google Sheets...';
+      if (action === 'add_dispatch') return 'جاري حفظ حركة السيارة في Google Sheets...';
+      return 'جاري إرسال الطلب إلى Google Sheets...';
+    },
+    []
+  );
+
+  const getQueuedActionShortLabel = useCallback(
+    (action: string, payload: Record<string, any> = {}): string => {
+      if (action === 'review_records') {
+        return payload?.status === 'approved'
+          ? 'موافقة على يوم إضافي'
+          : 'رفض يوم إضافي';
+      }
+      if (action === 'add_trip') return 'تسجيل بدل السفر';
+      if (action === 'add_extra_day') return 'تسجيل يوم إضافي';
+      if (action === 'add_close_day') return 'حفظ تقفيل اليوم';
+      if (action === 'add_settlement') {
+        return payload?.isCustody ? 'حفظ مصاريف العهدة' : 'حفظ التسوية';
+      }
+      if (action === 'add_location') return 'حفظ موقع العميل';
+      if (action === 'add_dispatch') return 'حفظ حركة السيارة';
+      return 'تنفيذ الإجراء';
+    },
+    []
+  );
+
+  const getRunActionLabel = useCallback((action: string): string => {
+    switch (action) {
+      case 'delete_trip':
+        return 'جاري حذف الرحلة من Google Sheets...';
+      case 'delete_extra_day':
+        return 'جاري حذف اليوم الإضافي من Google Sheets...';
+      case 'delete_location':
+        return 'جاري حذف موقع العميل من Google Sheets...';
+      case 'delete_dispatch':
+        return 'جاري حذف حركة السيارة من Google Sheets...';
+      case 'set_allowance':
+        return 'جاري حفظ بدل السفر في Google Sheets...';
+      case 'add_account':
+        return 'جاري إضافة الحساب في Google Sheets...';
+      case 'reset_password':
+        return 'جاري إعادة تعيين كلمة السر في Google Sheets...';
+      case 'delete_account':
+        return 'جاري حذف الحساب من Google Sheets...';
+      default:
+        return 'جاري تنفيذ الإجراء في Google Sheets...';
+    }
+  }, []);
 
   const syncMutationQueue = useCallback(async (): Promise<boolean> => {
     const token = sessionToken();
@@ -549,6 +641,11 @@ function AppContent() {
     queueSyncBusyRef.current = true;
     let didSync = false;
     try {
+      // If Google Sheets is currently collecting data, wait cleanly so stale pull results never overwrite writes
+      if (inFlightPullRef.current) {
+        await inFlightPullRef.current.catch(() => false);
+      }
+
       while (navigator.onLine) {
         const item = queueRef.current.find(
           (q) => normalizePhone(q.userPhone) === ownerPhone && q.status === 'queued'
@@ -561,6 +658,10 @@ function AppContent() {
           )
         );
 
+        const taskId = startSheetTask(
+          'write',
+          getQueuedActionActiveLabel(item.action, item.payload)
+        );
         try {
           const isCustodyWithImages =
             item.action === 'add_settlement' &&
@@ -648,6 +749,8 @@ function AppContent() {
             );
             break;
           }
+        } finally {
+          finishSheetTask(taskId);
         }
       }
       if (didSync) {
@@ -657,7 +760,14 @@ function AppContent() {
     } finally {
       queueSyncBusyRef.current = false;
     }
-  }, [pullState, queueServerMutation, showToast]);
+  }, [
+    finishSheetTask,
+    getQueuedActionActiveLabel,
+    pullState,
+    queueServerMutation,
+    showToast,
+    startSheetTask,
+  ]);
 
   const enqueueMutation = useCallback(
     (action: string, payload: Record<string, any>): boolean => {
@@ -699,34 +809,34 @@ function AppContent() {
         createdAt: new Date().toISOString(),
         status: 'queued',
         error: '',
+        hasAttempted: false,
       };
       if (
         ['add_trip', 'add_extra_day', 'add_settlement', 'add_location'].includes(action)
       ) {
         item.localRecordId = `local_${requestId}`;
       }
+      queueRef.current = [...queueRef.current, item];
       setMutationQueue((prev) => [...prev, item]);
 
-      const msg =
-        action === 'add_trip'
-          ? 'تم حفظ الرحلة على الجهاز؛ بانتظار مزامنتها مع Google Sheets.'
-          : action === 'add_close_day'
-            ? 'تم حفظ تقفيل اليوم وجاري مزامنته مع Google Sheets.'
-            : action === 'add_settlement'
-              ? payload?.isCustody
-                ? 'تم حفظ حركة العهدة محلياً وجاري مزامنتها مع Google Sheets.'
-                : 'تم حفظ التسوية على الجهاز؛ ستُزامَن مع Google Sheets عند عودة الإنترنت.'
-              : action === 'add_location'
-                ? 'تم حفظ موقع العميل على الجهاز؛ سيُزامَن مع Google Sheets عند عودة الإنترنت.'
-                : action === 'add_dispatch'
-                  ? 'تم حفظ حركة السيارة وجاري مزامنتها مع Google Sheets.'
-                  : 'تم حفظ الطلب؛ حالته معلّقة لحين تأكيده في Google Sheets.';
-      showToast(msg, 'warning', 3200);
-
-      if (navigator.onLine) {
+      if (!navigator.onLine) {
+        const msg =
+          action === 'add_trip'
+            ? 'تم حفظ الرحلة على الجهاز؛ بانتظار مزامنتها مع Google Sheets.'
+            : action === 'add_close_day'
+              ? 'تم حفظ تقفيل اليوم على الجهاز؛ سيُزامَن عند عودة الإنترنت.'
+              : action === 'add_settlement'
+                ? 'تم حفظ التسوية على الجهاز؛ ستُزامَن مع Google Sheets عند عودة الإنترنت.'
+                : action === 'add_location'
+                  ? 'تم حفظ موقع العميل على الجهاز؛ سيُزامَن مع Google Sheets عند عودة الإنترنت.'
+                  : action === 'add_dispatch'
+                    ? 'تم حفظ حركة السيارة محلياً؛ ستُزامَن عند عودة الإنترنت.'
+                    : 'تم حفظ الطلب؛ حالته معلّقة لحين عودة الإنترنت وإرساله إلى Google Sheets.';
+        showToast(msg, 'warning', 3200);
+      } else {
         window.setTimeout(() => {
           syncMutationQueue().catch(() => {});
-        }, 50);
+        }, 20);
       }
       return true;
     },
@@ -735,13 +845,18 @@ function AppContent() {
 
   const runMutation = useCallback(
     (action: string, payload: Record<string, any>, successMessage: string) => {
+      if (!navigator.onLine) {
+        showToast('النت فاصل. افتح النت الأول وبعد كده سجل.', 'error', 6000);
+        return Promise.resolve(false);
+      }
+      const taskId = startSheetTask('write', getRunActionLabel(action));
       return queueServerMutation(async () => {
-        if (!navigator.onLine) {
-          showToast('النت فاصل. افتح النت الأول وبعد كده سجل.', 'error', 6000);
-          return false;
-        }
         try {
+          if (inFlightPullRef.current) {
+            await inFlightPullRef.current.catch(() => false);
+          }
           await apiPost(action, payload, sessionToken());
+          updateSheetTaskLabel(taskId, 'جاري تحديث السجلات من Google Sheets...');
           const refreshed = await pullState(false);
           showToast(
             refreshed
@@ -755,10 +870,20 @@ function AppContent() {
           await pullState(false);
           showToast(error?.message || 'تعذر تنفيذ العملية.', 'error', 6000);
           return false;
+        } finally {
+          finishSheetTask(taskId);
         }
       });
     },
-    [pullState, queueServerMutation, showToast]
+    [
+      finishSheetTask,
+      getRunActionLabel,
+      pullState,
+      queueServerMutation,
+      showToast,
+      startSheetTask,
+      updateSheetTaskLabel,
+    ]
   );
 
   // Initial sync & network listeners
@@ -847,6 +972,34 @@ function AppContent() {
     () => buildQueuedLocalRecords('add_extra_day') as ExtraDay[],
     [buildQueuedLocalRecords]
   );
+  const queuedCloseDays = useMemo<CloseDaySheetRecord[]>(() => {
+    return currentUserQueue
+      .filter(
+        (item) =>
+          item.action === 'add_close_day' &&
+          (item.status === 'queued' || item.status === 'failed')
+      )
+      .map((item) => {
+        const payload = item.payload || {};
+        const repPhone = normalizePhone(payload.repPhone || item.userPhone);
+        const acc = state.accounts.find((e) => normalizePhone(e.phone) === repPhone);
+        const repName =
+          acc?.name ||
+          (repPhone === normalizePhone(state.user?.phone) ? state.user?.name || '' : '');
+        return {
+          id: String(payload.id || item.localRecordId || item.requestId),
+          ownerPhone: repPhone,
+          repName,
+          timestamp: item.createdAt,
+          date: String(payload.date || ''),
+          client: String(payload.client || ''),
+          receivedQty: Number(payload.receivedQty || 0),
+          orderQty: Number(payload.orderQty || 0),
+          vehicle: String(payload.vehicle || ''),
+          createdAt: item.createdAt,
+        };
+      });
+  }, [currentUserQueue, state.accounts, state.user]);
   const queuedLocations = useMemo(
     () => buildQueuedLocalRecords('add_location') as ClientLocation[],
     [buildQueuedLocalRecords]
@@ -957,27 +1110,46 @@ function AppContent() {
     [enqueueMutation, hasSavedClientLocation, showToast, state.user]
   );
 
-  const fetchAllTrips = useCallback(async (from: string, to: string): Promise<Trip[]> => {
-    const res = await apiPost<{ok: boolean; trips: Trip[]; error?: string}>(
-      'list_trips',
-      {from: from || '2020-01-01', to: to || '2035-12-31'},
-      sessionToken()
-    );
-    return (res.trips || []).sort((a, b) =>
-      `${b.date}${b.timestamp}`.localeCompare(`${a.date}${a.timestamp}`)
-    );
-  }, []);
+  const fetchAllTrips = useCallback(
+    async (from: string, to: string): Promise<Trip[]> => {
+      const taskId = startSheetTask(
+        'fetch',
+        'جاري تجميع سجل الرحلات من Google Sheets...'
+      );
+      try {
+        const res = await apiPost<{ok: boolean; trips: Trip[]; error?: string}>(
+          'list_trips',
+          {from: from || '2020-01-01', to: to || '2035-12-31'},
+          sessionToken()
+        );
+        return (res.trips || []).sort((a, b) =>
+          `${b.date}${b.timestamp}`.localeCompare(`${a.date}${a.timestamp}`)
+        );
+      } finally {
+        finishSheetTask(taskId);
+      }
+    },
+    [finishSheetTask, startSheetTask]
+  );
 
   const fetchAllExtraDays = useCallback(
     async (from: string, to: string): Promise<ExtraDay[]> => {
-      const res = await apiPost<{ok: boolean; extraDays: ExtraDay[]; error?: string}>(
-        'list_extra_days',
-        {from: from || '2020-01-01', to: to || '2035-12-31'},
-        sessionToken()
+      const taskId = startSheetTask(
+        'fetch',
+        'جاري تجميع الأيام الإضافية من Google Sheets...'
       );
-      return (res.extraDays || []).map((i) => ({...i, status: i.status || 'pending'}));
+      try {
+        const res = await apiPost<{ok: boolean; extraDays: ExtraDay[]; error?: string}>(
+          'list_extra_days',
+          {from: from || '2020-01-01', to: to || '2035-12-31'},
+          sessionToken()
+        );
+        return (res.extraDays || []).map((i) => ({...i, status: i.status || 'pending'}));
+      } finally {
+        finishSheetTask(taskId);
+      }
     },
-    []
+    [finishSheetTask, startSheetTask]
   );
 
   const handleExportBackup = useCallback(async () => {
@@ -985,6 +1157,10 @@ function AppContent() {
       showToast('اتصل بالإنترنت لتصدير نسخة احتياطية كاملة من Google Sheets.', 'warning', 5000);
       return;
     }
+    const taskId = startSheetTask(
+      'fetch',
+      'جاري تجهيز وتنزيل النسخة الاحتياطية من Google Sheets...'
+    );
     try {
       const token = sessionToken();
       const prep = await apiPost<{ok: boolean; backupToken: string; error?: string}>(
@@ -1020,8 +1196,10 @@ function AppContent() {
       );
     } catch (err: any) {
       showToast(err?.message || 'تعذر إنشاء النسخة الاحتياطية.', 'error', 6000);
+    } finally {
+      finishSheetTask(taskId);
     }
-  }, [basculeLedger, dailyClosings, showToast]);
+  }, [basculeLedger, dailyClosings, finishSheetTask, showToast, startSheetTask]);
 
   const handlePrepareRestoreBackup = useCallback(
     async (
@@ -1385,6 +1563,10 @@ function AppContent() {
     }
 
     setLoginBusy(true);
+    const loginTaskId = startSheetTask(
+      'pull',
+      'جاري التحقق من الحساب في Google Sheets...'
+    );
     try {
       const res = await apiPost<any>(
         'login',
@@ -1406,6 +1588,7 @@ function AppContent() {
         localStorage.setItem(APP_CONFIG.sessionKey, res.sessionToken);
       }
       setFirstLoginMode(false);
+      updateSheetTaskLabel(loginTaskId, 'جاري تجميع بيانات الحساب من Google Sheets...');
       const loaded = await pullState(false);
       if (!loaded) {
         throw new Error('تم تسجيل الدخول، لكن تعذر تحميل بيانات الحساب.');
@@ -1426,6 +1609,7 @@ function AppContent() {
         showToast(error?.message || 'تعذر تسجيل الدخول.', 'error', 6000);
       }
     } finally {
+      finishSheetTask(loginTaskId);
       setLoginBusy(false);
     }
   };
@@ -2614,7 +2798,12 @@ function AppContent() {
                     runMutation('delete_extra_day', {id}, 'تم حذف اليوم الإضافي بنجاح.')
                   }
                   onBulkReviewExtra={async (status) => {
-                    const ids = state.pendingExtraIds.filter(
+                    const sourcePendingIds = state.pendingExtraIds.length
+                      ? state.pendingExtraIds
+                      : state.extraDays
+                          .filter((e) => e.status === 'pending')
+                          .map((e) => e.id);
+                    const ids = sourcePendingIds.filter(
                       (id) =>
                         !currentUserQueue.some(
                           (q) =>
@@ -2624,7 +2813,12 @@ function AppContent() {
                         )
                     );
                     if (!ids.length) {
-                      showToast('لا توجد سجلات معلّقة جديدة لإرسال القرار.', 'warning');
+                      showToast(
+                        recordsSyncBusy
+                          ? 'جاري تجميع الأيام المعلّقة من Google Sheets، انتظر لحظة...'
+                          : 'لا توجد سجلات معلّقة جديدة لإرسال القرار.',
+                        recordsSyncBusy ? 'info' : 'warning'
+                      );
                       return;
                     }
                     const verb = status === 'approved' ? 'قبول' : 'رفض';
@@ -2691,25 +2885,37 @@ function AppContent() {
                     showToast('تم إلغاء الطلب المعلّق.', 'warning');
                   }}
                   onExportTripsExcel={async (from, to) => {
+                    const taskId = startSheetTask(
+                      'fetch',
+                      'جاري تجميع وتصدير رحلات Excel من Google Sheets...'
+                    );
                     try {
                       const count = await exportTripsExcelReport(from, to, sessionToken());
                       showToast(`تم تصدير ${count} رحلة بنجاح.`, 'success');
                     } catch (error: any) {
                       showToast(error?.message || 'تعذر التصدير.', 'error', 6000);
+                    } finally {
+                      finishSheetTask(taskId);
                     }
                   }}
                   onExportExtraExcel={async (from, to) => {
+                    const taskId = startSheetTask(
+                      'fetch',
+                      'جاري تجميع وتصدير الأيام الإضافية Excel من Google Sheets...'
+                    );
                     try {
                       await exportExtraDaysExcelReport(from, to, sessionToken());
                       showToast('تم تصدير سجل الأيام الإضافية بنجاح.', 'success');
                     } catch (error: any) {
                       showToast(error?.message || 'تعذر التصدير.', 'error', 6000);
+                    } finally {
+                      finishSheetTask(taskId);
                     }
                   }}
                   onFetchAllTrips={fetchAllTrips}
                   onFetchAllExtraDays={fetchAllExtraDays}
                   closeDays={state.closeDays}
-                  dailyClosings={dailyClosings}
+                  queuedCloseDays={queuedCloseDays}
                   onToast={showToast}
                 />
               )}
@@ -2907,12 +3113,91 @@ function AppContent() {
 
       <KeyboardSuggestionDock />
 
+      {/* Compact Bottom Floating Live Google Sheets Status Pill */}
+      {(() => {
+        const activeTask = sheetTasks[sheetTasks.length - 1] || null;
+        const pullOrFetchTask = [...sheetTasks]
+          .reverse()
+          .find((t) => t.kind === 'pull' || t.kind === 'fetch');
+        const writeTask = [...sheetTasks].reverse().find((t) => t.kind === 'write');
+        const pendingQueued = online
+          ? currentUserQueue.filter((q) => q.status === 'queued' && !q.hasAttempted)
+          : [];
+        const activeQueuedTotal = online
+          ? currentUserQueue.filter((q) => q.status === 'queued').length
+          : 0;
+
+        if (!activeTask && pendingQueued.length === 0) return null;
+
+        let primary = activeTask?.label || 'جاري المزامنة مع Google Sheets...';
+        let secondary = '';
+
+        if (pullOrFetchTask && writeTask) {
+          primary = pullOrFetchTask.label;
+          secondary = `التالي للتنفيذ: ${writeTask.label
+            .replace(/^جاري\s+/, '')
+            .replace(/\s+في Google Sheets\.\.\.$/, '')
+            .replace(/\s+من Google Sheets\.\.\.$/, '')
+            .replace(/\.\.\.$/, '')}`;
+        } else if (pullOrFetchTask && pendingQueued.length > 0) {
+          const nextItem = pendingQueued[0];
+          const nextShort = getQueuedActionShortLabel(nextItem.action, nextItem.payload);
+          primary = pullOrFetchTask.label;
+          secondary =
+            pendingQueued.length > 1
+              ? `التالي للتنفيذ: ${nextShort} (+${pendingQueued.length - 1})`
+              : `التالي للتنفيذ: ${nextShort}`;
+        } else if (writeTask && activeQueuedTotal > 1) {
+          secondary = `متبقي ${activeQueuedTotal - 1} إجراء في الانتظار`;
+        } else if (!activeTask && pendingQueued.length > 0) {
+          primary = getQueuedActionActiveLabel(
+            pendingQueued[0].action,
+            pendingQueued[0].payload
+          );
+          if (pendingQueued.length > 1) {
+            secondary = `متبقي ${pendingQueued.length - 1} إجراء في الانتظار`;
+          }
+        }
+
+        return (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`fixed ${
+              keyboardOpen ? 'bottom-14' : 'bottom-[74px]'
+            } lg:bottom-5 left-1/2 -translate-x-1/2 z-[46] max-w-[92vw] pointer-events-none`}
+          >
+            <div className="bg-[#230B13]/95 dark:bg-[#1E161A]/95 backdrop-blur-md text-white border border-amber-400/55 rounded-2xl px-3.5 py-2 shadow-[0_8px_24px_rgba(20,5,10,0.38)] flex items-center gap-2.5">
+              <Loader2 className="w-4 h-4 text-amber-300 animate-spin shrink-0" />
+              <div className="min-w-0 text-start">
+                <p className="text-[11.5px] sm:text-xs font-extrabold leading-tight truncate">
+                  {primary}
+                </p>
+                {secondary && (
+                  <p className="text-[10px] font-bold text-amber-200/95 leading-tight mt-0.5 truncate">
+                    {secondary}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Toast Notification */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white shadow-lg max-w-[92vw] text-center ${
+          className={`fixed ${
+            sheetTasks.length > 0 ||
+            (online &&
+              currentUserQueue.some((q) => q.status === 'queued' && !q.hasAttempted))
+              ? keyboardOpen
+                ? 'bottom-[116px] lg:bottom-[74px]'
+                : 'bottom-[132px] lg:bottom-[74px]'
+              : 'bottom-20 lg:bottom-6'
+          } left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white shadow-lg max-w-[92vw] text-center transition-all ${
             toast.kind === 'success'
               ? 'bg-emerald-700'
               : toast.kind === 'warning'

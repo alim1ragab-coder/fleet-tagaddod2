@@ -22,7 +22,6 @@ import {
 import {
   Account,
   CloseDaySheetRecord,
-  DailyClosingRecord,
   ExtraDay,
   MonthlySummaryRow,
   QueuedMutation,
@@ -82,7 +81,7 @@ interface RecordsViewProps {
   onFetchAllTrips: (from: string, to: string) => Promise<Trip[]>;
   onFetchAllExtraDays: (from: string, to: string) => Promise<ExtraDay[]>;
   closeDays?: CloseDaySheetRecord[];
-  dailyClosings?: DailyClosingRecord[];
+  queuedCloseDays?: CloseDaySheetRecord[];
   onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
 }
 
@@ -127,7 +126,7 @@ export function RecordsView({
   onFetchAllTrips,
   onFetchAllExtraDays,
   closeDays = [],
-  dailyClosings = [],
+  queuedCloseDays = [],
   onToast,
 }: RecordsViewProps) {
   const [fromDate, setFromDate] = useState('');
@@ -150,6 +149,7 @@ export function RecordsView({
   const [repMonthTripsCache, setRepMonthTripsCache] = useState<Trip[] | null>(null);
   const [repMonthExtraCache, setRepMonthExtraCache] = useState<ExtraDay[] | null>(null);
   const [repSummaryBusy, setRepSummaryBusy] = useState(false);
+  const [showClosingsBreakdown, setShowClosingsBreakdown] = useState(false);
 
   const currentPhone = normalizePhone(user.phone);
   const currentName = user.name.trim();
@@ -173,8 +173,10 @@ export function RecordsView({
     if (subView !== 'home' || !repMonth) return;
     let cancelled = false;
     setRepSummaryBusy(true);
+    const [y, m] = repMonth.split('-').map(Number);
+    const lastDay = y && m ? new Date(y, m, 0).getDate() : 31;
     const monthStart = `${repMonth}-01`;
-    const monthEnd = `${repMonth}-31`;
+    const monthEnd = `${repMonth}-${String(lastDay).padStart(2, '0')}`;
     Promise.all([
       onFetchAllTrips(monthStart, monthEnd).catch(() => null),
       onFetchAllExtraDays(monthStart, monthEnd).catch(() => null),
@@ -378,12 +380,48 @@ export function RecordsView({
   };
 
   const repMonthlySummary = useMemo(() => {
+    const normalizeIsoDate = (raw: unknown): string => {
+      const s = String(raw || '').trim().replace(/\//g, '-');
+      const ymd = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (ymd) {
+        return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+      }
+      const dmy = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+      if (dmy) {
+        return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+      }
+      return s;
+    };
+
+    const parseQty = (raw: unknown): number => {
+      if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+      const digitsMap: Record<string, string> = {
+        '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
+        '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
+      };
+      const clean = String(raw || '')
+        .replace(/[٠-٩]/g, (c) => digitsMap[c] || c)
+        .replace(/,/g, '')
+        .trim();
+      const num = Number(clean);
+      return Number.isFinite(num) ? num : 0;
+    };
+
+    const [y, m] = repMonth.split('-').map(Number);
+    const lastDayNum = y && m ? new Date(y, m, 0).getDate() : 31;
+    const monthStart = `${repMonth}-01`;
+    const monthEnd = `${repMonth}-${String(lastDayNum).padStart(2, '0')}`;
+    const inSelectedMonth = (rawDate: unknown) => {
+      const d = normalizeIsoDate(rawDate);
+      return Boolean(d && d >= monthStart && d <= monthEnd);
+    };
+
     const tripSource = repMonthTripsCache ?? trips;
     const seenTripIds = new Set(tripSource.map((t) => t.id));
     const mergedTrips = [...tripSource, ...queuedTrips.filter((t) => !seenTripIds.has(t.id))];
 
     const myMonthTrips = mergedTrips.filter((trip) => {
-      if (String(trip.date || '').slice(0, 7) !== repMonth) return false;
+      if (!inSelectedMonth(trip.date)) return false;
       if (trip.repPhone && normalizePhone(trip.repPhone) === currentPhone) return true;
       if (trip.ownerPhone && normalizePhone(trip.ownerPhone) === currentPhone) return true;
       return !trip.repPhone && !trip.ownerPhone && currentName && (trip.repName || '').trim() === currentName;
@@ -394,7 +432,7 @@ export function RecordsView({
     const mergedExtras = [...extraSource, ...queuedExtraDays.filter((e) => !seenExtraIds.has(e.id))];
 
     const myMonthExtras = mergedExtras.filter((item) => {
-      if (String(item.date || '').slice(0, 7) !== repMonth) return false;
+      if (!inSelectedMonth(item.date)) return false;
       if (item.ownerPhone) return normalizePhone(item.ownerPhone) === currentPhone;
       return Boolean(currentName && (item.repName || '').trim() === currentName);
     });
@@ -404,42 +442,75 @@ export function RecordsView({
       (e) => e.status === 'pending' || e.status === 'sync-pending'
     ).length;
 
+    // Strictly count ONLY official recorded closings from Google Sheets (closeDays)
+    // plus any queued add_close_day not yet synced to Sheets, strictly from Day 1 to Last Day of month.
     const seenClosingIds = new Set<string>();
     const seenClosingSigs = new Set<string>();
-    const myMonthClosings: {date: string; clientName: string; qty: number}[] = [];
+    const myMonthClosings: {
+      id: string;
+      date: string;
+      clientName: string;
+      vehicle: string;
+      qty: number;
+      orderQty: number;
+      pendingSync: boolean;
+    }[] = [];
 
     for (const c of closeDays) {
-      if (String(c.date || '').slice(0, 7) !== repMonth) continue;
+      const normDate = normalizeIsoDate(c.date);
+      if (!normDate || normDate < monthStart || normDate > monthEnd) continue;
       const belongsToMe = c.ownerPhone
         ? normalizePhone(c.ownerPhone) === currentPhone
         : Boolean(currentName && (c.repName || '').trim() === currentName);
       if (!belongsToMe) continue;
-      if (c.id) seenClosingIds.add(c.id);
-      const qty = Number(c.receivedQty || 0);
-      seenClosingSigs.add(`${c.date}|${c.client || ''}|${qty}|${c.vehicle || ''}`);
+      const idStr = String(c.id || '').trim();
+      const clientClean = String(c.client || '').trim().replace(/\s+/g, ' ');
+      const vehicleClean = String(c.vehicle || '').trim().replace(/\s+/g, ' ');
+      const qty = parseQty(c.receivedQty);
+      const orderQty = parseQty(c.orderQty);
+      const sig = `${normDate}|${clientClean.toLocaleLowerCase('ar-EG')}|${qty}|${vehicleClean.toLocaleLowerCase('ar-EG')}`;
+      if ((idStr && seenClosingIds.has(idStr)) || seenClosingSigs.has(sig)) continue;
+      if (idStr) seenClosingIds.add(idStr);
+      seenClosingSigs.add(sig);
       myMonthClosings.push({
-        date: c.date,
-        clientName: String(c.client || '').trim(),
-        qty: Number.isFinite(qty) ? qty : 0,
+        id: idStr || `sheet_${sig}_${myMonthClosings.length}`,
+        date: normDate,
+        clientName: clientClean,
+        vehicle: vehicleClean,
+        qty,
+        orderQty,
+        pendingSync: false,
       });
     }
 
-    for (const d of dailyClosings) {
-      if (String(d.date || '').slice(0, 7) !== repMonth) continue;
-      const belongsToMe = d.repPhone
-        ? normalizePhone(d.repPhone) === currentPhone
-        : !d.repName || d.repName.trim() === currentName;
+    for (const q of queuedCloseDays) {
+      const normDate = normalizeIsoDate(q.date);
+      if (!normDate || normDate < monthStart || normDate > monthEnd) continue;
+      const belongsToMe = q.ownerPhone
+        ? normalizePhone(q.ownerPhone) === currentPhone
+        : Boolean(currentName && (q.repName || '').trim() === currentName);
       if (!belongsToMe) continue;
-      const qty = Number(d.quantity || 0);
-      const sig = `${d.date}|${d.clientName || ''}|${qty}|${d.truckOwner || ''}`;
-      if ((d.id && seenClosingIds.has(d.id)) || seenClosingSigs.has(sig)) continue;
+      const idStr = String(q.id || '').trim();
+      const clientClean = String(q.client || '').trim().replace(/\s+/g, ' ');
+      const vehicleClean = String(q.vehicle || '').trim().replace(/\s+/g, ' ');
+      const qty = parseQty(q.receivedQty);
+      const orderQty = parseQty(q.orderQty);
+      const sig = `${normDate}|${clientClean.toLocaleLowerCase('ar-EG')}|${qty}|${vehicleClean.toLocaleLowerCase('ar-EG')}`;
+      if ((idStr && seenClosingIds.has(idStr)) || seenClosingSigs.has(sig)) continue;
+      if (idStr) seenClosingIds.add(idStr);
+      seenClosingSigs.add(sig);
       myMonthClosings.push({
-        date: d.date,
-        clientName: String(d.clientName || '').trim(),
-        qty: Number.isFinite(qty) ? qty : 0,
+        id: idStr || `queued_${sig}_${myMonthClosings.length}`,
+        date: normDate,
+        clientName: clientClean,
+        vehicle: vehicleClean,
+        qty,
+        orderQty,
+        pendingSync: true,
       });
     }
 
+    myMonthClosings.sort((a, b) => b.date.localeCompare(a.date));
     const receivedQtyTotal = myMonthClosings.reduce((sum, item) => sum + item.qty, 0);
 
     // Count client visits across trips + unique closing client-dates without double-counting same client on same date
@@ -447,8 +518,9 @@ export function RecordsView({
     const visitedDayClients = new Set<string>();
     for (const t of myMonthTrips) {
       const cName = String(t.client || '').trim();
+      const normDate = normalizeIsoDate(t.date);
       if (!cName) continue;
-      visitedDayClients.add(`${t.date}|${cName.toLocaleLowerCase('ar-EG')}`);
+      visitedDayClients.add(`${normDate}|${cName.toLocaleLowerCase('ar-EG')}`);
       clientCounts.set(cName, (clientCounts.get(cName) || 0) + 1);
     }
     for (const c of myMonthClosings) {
@@ -477,12 +549,15 @@ export function RecordsView({
       .slice(0, 6);
 
     return {
+      monthStart,
+      monthEnd,
       tripsCount: myMonthTrips.length,
       allowanceTotal: myMonthTrips.reduce((s, t) => s + Number(t.allowance || 0), 0),
       approvedExtraCount,
       pendingExtraCount: pendingExtraCountRep,
       receivedQtyTotal,
       closingCount: myMonthClosings.length,
+      closingItems: myMonthClosings,
       topClients,
       topPlaces,
       totalClientVisits: [...clientCounts.values()].reduce((s, n) => s + n, 0),
@@ -497,7 +572,7 @@ export function RecordsView({
     extraDays,
     queuedExtraDays,
     closeDays,
-    dailyClosings,
+    queuedCloseDays,
     currentPhone,
     currentName,
   ]);
@@ -531,7 +606,13 @@ export function RecordsView({
                 type="month"
                 aria-label="اختر الشهر"
                 value={repMonth}
-                onChange={(e) => setRepMonth(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setRepMonth(next);
+                  if (next && next !== summaryMonth) {
+                    onChangeSummaryMonth(next).catch(() => {});
+                  }
+                }}
                 className="px-3 py-1.5 text-xs font-mono-tabular font-extrabold bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#7D0F2E]/35 dark:border-[#6A283F] rounded-xl text-[#1E1A18] dark:text-[#F5F2F0]"
               />
             </div>
@@ -586,7 +667,11 @@ export function RecordsView({
                 </p>
               </div>
 
-              <div className="p-3 rounded-2xl bg-[#FFF4F6] dark:bg-[#241118] border-2 border-[#881337]/75 dark:border-rose-700/70 space-y-1">
+              <button
+                type="button"
+                onClick={() => setShowClosingsBreakdown(true)}
+                className="text-start p-3 rounded-2xl bg-[#FFF4F6] hover:bg-[#FCE7EE] dark:bg-[#241118] dark:hover:bg-[#2E161F] border-2 border-[#881337]/80 dark:border-rose-600/80 space-y-1 transition-colors cursor-pointer shadow-2xs active:scale-[0.98]"
+              >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[11px] font-extrabold text-[#6b102e] dark:text-rose-200">
                     الكميات المستلمة
@@ -594,12 +679,15 @@ export function RecordsView({
                   <Scale className="w-4 h-4 text-[#881337] dark:text-amber-300 shrink-0" />
                 </div>
                 <p className="text-xl sm:text-2xl font-extrabold font-mono-tabular text-[#4C0519] dark:text-white">
-                  {Number(repMonthlySummary.receivedQtyTotal.toFixed(2)).toLocaleString('ar-EG')}
+                  {Number(repMonthlySummary.receivedQtyTotal.toFixed(2)).toLocaleString('en-US')}
                 </p>
-                <p className="text-[10.5px] font-bold text-[#7D0F2E]/85 dark:text-rose-200/85 font-mono-tabular">
-                  من {repMonthlySummary.closingCount} تقفيل في الشهر
-                </p>
-              </div>
+                <div className="flex items-center justify-between gap-1 text-[10.5px] font-bold text-[#7D0F2E] dark:text-amber-300">
+                  <span className="font-mono-tabular">
+                    من {repMonthlySummary.closingCount} تقفيل
+                  </span>
+                  <span className="underline">التفاصيل</span>
+                </div>
+              </button>
             </div>
 
             {/* Two Visual Bar Charts: Top Clients & Top Regions */}
@@ -1077,16 +1165,17 @@ export function RecordsView({
                         ) : (
                           <button
                             type="button"
-                            disabled={!recordsSyncReady}
                             onClick={async () => {
-                              if (!recordsSyncReady) {
+                              if (!recordsSyncReady && !recordsSyncBusy) {
                                 onToast('حدّث السجل أولًا.', 'warning');
                                 return;
                               }
                               if (!confirm('حذف نهائي من Google Sheets. هل أنت متأكد؟')) return;
                               await onDeleteTrip(trip.id);
                             }}
-                            className="px-2.5 py-1 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg inline-flex items-center gap-1 disabled:opacity-40"
+                            className={`px-2.5 py-1 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg inline-flex items-center gap-1 ${
+                              !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
+                            }`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>حذف</span>
@@ -1162,9 +1251,8 @@ export function RecordsView({
                             ) : (
                               <button
                                 type="button"
-                                disabled={!recordsSyncReady}
                                 onClick={async () => {
-                                  if (!recordsSyncReady) {
+                                  if (!recordsSyncReady && !recordsSyncBusy) {
                                     onToast('حدّث السجل أولًا.', 'warning');
                                     return;
                                   }
@@ -1172,7 +1260,9 @@ export function RecordsView({
                                     return;
                                   await onDeleteTrip(trip.id);
                                 }}
-                                className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg disabled:opacity-40"
+                                className={`p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg ${
+                                  !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
+                                }`}
                                 title="حذف الرحلة"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -1467,24 +1557,34 @@ export function RecordsView({
                               <div className="inline-flex items-center gap-1">
                                 <button
                                   type="button"
-                                  disabled={!recordsSyncReady}
                                   onClick={() => {
+                                    if (!recordsSyncReady && !recordsSyncBusy) {
+                                      onToast('حدّث السجل أولًا.', 'warning');
+                                      return;
+                                    }
                                     if (!confirm('هل تريد قبول اليوم الإضافي؟')) return;
                                     onSingleReviewExtra(item.id, 'approved');
                                   }}
-                                  className="px-2 py-1 text-xs font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 rounded-lg inline-flex items-center gap-1 disabled:opacity-40"
+                                  className={`px-2 py-1 text-xs font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 rounded-lg inline-flex items-center gap-1 ${
+                                    !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
+                                  }`}
                                 >
                                   <Check className="w-3.5 h-3.5" />
                                   <span>قبول</span>
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={!recordsSyncReady}
                                   onClick={() => {
+                                    if (!recordsSyncReady && !recordsSyncBusy) {
+                                      onToast('حدّث السجل أولًا.', 'warning');
+                                      return;
+                                    }
                                     if (!confirm('هل تريد رفض اليوم الإضافي؟')) return;
                                     onSingleReviewExtra(item.id, 'rejected');
                                   }}
-                                  className="px-2 py-1 text-xs font-bold text-red-700 bg-red-100 hover:bg-red-200 rounded-lg inline-flex items-center gap-1 disabled:opacity-40"
+                                  className={`px-2 py-1 text-xs font-bold text-red-700 bg-red-100 hover:bg-red-200 rounded-lg inline-flex items-center gap-1 ${
+                                    !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
+                                  }`}
                                 >
                                   <X className="w-3.5 h-3.5" />
                                   <span>رفض</span>
@@ -1512,16 +1612,18 @@ export function RecordsView({
                           ) : (
                             <button
                               type="button"
-                              disabled={Boolean(reviewQueueItem) || !recordsSyncReady}
+                              disabled={Boolean(reviewQueueItem)}
                               onClick={async () => {
-                                if (!recordsSyncReady) {
+                                if (!recordsSyncReady && !recordsSyncBusy) {
                                   onToast('حدّث السجل أولًا.', 'warning');
                                   return;
                                 }
                                 if (!confirm('حذف نهائي من Google Sheets. هل أنت متأكد؟')) return;
                                 await onDeleteExtraDay(item.id);
                               }}
-                              className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg disabled:opacity-40"
+                              className={`p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg disabled:opacity-40 ${
+                                !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
+                              }`}
                               title="حذف"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -1623,24 +1725,34 @@ export function RecordsView({
                                 <div className="inline-flex items-center gap-1">
                                   <button
                                     type="button"
-                                    disabled={!recordsSyncReady}
                                     onClick={() => {
+                                      if (!recordsSyncReady && !recordsSyncBusy) {
+                                        onToast('حدّث السجل أولًا.', 'warning');
+                                        return;
+                                      }
                                       if (!confirm('هل تريد قبول اليوم الإضافي؟')) return;
                                       onSingleReviewExtra(item.id, 'approved');
                                     }}
-                                    className="p-1 text-emerald-700 bg-emerald-100 hover:bg-emerald-200 rounded disabled:opacity-40"
+                                    className={`p-1 text-emerald-700 bg-emerald-100 hover:bg-emerald-200 rounded ${
+                                      !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
+                                    }`}
                                     title="قبول"
                                   >
                                     <Check className="w-3.5 h-3.5" />
                                   </button>
                                   <button
                                     type="button"
-                                    disabled={!recordsSyncReady}
                                     onClick={() => {
+                                      if (!recordsSyncReady && !recordsSyncBusy) {
+                                        onToast('حدّث السجل أولًا.', 'warning');
+                                        return;
+                                      }
                                       if (!confirm('هل تريد رفض اليوم الإضافي؟')) return;
                                       onSingleReviewExtra(item.id, 'rejected');
                                     }}
-                                    className="p-1 text-red-700 bg-red-100 hover:bg-red-200 rounded disabled:opacity-40"
+                                    className={`p-1 text-red-700 bg-red-100 hover:bg-red-200 rounded ${
+                                      !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
+                                    }`}
                                     title="رفض"
                                   >
                                     <X className="w-3.5 h-3.5" />
@@ -1796,6 +1908,92 @@ export function RecordsView({
           )}
         </div>
       </section>
+
+      {showClosingsBreakdown && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-[2px]"
+          onClick={() => setShowClosingsBreakdown(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="تفاصيل الكميات المستلمة في الشهر"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[85vh] bg-white dark:bg-[#161214] border-2 border-[#7D0F2E] dark:border-rose-500 rounded-3xl shadow-2xl overflow-hidden flex flex-col"
+          >
+            <div className="bg-gradient-to-l from-[#6b102e] to-[#881337] text-white px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-extrabold truncate">
+                  تفاصيل الكميات المستلمة ({repMonthlySummary.closingCount})
+                </h3>
+                <p className="text-[11px] font-mono-tabular text-white/85">
+                  من {repMonthlySummary.monthStart} إلى {repMonthlySummary.monthEnd} · من تقفيل اليوم المسجل فقط
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowClosingsBreakdown(false)}
+                aria-label="إغلاق التفاصيل"
+                className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 text-white border border-white/35 flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 sm:p-4 overflow-y-auto space-y-2.5 flex-1 bg-[#EDF2F7] dark:bg-[#0D0A0B]">
+              {repMonthlySummary.closingItems.length === 0 ? (
+                <p className="py-8 text-center text-xs font-bold text-[#6B625C] dark:text-[#A89E96] bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#2C2428]">
+                  لا توجد عمليات تقفيل يوم مسجلة في هذا الشهر.
+                </p>
+              ) : (
+                repMonthlySummary.closingItems.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded-2xl bg-white dark:bg-[#161214] border-2 border-[#7D0F2E]/35 dark:border-[#4D1E2F] flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono-tabular font-extrabold text-[#7D0F2E] dark:text-amber-300">
+                          #{idx + 1} · {item.date}
+                        </span>
+                        {item.pendingSync && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200 text-[10px] font-extrabold">
+                            في انتظار المزامنة
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+                        {item.clientName || 'عميل غير محدد'}
+                      </p>
+                      <p className="text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96] truncate">
+                        العربية: {item.vehicle || '—'}
+                        {item.orderQty > 0 ? ` · الأوردر: ${item.orderQty.toLocaleString('en-US')}` : ''}
+                      </p>
+                    </div>
+                    <div className="text-end shrink-0">
+                      <span className="block text-[10px] font-bold text-[#6B625C] dark:text-[#A89E96]">
+                        المستلم
+                      </span>
+                      <strong className="text-base font-extrabold font-mono-tabular text-[#6b102e] dark:text-amber-300">
+                        {Number(item.qty.toFixed(2)).toLocaleString('en-US')}
+                      </strong>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="px-4 py-3 bg-white dark:bg-[#161214] border-t border-[#E5DDD5] dark:border-[#2C2428] flex items-center justify-between gap-2 shrink-0">
+              <span className="text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                الإجمالي ({repMonthlySummary.closingCount} تقفيل):
+              </span>
+              <strong className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#6b102e] dark:text-amber-300">
+                {Number(repMonthlySummary.receivedQtyTotal.toFixed(2)).toLocaleString('en-US')}
+              </strong>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
