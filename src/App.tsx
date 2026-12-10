@@ -42,6 +42,7 @@ import {
   SettlementWalletIcon,
   TankerTruckIcon,
 } from './components/FleetIcons';
+import {FloatingAnnouncementStack} from './components/FloatingAnnouncementStack';
 import {
   FormAssistProvider,
   KeyboardSuggestionDock,
@@ -73,6 +74,7 @@ import {
   SheetsBackupPayload,
 } from './utils/backupRestore';
 import {exportExtraDaysExcelReport, exportTripsExcelReport} from './utils/excelExport';
+import {describeQueuedMutation} from './utils/queueDescribe';
 import {
   APP_CONFIG,
   apiGet,
@@ -257,6 +259,14 @@ function AppContent() {
 
   const [updateState, setUpdateState] = useState<InAppUpdateState | null>(null);
   const pendingApkRef = useRef<{url: string; version: string} | null>(null);
+  const [dismissedOfflineSig, setDismissedOfflineSig] = useState('');
+  const [dismissedTripReminderKey, setDismissedTripReminderKey] = useState(() => {
+    try {
+      return localStorage.getItem('tagaddod_dismissed_trip_reminder') || '';
+    } catch {
+      return '';
+    }
+  });
 
   useEffect(() => {
     stateRef.current = state;
@@ -661,6 +671,30 @@ function AppContent() {
       if (!activeUser) {
         setView('auth');
         return false;
+      }
+      if (action === 'add_extra_day') {
+        const targetDate = String(payload?.date || '').trim();
+        const targetPhone = normalizePhone(payload?.repPhone || activeUser.phone);
+        const dupInQueue = queueRef.current.some(
+          (q) =>
+            q.action === 'add_extra_day' &&
+            (q.status === 'queued' || q.status === 'failed') &&
+            String(q.payload?.date || '').trim() === targetDate &&
+            normalizePhone(q.payload?.repPhone || q.userPhone) === targetPhone
+        );
+        const dupInState = stateRef.current.extraDays.some(
+          (e) =>
+            String(e.date || '').trim() === targetDate &&
+            normalizePhone(e.ownerPhone) === targetPhone
+        );
+        if (dupInQueue || dupInState) {
+          showToast(
+            'تم تسجيل يوم عمل إضافي لهذا المندوب في هذا التاريخ بالفعل.',
+            'warning',
+            5000
+          );
+          return false;
+        }
       }
       const requestId = newRequestId();
       const item: QueuedMutation = {
@@ -1798,6 +1832,109 @@ function AppContent() {
   const queuedPendingCount = currentUserQueue.filter((q) => q.status === 'queued').length;
   const queuedFailedCount = currentUserQueue.filter((q) => q.status === 'failed').length;
 
+  const offlinePendingItems = useMemo(
+    () => currentUserQueue.filter((q) => q.status === 'queued' || q.status === 'failed'),
+    [currentUserQueue]
+  );
+  const describedOfflineItems = useMemo(
+    () => offlinePendingItems.map(describeQueuedMutation),
+    [offlinePendingItems]
+  );
+  const offlineSignature = useMemo(
+    () => offlinePendingItems.map((q) => `${q.requestId}:${q.status}`).join('|'),
+    [offlinePendingItems]
+  );
+  const showOfflineAnnouncement = Boolean(
+    state.user &&
+      describedOfflineItems.length > 0 &&
+      dismissedOfflineSig !== offlineSignature
+  );
+
+  const myPhoneNormalized = normalizePhone(state.user?.phone);
+  const hasTripToday = Boolean(
+    myPhoneNormalized &&
+      (state.trips.some(
+        (t) =>
+          t.date === todayStr &&
+          (!t.ownerPhone || normalizePhone(t.ownerPhone) === myPhoneNormalized)
+      ) ||
+        queuedTrips.some((q) => q.date === todayStr))
+  );
+  const currentTripReminderKey = state.user ? `${todayStr}:${myPhoneNormalized}` : '';
+  const showTripReminder = Boolean(
+    state.user &&
+      !recordsSyncBusy &&
+      !hasTripToday &&
+      dismissedTripReminderKey !== currentTripReminderKey &&
+      view === 'app' &&
+      activeTab !== 'newTripTab'
+  );
+
+  const lastRecordedTripInfo = useMemo(() => {
+    if (!state.user || !myPhoneNormalized) return null;
+    const myTrips = [...queuedTrips, ...state.trips].filter((t) => {
+      const ownerMatch = t.ownerPhone && normalizePhone(t.ownerPhone) === myPhoneNormalized;
+      const repMatch = t.repPhone && normalizePhone(t.repPhone) === myPhoneNormalized;
+      const fallbackMatch = !t.ownerPhone && !t.repPhone;
+      return Boolean(ownerMatch || repMatch || fallbackMatch);
+    });
+    if (myTrips.length === 0) return null;
+
+    const sorted = [...myTrips].sort((a, b) => {
+      const dateCmp = String(b.date || '').localeCompare(String(a.date || ''));
+      if (dateCmp !== 0) return dateCmp;
+      const timeA = new Date(a.createdAt || a.timestamp || 0).getTime() || 0;
+      const timeB = new Date(b.createdAt || b.timestamp || 0).getTime() || 0;
+      return timeB - timeA;
+    });
+
+    const latest = sorted[0];
+    if (!latest) return null;
+
+    const cleanDate = String(latest.date || '').trim();
+    let dayLabel = cleanDate || 'غير محدد';
+    if (cleanDate) {
+      const parsed = new Date(`${cleanDate}T12:00:00`);
+      if (!Number.isNaN(parsed.getTime())) {
+        try {
+          const weekday = parsed.toLocaleDateString('ar-EG', {weekday: 'long'});
+          dayLabel = `${weekday} ${cleanDate}`;
+        } catch {
+          dayLabel = cleanDate;
+        }
+      }
+    }
+
+    const client = String(latest.client || '').trim();
+    const place = String(latest.place || '').trim();
+    const locationLabel =
+      client && place && client !== place
+        ? `${client} (${place})`
+        : client || place || 'غير محدد';
+
+    return {
+      dayLabel,
+      locationLabel,
+    };
+  }, [state.user, myPhoneNormalized, queuedTrips, state.trips]);
+
+  const handleSyncQueuedFromAnnouncement = () => {
+    if (!navigator.onLine) {
+      showToast(
+        'الإنترنت غير متصل — افتح الإنترنت ثم اضغط على مزامنة الآن عشان يتسجل.',
+        'warning',
+        5000
+      );
+      return;
+    }
+    if (queuedFailedCount > 0) {
+      setMutationQueue((prev) =>
+        prev.map((q) => (q.status === 'failed' ? {...q, status: 'queued', error: ''} : q))
+      );
+    }
+    syncMutationQueue();
+  };
+
   return (
     <div className="min-h-screen flex bg-[#F4F5F8] dark:bg-[#0D0A0B] text-[#1E1A18] dark:text-[#F5F2F0]">
       {/* Executive Dark Fleet Command Sidebar */}
@@ -1972,41 +2109,40 @@ function AppContent() {
         }`}
       >
         {/* Compact Top Bar with Enlarged Colorful Tile Icons */}
-        <header className="h-[68px] sm:h-[72px] px-3 sm:px-7 bg-white/95 dark:bg-[#141012]/95 backdrop-blur-xs border-b border-[#E5DDD5] dark:border-[#2C2428] sticky top-0 z-30 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="min-w-0 flex flex-col justify-center gap-0.5">
-              <span className="text-sm sm:text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate leading-tight">
-                {view === 'auth'
-                  ? 'بوابة دخول المناديب'
-                  : view === 'profile'
-                    ? 'بيانات الحساب'
-                    : navItems.find((n) => n.id === activeTab)?.label || 'مشغلي الحركة'}
-              </span>
-              <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold leading-none min-w-0">
-                <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md shrink-0 ${
-                    online
-                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                      : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
-                  }`}
-                >
-                  {online ? (
-                    <Wifi className="w-3 h-3 shrink-0" />
-                  ) : (
-                    <WifiOff className="w-3 h-3 shrink-0" />
-                  )}
-                  <span>{online ? 'متصل' : 'أوفلاين'}</span>
+        <header className="min-h-[68px] sm:min-h-[72px] px-3 sm:px-7 py-2 lg:py-0 bg-white/95 dark:bg-[#141012]/95 backdrop-blur-xs border-b border-[#E5DDD5] dark:border-[#2C2428] sticky top-0 z-30 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-1.5 lg:gap-2">
+          <div className="w-full flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="min-w-0 flex flex-col justify-center gap-0.5">
+                <span className="text-sm sm:text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate leading-tight">
+                  {view === 'auth'
+                    ? 'بوابة دخول المناديب'
+                    : view === 'profile'
+                      ? 'بيانات الحساب'
+                      : navItems.find((n) => n.id === activeTab)?.label || 'مشغلي الحركة'}
                 </span>
-                {recordsLastUpdate && (
-                  <span className="text-[#5E554F] dark:text-[#A89E96] truncate font-mono-tabular">
-                    آخر تحديث: {recordsLastUpdate}
+                <div className="hidden lg:flex items-center gap-2 text-[11px] font-bold leading-none min-w-0">
+                  <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md shrink-0 ${
+                      online
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                        : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
+                    }`}
+                  >
+                    {online ? (
+                      <Wifi className="w-3 h-3 shrink-0" />
+                    ) : (
+                      <WifiOff className="w-3 h-3 shrink-0" />
+                    )}
+                    <span>{online ? 'متصل' : 'أوفلاين'}</span>
                   </span>
-                )}
+                  <span className="text-[#5E554F] dark:text-[#A89E96] font-mono-tabular whitespace-nowrap">
+                    آخر تحديث: {recordsLastUpdate || 'لم يتزامن بعد'}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => checkForUpdate(true)}
@@ -2102,11 +2238,55 @@ function AppContent() {
               <OilBeakerIcon className="w-4 h-4 text-amber-300" />
               <span>تحليل عينة زيت</span>
             </button>
+            </div>
+          </div>
+
+          <div className="flex lg:hidden w-full items-center justify-between gap-2 pt-1.5 border-t border-[#EFEAE3] dark:border-[#261F23] text-[11px] font-bold leading-none">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md shrink-0 ${
+                online
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
+              }`}
+            >
+              {online ? (
+                <Wifi className="w-3 h-3 shrink-0" />
+              ) : (
+                <WifiOff className="w-3 h-3 shrink-0" />
+              )}
+              <span>{online ? 'متصل' : 'أوفلاين'}</span>
+            </span>
+            <span className="text-[#5E554F] dark:text-[#A89E96] font-mono-tabular whitespace-nowrap">
+              آخر تحديث: {recordsLastUpdate || 'لم يتزامن بعد'}
+            </span>
           </div>
         </header>
 
         {/* Main Viewport */}
         <main className="flex-1 px-1.5 py-3 sm:p-6 max-w-6xl w-full mx-auto">
+          <FloatingAnnouncementStack
+            showOfflineAnnouncement={showOfflineAnnouncement}
+            offlineItems={describedOfflineItems}
+            online={online}
+            onDismissOffline={() => setDismissedOfflineSig(offlineSignature)}
+            onSyncNow={handleSyncQueuedFromAnnouncement}
+            showTripReminder={showTripReminder}
+            todayDate={todayStr}
+            lastTripInfo={lastRecordedTripInfo}
+            onDismissTripReminder={() => {
+              setDismissedTripReminderKey(currentTripReminderKey);
+              try {
+                localStorage.setItem(
+                  'tagaddod_dismissed_trip_reminder',
+                  currentTripReminderKey
+                );
+              } catch {
+                // Ignore quota
+              }
+            }}
+            onOpenNewTrip={() => handleOpenTab('newTripTab')}
+          />
+
           {(view !== 'app' || activeTab !== 'homeTab') && (
             <div className="mb-2.5 sm:mb-4 flex items-center justify-between gap-2">
               <button
@@ -2159,17 +2339,9 @@ function AppContent() {
                   savedLocationsCount={state.clientLocations.length + queuedLocations.length}
                   queuedPendingCount={queuedPendingCount}
                   queuedFailedCount={queuedFailedCount}
+                  offlineItems={describedOfflineItems}
                   online={online}
-                  onSyncQueueNow={() => {
-                    if (queuedFailedCount > 0) {
-                      setMutationQueue((prev) =>
-                        prev.map((q) =>
-                          q.status === 'failed' ? {...q, status: 'queued', error: ''} : q
-                        )
-                      );
-                    }
-                    syncMutationQueue();
-                  }}
+                  onSyncQueueNow={handleSyncQueuedFromAnnouncement}
                   onOpenTab={handleOpenTab}
                   onOpenLogin={() => setView('auth')}
                 />
@@ -2338,6 +2510,10 @@ function AppContent() {
                   user={state.user}
                   isAdmin={isAdmin}
                   accounts={state.accounts}
+                  extraDays={state.extraDays}
+                  recordsSyncReady={recordsSyncReady}
+                  currentUserQueue={currentUserQueue}
+                  onFetchAllExtraDays={fetchAllExtraDays}
                   onEnqueueExtraDay={(payload) => enqueueMutation('add_extra_day', payload)}
                   onToast={showToast}
                 />
@@ -2546,6 +2722,8 @@ function AppContent() {
                   }}
                   onFetchAllTrips={fetchAllTrips}
                   onFetchAllExtraDays={fetchAllExtraDays}
+                  closeDays={state.closeDays}
+                  dailyClosings={dailyClosings}
                   onToast={showToast}
                 />
               )}

@@ -38,9 +38,12 @@ export async function generateAndShareAnalysisImage(
     '0'
   )} ${hour >= 12 ? 'م' : 'ص'}`;
 
+  const vehicleText = (res.vehicleType || '').trim();
+  const hasVehicle = vehicleText.length > 0;
+
   const canvas = document.createElement('canvas');
   canvas.width = 1600;
-  canvas.height = 1045;
+  canvas.height = 1075;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('تعذر إنشاء لوحة الصورة.');
 
@@ -60,20 +63,31 @@ export async function generateAndShareAnalysisImage(
 
   ctx.fillStyle = '#1f2937';
   ctx.font = "800 56px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
-  ctx.fillText('تحليل عينة', canvas.width / 2, 76);
+  ctx.fillText('تحليل عينة', canvas.width / 2, 68);
+
+  let nextHeaderY = 128;
 
   if (hasClient) {
     ctx.fillStyle = '#881337';
     ctx.font = "900 50px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
-    ctx.fillText(`(${res.clientName})`, canvas.width / 2, 138);
+    ctx.fillText(res.clientName, canvas.width / 2, nextHeaderY);
+    nextHeaderY += 52;
   }
 
+  if (hasVehicle) {
+    ctx.fillStyle = '#374151';
+    ctx.font = "800 38px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+    ctx.fillText(`(${vehicleText})`, canvas.width / 2, nextHeaderY);
+    nextHeaderY += 48;
+  }
+
+  const shareDetailsY = hasClient || hasVehicle ? nextHeaderY + 4 : 160;
   ctx.fillStyle = '#6b7280';
   ctx.font = "600 30px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
   const shareDetails = `${repName ? `المندوب: ${repName}  |  ` : ''}التاريخ: ${sharedDate}  |  الوقت: ${sharedTime}`;
-  ctx.fillText(shareDetails, canvas.width / 2, hasClient ? 196 : 165);
+  ctx.fillText(shareDetails, canvas.width / 2, shareDetailsY);
 
-  const dividerY = hasClient ? 234 : 210;
+  const dividerY = shareDetailsY + 36;
   ctx.strokeStyle = '#d1d5db';
   ctx.lineWidth = 2;
   ctx.beginPath();

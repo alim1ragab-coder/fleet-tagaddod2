@@ -2,19 +2,27 @@ import {useEffect, useMemo, useState} from 'react';
 import {
   AlertCircle,
   ArrowRight,
+  BarChart3,
+  Building2,
+  CalendarDays,
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
   ExternalLink,
+  MapPin,
   RefreshCw,
+  Scale,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
 import {
   Account,
+  CloseDaySheetRecord,
+  DailyClosingRecord,
   ExtraDay,
   MonthlySummaryRow,
   QueuedMutation,
@@ -26,6 +34,7 @@ import {
   APP_CONFIG,
   formatMoney,
   formatTimestamp,
+  getTodayDateString,
   normalizePhone,
   reviewLabel,
 } from '../utils/sheetsApi';
@@ -72,6 +81,8 @@ interface RecordsViewProps {
   onExportExtraExcel: (from: string, to: string) => Promise<void>;
   onFetchAllTrips: (from: string, to: string) => Promise<Trip[]>;
   onFetchAllExtraDays: (from: string, to: string) => Promise<ExtraDay[]>;
+  closeDays?: CloseDaySheetRecord[];
+  dailyClosings?: DailyClosingRecord[];
   onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
 }
 
@@ -115,6 +126,8 @@ export function RecordsView({
   onExportExtraExcel,
   onFetchAllTrips,
   onFetchAllExtraDays,
+  closeDays = [],
+  dailyClosings = [],
   onToast,
 }: RecordsViewProps) {
   const [fromDate, setFromDate] = useState('');
@@ -133,6 +146,11 @@ export function RecordsView({
 
   const [exportBusy, setExportBusy] = useState(false);
 
+  const [repMonth, setRepMonth] = useState(() => getTodayDateString().slice(0, 7));
+  const [repMonthTripsCache, setRepMonthTripsCache] = useState<Trip[] | null>(null);
+  const [repMonthExtraCache, setRepMonthExtraCache] = useState<ExtraDay[] | null>(null);
+  const [repSummaryBusy, setRepSummaryBusy] = useState(false);
+
   const currentPhone = normalizePhone(user.phone);
   const currentName = user.name.trim();
 
@@ -147,7 +165,32 @@ export function RecordsView({
   useEffect(() => {
     setAllTripsCache(null);
     setAllExtraCache(null);
+    setRepMonthTripsCache(null);
+    setRepMonthExtraCache(null);
   }, [recordsLastUpdate, trips.length, extraDays.length]);
+
+  useEffect(() => {
+    if (subView !== 'home' || !repMonth) return;
+    let cancelled = false;
+    setRepSummaryBusy(true);
+    const monthStart = `${repMonth}-01`;
+    const monthEnd = `${repMonth}-31`;
+    Promise.all([
+      onFetchAllTrips(monthStart, monthEnd).catch(() => null),
+      onFetchAllExtraDays(monthStart, monthEnd).catch(() => null),
+    ])
+      .then(([fetchedTrips, fetchedExtras]) => {
+        if (cancelled) return;
+        if (Array.isArray(fetchedTrips)) setRepMonthTripsCache(fetchedTrips);
+        if (Array.isArray(fetchedExtras)) setRepMonthExtraCache(fetchedExtras);
+      })
+      .finally(() => {
+        if (!cancelled) setRepSummaryBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subView, repMonth, recordsLastUpdate, onFetchAllTrips, onFetchAllExtraDays]);
 
   useEffect(() => {
     if (subView !== 'trips' || !isFullTripFilterActive) return;
@@ -334,15 +377,352 @@ export function RecordsView({
     }
   };
 
+  const repMonthlySummary = useMemo(() => {
+    const tripSource = repMonthTripsCache ?? trips;
+    const seenTripIds = new Set(tripSource.map((t) => t.id));
+    const mergedTrips = [...tripSource, ...queuedTrips.filter((t) => !seenTripIds.has(t.id))];
+
+    const myMonthTrips = mergedTrips.filter((trip) => {
+      if (String(trip.date || '').slice(0, 7) !== repMonth) return false;
+      if (trip.repPhone && normalizePhone(trip.repPhone) === currentPhone) return true;
+      if (trip.ownerPhone && normalizePhone(trip.ownerPhone) === currentPhone) return true;
+      return !trip.repPhone && !trip.ownerPhone && currentName && (trip.repName || '').trim() === currentName;
+    });
+
+    const extraSource = repMonthExtraCache ?? extraDays;
+    const seenExtraIds = new Set(extraSource.map((e) => e.id));
+    const mergedExtras = [...extraSource, ...queuedExtraDays.filter((e) => !seenExtraIds.has(e.id))];
+
+    const myMonthExtras = mergedExtras.filter((item) => {
+      if (String(item.date || '').slice(0, 7) !== repMonth) return false;
+      if (item.ownerPhone) return normalizePhone(item.ownerPhone) === currentPhone;
+      return Boolean(currentName && (item.repName || '').trim() === currentName);
+    });
+
+    const approvedExtraCount = myMonthExtras.filter((e) => e.status === 'approved').length;
+    const pendingExtraCountRep = myMonthExtras.filter(
+      (e) => e.status === 'pending' || e.status === 'sync-pending'
+    ).length;
+
+    const seenClosingIds = new Set<string>();
+    const seenClosingSigs = new Set<string>();
+    const myMonthClosings: {date: string; clientName: string; qty: number}[] = [];
+
+    for (const c of closeDays) {
+      if (String(c.date || '').slice(0, 7) !== repMonth) continue;
+      const belongsToMe = c.ownerPhone
+        ? normalizePhone(c.ownerPhone) === currentPhone
+        : Boolean(currentName && (c.repName || '').trim() === currentName);
+      if (!belongsToMe) continue;
+      if (c.id) seenClosingIds.add(c.id);
+      const qty = Number(c.receivedQty || 0);
+      seenClosingSigs.add(`${c.date}|${c.client || ''}|${qty}|${c.vehicle || ''}`);
+      myMonthClosings.push({
+        date: c.date,
+        clientName: String(c.client || '').trim(),
+        qty: Number.isFinite(qty) ? qty : 0,
+      });
+    }
+
+    for (const d of dailyClosings) {
+      if (String(d.date || '').slice(0, 7) !== repMonth) continue;
+      const belongsToMe = d.repPhone
+        ? normalizePhone(d.repPhone) === currentPhone
+        : !d.repName || d.repName.trim() === currentName;
+      if (!belongsToMe) continue;
+      const qty = Number(d.quantity || 0);
+      const sig = `${d.date}|${d.clientName || ''}|${qty}|${d.truckOwner || ''}`;
+      if ((d.id && seenClosingIds.has(d.id)) || seenClosingSigs.has(sig)) continue;
+      myMonthClosings.push({
+        date: d.date,
+        clientName: String(d.clientName || '').trim(),
+        qty: Number.isFinite(qty) ? qty : 0,
+      });
+    }
+
+    const receivedQtyTotal = myMonthClosings.reduce((sum, item) => sum + item.qty, 0);
+
+    // Count client visits across trips + unique closing client-dates without double-counting same client on same date
+    const clientCounts = new Map<string, number>();
+    const visitedDayClients = new Set<string>();
+    for (const t of myMonthTrips) {
+      const cName = String(t.client || '').trim();
+      if (!cName) continue;
+      visitedDayClients.add(`${t.date}|${cName.toLocaleLowerCase('ar-EG')}`);
+      clientCounts.set(cName, (clientCounts.get(cName) || 0) + 1);
+    }
+    for (const c of myMonthClosings) {
+      if (!c.clientName) continue;
+      const key = `${c.date}|${c.clientName.toLocaleLowerCase('ar-EG')}`;
+      if (visitedDayClients.has(key)) continue;
+      visitedDayClients.add(key);
+      clientCounts.set(c.clientName, (clientCounts.get(c.clientName) || 0) + 1);
+    }
+
+    const topClients = [...clientCounts.entries()]
+      .map(([name, count]) => ({name, count}))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ar'))
+      .slice(0, 6);
+
+    const placeCounts = new Map<string, number>();
+    for (const t of myMonthTrips) {
+      const pName = String(t.place || '').trim();
+      if (!pName) continue;
+      placeCounts.set(pName, (placeCounts.get(pName) || 0) + 1);
+    }
+
+    const topPlaces = [...placeCounts.entries()]
+      .map(([name, count]) => ({name, count}))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ar'))
+      .slice(0, 6);
+
+    return {
+      tripsCount: myMonthTrips.length,
+      allowanceTotal: myMonthTrips.reduce((s, t) => s + Number(t.allowance || 0), 0),
+      approvedExtraCount,
+      pendingExtraCount: pendingExtraCountRep,
+      receivedQtyTotal,
+      closingCount: myMonthClosings.length,
+      topClients,
+      topPlaces,
+      totalClientVisits: [...clientCounts.values()].reduce((s, n) => s + n, 0),
+      totalPlaceTrips: [...placeCounts.values()].reduce((s, n) => s + n, 0),
+    };
+  }, [
+    repMonth,
+    repMonthTripsCache,
+    trips,
+    queuedTrips,
+    repMonthExtraCache,
+    extraDays,
+    queuedExtraDays,
+    closeDays,
+    dailyClosings,
+    currentPhone,
+    currentName,
+  ]);
+
   const syncFailed = !recordsSyncBusy && (!recordsSyncReady || Boolean(recordsSyncError));
   const syncSucceeded = !recordsSyncBusy && recordsSyncReady && !recordsSyncError;
 
   return (
     <div className="space-y-5">
 
-      {/* Subview 1: Records Launcher */}
+      {/* Subview 1: Records Launcher + Rep Monthly Summary & Charts */}
       {subView === 'home' && (
-        <div className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-[#C8BFB6] dark:border-[#3A3035] rounded-2xl p-2.5 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+        <div className="space-y-4">
+          <section className="bg-white dark:bg-[#161214] border-2 border-[#7D0F2E] dark:border-[#9B1D42] rounded-3xl p-3.5 sm:p-5 space-y-4 shadow-md">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFEAE3] dark:border-[#2C2428] pb-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-[#FDF2F6] dark:bg-[#2A141D] border-2 border-[#C98EA2] dark:border-[#6A283F] flex items-center justify-center text-[#7D0F2E] dark:text-amber-300 shrink-0">
+                  <BarChart3 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+                    ملخص شهر المندوب · {user.name}
+                  </h2>
+                  <p className="text-[11px] sm:text-xs text-[#6B625C] dark:text-[#A89E96]">
+                    {repSummaryBusy ? 'جاري تحديث إحصائيات الشهر...' : 'إحصائيات بدل السفر والعمل الإضافي والكميات المستلمة'}
+                  </p>
+                </div>
+              </div>
+
+              <input
+                type="month"
+                aria-label="اختر الشهر"
+                value={repMonth}
+                onChange={(e) => setRepMonth(e.target.value)}
+                className="px-3 py-1.5 text-xs font-mono-tabular font-extrabold bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#7D0F2E]/35 dark:border-[#6A283F] rounded-xl text-[#1E1A18] dark:text-[#F5F2F0]"
+              />
+            </div>
+
+            {/* 4 Monthly KPI Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+              <div className="p-3 rounded-2xl bg-blue-50/75 dark:bg-blue-950/25 border-2 border-blue-400/75 dark:border-blue-700/70 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-extrabold text-blue-900 dark:text-blue-200">
+                    أيام بدل السفر
+                  </span>
+                  <CalendarDays className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                </div>
+                <p className="text-xl sm:text-2xl font-extrabold font-mono-tabular text-blue-950 dark:text-white">
+                  {repMonthlySummary.tripsCount}
+                  <span className="text-xs font-bold ms-1">يوم</span>
+                </p>
+                <p className="text-[10.5px] font-bold font-mono-tabular text-blue-800/80 dark:text-blue-300/90">
+                  الإجمالي: {formatMoney(repMonthlySummary.allowanceTotal)}
+                </p>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-emerald-50/75 dark:bg-emerald-950/25 border-2 border-emerald-400/75 dark:border-emerald-700/70 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-extrabold text-emerald-900 dark:text-emerald-200">
+                    إضافي معتمد
+                  </span>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                </div>
+                <p className="text-xl sm:text-2xl font-extrabold font-mono-tabular text-emerald-950 dark:text-white">
+                  {repMonthlySummary.approvedExtraCount}
+                  <span className="text-xs font-bold ms-1">يوم</span>
+                </p>
+                <p className="text-[10.5px] font-bold text-emerald-800/80 dark:text-emerald-300/90">
+                  تمت الموافقة عليها
+                </p>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-amber-50/80 dark:bg-amber-950/25 border-2 border-amber-400/80 dark:border-amber-700/70 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-extrabold text-amber-900 dark:text-amber-200">
+                    إضافي معلّق
+                  </span>
+                  <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                </div>
+                <p className="text-xl sm:text-2xl font-extrabold font-mono-tabular text-amber-950 dark:text-white">
+                  {repMonthlySummary.pendingExtraCount}
+                  <span className="text-xs font-bold ms-1">يوم</span>
+                </p>
+                <p className="text-[10.5px] font-bold text-amber-800/80 dark:text-amber-300/90">
+                  بانتظار المراجعة
+                </p>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-[#FFF4F6] dark:bg-[#241118] border-2 border-[#881337]/75 dark:border-rose-700/70 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-extrabold text-[#6b102e] dark:text-rose-200">
+                    الكميات المستلمة
+                  </span>
+                  <Scale className="w-4 h-4 text-[#881337] dark:text-amber-300 shrink-0" />
+                </div>
+                <p className="text-xl sm:text-2xl font-extrabold font-mono-tabular text-[#4C0519] dark:text-white">
+                  {Number(repMonthlySummary.receivedQtyTotal.toFixed(2)).toLocaleString('ar-EG')}
+                </p>
+                <p className="text-[10.5px] font-bold text-[#7D0F2E]/85 dark:text-rose-200/85 font-mono-tabular">
+                  من {repMonthlySummary.closingCount} تقفيل في الشهر
+                </p>
+              </div>
+            </div>
+
+            {/* Two Visual Bar Charts: Top Clients & Top Regions */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+              {/* Top Clients Chart */}
+              <div className="p-3.5 rounded-2xl bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-[#C8BFB6] dark:border-[#3A3035] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs sm:text-sm font-extrabold text-[#6b102e] dark:text-amber-300 flex items-center gap-1.5">
+                    <Building2 className="w-4 h-4 shrink-0" />
+                    <span>أكثر العملاء زيارةً في الشهر</span>
+                  </h3>
+                  {repMonthlySummary.totalClientVisits > 0 && (
+                    <span className="text-[10.5px] font-bold font-mono-tabular text-[#5E554F] dark:text-[#A89E96]">
+                      {repMonthlySummary.totalClientVisits} زيارة
+                    </span>
+                  )}
+                </div>
+
+                {repMonthlySummary.topClients.length === 0 ? (
+                  <p className="py-5 text-center text-xs font-bold text-[#6B625C] dark:text-[#A89E96] bg-white dark:bg-[#161214] rounded-xl border border-[#DDD4CA] dark:border-[#2C2428]">
+                    لا توجد زيارات عملاء مسجلة في هذا الشهر بعد.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5 bg-white dark:bg-[#161214] p-3 rounded-xl border border-[#DDD4CA] dark:border-[#2C2428]">
+                    {(() => {
+                      const maxVal = Math.max(
+                        1,
+                        ...repMonthlySummary.topClients.map((c) => c.count)
+                      );
+                      return repMonthlySummary.topClients.map((item, idx) => {
+                        const widthPct = Math.max(10, Math.round((item.count / maxVal) * 100));
+                        const sharePct =
+                          repMonthlySummary.totalClientVisits > 0
+                            ? Math.round((item.count / repMonthlySummary.totalClientVisits) * 100)
+                            : 0;
+                        return (
+                          <div key={item.name} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+                                <span className="inline-block w-5 text-[10px] font-mono-tabular text-[#7D0F2E] dark:text-amber-300">
+                                  #{idx + 1}
+                                </span>
+                                {item.name}
+                              </span>
+                              <span className="font-extrabold font-mono-tabular text-[#6b102e] dark:text-amber-300 shrink-0 text-[11px]">
+                                {item.count} {item.count === 1 ? 'مرة' : 'مرات'} ({sharePct}%)
+                              </span>
+                            </div>
+                            <div className="w-full h-3 rounded-full bg-[#F2ECEF] dark:bg-[#251E22] overflow-hidden p-0.5">
+                              <div
+                                style={{width: `${widthPct}%`}}
+                                className="h-full rounded-full bg-gradient-to-l from-[#6b102e] via-[#9b1640] to-rose-400 transition-all duration-500"
+                              />
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                )}
+              </div>
+
+              {/* Top Regions Chart */}
+              <div className="p-3.5 rounded-2xl bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-[#C8BFB6] dark:border-[#3A3035] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs sm:text-sm font-extrabold text-sky-900 dark:text-sky-300 flex items-center gap-1.5">
+                    <MapPin className="w-4 h-4 shrink-0" />
+                    <span>أكثر المناطق سفرًا في الشهر</span>
+                  </h3>
+                  {repMonthlySummary.totalPlaceTrips > 0 && (
+                    <span className="text-[10.5px] font-bold font-mono-tabular text-[#5E554F] dark:text-[#A89E96]">
+                      {repMonthlySummary.totalPlaceTrips} رحلة
+                    </span>
+                  )}
+                </div>
+
+                {repMonthlySummary.topPlaces.length === 0 ? (
+                  <p className="py-5 text-center text-xs font-bold text-[#6B625C] dark:text-[#A89E96] bg-white dark:bg-[#161214] rounded-xl border border-[#DDD4CA] dark:border-[#2C2428]">
+                    لا توجد مناطق سفر مسجلة في هذا الشهر بعد.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5 bg-white dark:bg-[#161214] p-3 rounded-xl border border-[#DDD4CA] dark:border-[#2C2428]">
+                    {(() => {
+                      const maxVal = Math.max(
+                        1,
+                        ...repMonthlySummary.topPlaces.map((p) => p.count)
+                      );
+                      return repMonthlySummary.topPlaces.map((item, idx) => {
+                        const widthPct = Math.max(10, Math.round((item.count / maxVal) * 100));
+                        const sharePct =
+                          repMonthlySummary.totalPlaceTrips > 0
+                            ? Math.round((item.count / repMonthlySummary.totalPlaceTrips) * 100)
+                            : 0;
+                        return (
+                          <div key={item.name} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+                                <span className="inline-block w-5 text-[10px] font-mono-tabular text-sky-700 dark:text-sky-300">
+                                  #{idx + 1}
+                                </span>
+                                {item.name}
+                              </span>
+                              <span className="font-extrabold font-mono-tabular text-sky-800 dark:text-sky-300 shrink-0 text-[11px]">
+                                {item.count} {item.count === 1 ? 'رحلة' : 'رحلات'} ({sharePct}%)
+                              </span>
+                            </div>
+                            <div className="w-full h-3 rounded-full bg-sky-100/80 dark:bg-sky-950/40 overflow-hidden p-0.5">
+                              <div
+                                style={{width: `${widthPct}%`}}
+                                className="h-full rounded-full bg-gradient-to-l from-blue-700 via-sky-500 to-teal-400 transition-all duration-500"
+                              />
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <div className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-[#C8BFB6] dark:border-[#3A3035] rounded-2xl p-2.5 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
           <button
             type="button"
             onClick={() => onChangeSubView('trips')}
@@ -391,6 +771,7 @@ export function RecordsView({
               </p>
             </div>
           </button>
+          </div>
         </div>
       )}
 

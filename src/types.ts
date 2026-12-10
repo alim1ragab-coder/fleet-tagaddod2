@@ -180,6 +180,7 @@ export interface AppState {
 
 export interface LabSampleResult {
   clientName: string;
+  vehicleType?: string;
   emptyWeight: number;
   beforeBoil: number;
   afterBoil: number;

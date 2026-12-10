@@ -1,5 +1,6 @@
 import {useMemo, useState} from 'react';
 import {
+  AlertTriangle,
   Building2,
   Calendar,
   Coins,
@@ -9,7 +10,7 @@ import {
   Upload,
   UserCheck,
 } from 'lucide-react';
-import {Account, ClientLocation, QueuedMutation, Trip} from '../types';
+import {Account, ClientLocation, ExtraDay, QueuedMutation, Trip} from '../types';
 import {
   formatTimestamp,
   getTodayDateString,
@@ -308,6 +309,10 @@ interface ExtraDayFormViewProps {
   user: Account;
   isAdmin: boolean;
   accounts: Account[];
+  extraDays: ExtraDay[];
+  recordsSyncReady: boolean;
+  currentUserQueue: QueuedMutation[];
+  onFetchAllExtraDays?: (from: string, to: string) => Promise<ExtraDay[]>;
   onEnqueueExtraDay: (payload: {
     date: string;
     reason: string;
@@ -323,6 +328,10 @@ export function ExtraDayFormView({
   user,
   isAdmin,
   accounts,
+  extraDays,
+  recordsSyncReady,
+  currentUserQueue,
+  onFetchAllExtraDays,
   onEnqueueExtraDay,
   onToast,
 }: ExtraDayFormViewProps) {
@@ -333,6 +342,37 @@ export function ExtraDayFormView({
   const [busy, setBusy] = useState(false);
 
   const reps = isAdmin ? accounts : [user];
+  const targetPhone = isAdmin ? repPhone || user.phone : user.phone;
+  const normalizedTargetPhone = normalizePhone(targetPhone);
+  const selectedRepName =
+    reps.find((acc) => normalizePhone(acc.phone) === normalizedTargetPhone)?.name?.trim() || '';
+
+  const matchesExtraRecord = (item: ExtraDay, targetDate: string) => {
+    if (String(item.date || '').trim() !== targetDate) return false;
+    if (item.ownerPhone) {
+      return normalizePhone(item.ownerPhone) === normalizedTargetPhone;
+    }
+    return Boolean(selectedRepName && String(item.repName || '').trim() === selectedRepName);
+  };
+
+  const hasDuplicateExtraForDate = useMemo(() => {
+    if (!date) return false;
+    const queuedMatch = currentUserQueue.some(
+      (item) =>
+        item.action === 'add_extra_day' &&
+        (item.status === 'queued' || item.status === 'failed') &&
+        String(item.payload?.date || '').trim() === date &&
+        normalizePhone(item.payload?.repPhone || item.userPhone) === normalizedTargetPhone
+    );
+    if (queuedMatch) return true;
+    return extraDays.some((item) => {
+      if (String(item.date || '').trim() !== date) return false;
+      if (item.ownerPhone) {
+        return normalizePhone(item.ownerPhone) === normalizedTargetPhone;
+      }
+      return Boolean(selectedRepName && String(item.repName || '').trim() === selectedRepName);
+    });
+  }, [date, currentUserQueue, normalizedTargetPhone, extraDays, selectedRepName]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -340,13 +380,36 @@ export function ExtraDayFormView({
       onToast('أدخل تاريخ اليوم وسبب التكليف.', 'warning');
       return;
     }
+    if (hasDuplicateExtraForDate) {
+      onToast(
+        'تم تسجيل يوم عمل إضافي لهذا المندوب في هذا التاريخ بالفعل. اختر تاريخًا آخر.',
+        'warning',
+        6000
+      );
+      return;
+    }
     setBusy(true);
     try {
+      if (navigator.onLine && onFetchAllExtraDays && recordsSyncReady) {
+        try {
+          const serverExtraForDate = await onFetchAllExtraDays(date, date);
+          if (serverExtraForDate.some((item) => matchesExtraRecord(item, date))) {
+            onToast(
+              'تم تسجيل يوم عمل إضافي لهذا المندوب في هذا التاريخ بالفعل. اختر تاريخًا آخر.',
+              'warning',
+              6000
+            );
+            return;
+          }
+        } catch {
+          // Proceed with local/page check if remote lookup fails
+        }
+      }
       const proof = await readProofImage(proofFile);
       const ok = onEnqueueExtraDay({
         date,
         reason: reason.trim(),
-        repPhone: isAdmin ? repPhone || user.phone : user.phone,
+        repPhone: targetPhone,
         proofData: proof.dataUrl,
         proofName: proof.name,
         proofType: proof.type,
@@ -401,6 +464,14 @@ export function ExtraDayFormView({
               onChange={(e) => setDate(e.target.value)}
               className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
             />
+            {hasDuplicateExtraForDate && (
+              <p className="p-2 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-[11px] font-extrabold text-red-700 dark:text-red-300 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  مسجل بالفعل يوم إضافي بتاريخ {date} — اختر تاريخًا آخر.
+                </span>
+              </p>
+            )}
           </div>
 
           <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">

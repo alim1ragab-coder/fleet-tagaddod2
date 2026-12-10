@@ -2,6 +2,8 @@ import {useState} from 'react';
 import {AlertCircle, MapPin, Share2} from 'lucide-react';
 import {LabSampleResult} from '../types';
 import {generateAndShareAnalysisImage} from '../utils/canvasShare';
+import {recordFieldSuggestion} from '../utils/suggestionStore';
+import {SmartSuggestionInput} from './FormAssist';
 
 interface AnalysisViewProps {
   repName: string;
@@ -10,6 +12,16 @@ interface AnalysisViewProps {
   onRegisterClientLocation: (clientName: string) => Promise<boolean>;
   onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
 }
+
+const DEFAULT_VEHICLE_TYPES = [
+  'فنطاس 7 طن',
+  'فنطاس 20 طن',
+  'فنطاس 35 طن',
+  'فنطاس 50 طن',
+  'جامبو 6 مكعبات',
+  'جامبو',
+  'دبابه',
+];
 
 const cleanFloat = (v: number) => Math.round((Number(v || 0) + Number.EPSILON) * 1e9) / 1e9;
 
@@ -20,6 +32,7 @@ export function AnalysisView({
   onToast,
 }: AnalysisViewProps) {
   const [clientName, setClientName] = useState('');
+  const [vehicleType, setVehicleType] = useState('');
   const [acids, setAcids] = useState('');
   const [emptyWeight, setEmptyWeight] = useState('');
   const [beforeBoil, setBeforeBoil] = useState('');
@@ -38,6 +51,9 @@ export function AnalysisView({
   };
 
   const validateLabInputs = (): string => {
+    if (!vehicleType.trim()) {
+      return 'من فضلك اختر أو اكتب نوع العربية أولًا (حقل إجباري).';
+    }
     const acidsRaw = acids.trim();
     const emptyRaw = emptyWeight.trim();
     const beforeRaw = beforeBoil.trim();
@@ -105,6 +121,7 @@ export function AnalysisView({
 
     return {
       clientName: resolvedClient,
+      vehicleType: vehicleType.trim(),
       emptyWeight: emptyVal,
       beforeBoil: beforeVal,
       afterBoil: afterVal,
@@ -126,6 +143,7 @@ export function AnalysisView({
       onToast(err, 'error', 5000);
       return;
     }
+    recordFieldSuggestion('analysis:vehicleType', vehicleType.trim());
     setValidationError('');
     setCalculatedResult(computeAnalysis());
     onToast('تم حساب نتائج التحليل.', 'success');
@@ -194,6 +212,7 @@ export function AnalysisView({
 
   const handleClear = () => {
     setClientName('');
+    setVehicleType('');
     setAcids('');
     setEmptyWeight('');
     setBeforeBoil('');
@@ -236,6 +255,26 @@ export function AnalysisView({
             }}
             placeholder="اسم العميل"
             className="w-full px-4 py-3 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+          />
+        </div>
+
+        <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
+          <label htmlFor="analysisVehicleInput" className="block">
+            نوع العربية <span className="text-red-600 dark:text-red-400">*</span>
+          </label>
+          <SmartSuggestionInput
+            id="analysisVehicleInput"
+            fieldKey="analysis:vehicleType"
+            value={vehicleType}
+            onChangeValue={(v) => {
+              setVehicleType(v);
+              setCalculatedResult(null);
+              setValidationError('');
+            }}
+            suggestions={DEFAULT_VEHICLE_TYPES}
+            suggestionLabel="نوع العربية"
+            placeholder="اختر نوع العربية أو اكتب نوعًا جديدًا"
+            className="w-full px-4 py-3 pe-10 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
           />
         </div>
 

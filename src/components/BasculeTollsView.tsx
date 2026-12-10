@@ -197,7 +197,7 @@ export function buildBasculeShareText(entry: {
   basculeItems.forEach((item) => {
     if (item.amount > 0) {
       const name = item.clientName.trim() || 'غير محدد';
-      lines.push(`بسكول العميل ${name} : ${formatMoney(item.amount)} جنيه`);
+      lines.push(`بسكول ${name} : ${formatMoney(item.amount)} جنيه`);
     }
   });
 
@@ -206,7 +206,7 @@ export function buildBasculeShareText(entry: {
       const label = item.label.trim();
       lines.push(
         label
-          ? `كارتات العميل ${label} : ${formatMoney(item.amount)} جنيه`
+          ? `كارتات ${label} : ${formatMoney(item.amount)} جنيه`
           : `كارتات : ${formatMoney(item.amount)} جنيه`
       );
     }
