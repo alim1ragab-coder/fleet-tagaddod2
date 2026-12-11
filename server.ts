@@ -66,22 +66,25 @@ async function startServer() {
     }
   });
 
-  // Serve root static web files directly
-  app.use(
-    express.static(__dirname, {
-      extensions: ['html'],
-      index: 'index.html',
-    })
-  );
-
-  app.get('/{*splat}', (_req, res) => {
-    const indexFile = path.join(__dirname, 'index.html');
-    if (fs.existsSync(indexFile)) {
-      res.sendFile(indexFile);
-    } else {
-      res.status(404).send('index.html not found.');
-    }
-  });
+  if (process.env.NODE_ENV !== 'production') {
+    const {createServer: createViteServer} = await import('vite');
+    const vite = await createViteServer({
+      server: {middlewareMode: true},
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.join(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('/{*splat}', (_req, res) => {
+      const indexFile = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.sendFile(indexFile);
+      } else {
+        res.status(404).send('dist/index.html not found.');
+      }
+    });
+  }
 
   app.listen(port, '0.0.0.0', () => {
     console.log(`TAGADDOD static preview server running at http://0.0.0.0:${port}`);

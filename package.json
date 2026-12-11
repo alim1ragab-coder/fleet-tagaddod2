@@ -6,10 +6,10 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build": "rm -rf dist && mkdir -p dist && cp index.html styles.css app.js analysis.js views.js manifest.json sw.js version.json Code.gs favicon.ico dist/ && cp -r assets dist/",
-    "preview": "tsx server.ts",
-    "clean": "rm -rf dist server.js",
-    "lint": "node --check app.js && node --check analysis.js && node --check views.js"
+    "build": "vite build",
+    "preview": "vite preview",
+    "clean": "rm -rf dist",
+    "lint": "tsc --noEmit"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
