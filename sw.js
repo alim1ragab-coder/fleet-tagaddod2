@@ -1,8 +1,12 @@
 const CACHE_PREFIX = "tagaddod-cache-";
-const CACHE_NAME = "tagaddod-cache-v69";
+const CACHE_NAME = "tagaddod-cache-v70";
 const APP_SHELL = [
   "./",
   "./index.html",
+  "./styles.css",
+  "./app.js",
+  "./analysis.js",
+  "./views.js",
   "./manifest.json"
 ];
 
@@ -38,9 +42,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname.includes("/exec") ||
     url.pathname.startsWith("/api/") ||
     url.pathname.endsWith("/version.json") ||
-    url.pathname.endsWith("/app-update.json") ||
-    url.pathname.includes("/@") ||
-    url.pathname.startsWith("/src/")
+    url.pathname.endsWith("/app-update.json")
   ) {
     return;
   }

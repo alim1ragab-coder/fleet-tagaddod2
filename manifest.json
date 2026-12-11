@@ -12,7 +12,7 @@
   "theme_color": "#6b102e",
   "icons": [
     {
-      "src": "/assets/aistudio/logo_a5e4a73f.PNG",
+      "src": "./assets/aistudio/logo_a5e4a73f.PNG",
       "sizes": "1024x1024",
       "type": "image/png",
       "purpose": "any maskable"
