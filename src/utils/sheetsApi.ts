@@ -206,99 +206,118 @@ export async function apiPost<T = any>(
 ): Promise<T> {
   const reqId = requestId || newRequestId();
   const sendTimeoutMs = opts?.sendTimeoutMs ?? 30000;
-  const maxPollAttempts = opts?.maxPollAttempts ?? 28;
+  const maxPollAttempts = opts?.maxPollAttempts ?? 35;
   const bodyObj = {
     action,
-    ...payload,
+    payload: payload || {},
     token,
     requestId: reqId,
   };
   const bodyStr = JSON.stringify(bodyObj);
 
-  // Try direct Apps Script POST first (GAS returns JSON with redirect:'follow' & text/plain content-type)
+  let sent = false;
+
+  // 1. Prefer server-side /api/sheets relay (avoids CORS/redirect issues inside iFrame/preview)
   try {
-    const directRes = await fetchWithTimeout(
-      APP_CONFIG.sheetUrl,
+    const proxyRes = await fetchWithTimeout(
+      '/api/sheets',
       {
         method: 'POST',
-        headers: {'Content-Type': 'text/plain;charset=utf-8'},
+        headers: {'Content-Type': 'application/json'},
         body: bodyStr,
-        redirect: 'follow',
       },
       sendTimeoutMs
     );
-    const text = await directRes.text();
-    const parsed = JSON.parse(text);
-    if (parsed && typeof parsed === 'object') {
-      if (parsed.ok === false) {
+    const proxyJson = await proxyRes.json().catch(() => null);
+    if (proxyRes.ok) {
+      if (proxyJson && proxyJson.ok === false) {
         throw new ApiRequestError(
-          parsed.error || 'تعذر تنفيذ العملية في Google Sheets.',
-          parsed.code
+          proxyJson.error || 'تعذر تنفيذ العملية في Google Sheets.',
+          proxyJson.code
         );
       }
-      return parsed as T;
+      if (proxyJson && proxyJson.data !== undefined && !proxyJson.sent) {
+        return proxyJson as T;
+      }
+      sent = true;
     }
   } catch (err: any) {
     if (err instanceof ApiRequestError) {
       throw err;
     }
-    // Fallback below if direct CORS POST was blocked or returned non-JSON
+    // Fall back to direct Google Apps Script POST below (e.g., static hosting / offline fallback)
   }
 
-  // Fallback 1: Read actions can go through GET proxy cleanly
-  if (['get_state', 'list_trips', 'list_extra_days'].includes(action)) {
-    const getParams: Record<string, string> = {
-      action,
-      token,
-      requestId: reqId,
-    };
-    Object.entries(payload || {}).forEach(([k, v]) => {
-      if (v !== undefined && v !== null && typeof v !== 'object') {
-        getParams[k] = String(v);
-      }
-    });
-    return apiGet<T>(getParams, sendTimeoutMs);
-  }
-
-  // Fallback 2: Relay via local /api/sheets proxy then poll request status
-  const proxyRes = await fetchWithTimeout(
-    '/api/sheets',
-    {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: bodyStr,
-    },
-    sendTimeoutMs
-  );
-  const proxyJson = await proxyRes.json().catch(() => null);
-  if (!proxyRes.ok || (proxyJson && proxyJson.ok === false)) {
-    throw new ApiRequestError(
-      proxyJson?.error || 'تعذر إرسال الطلب إلى Google Sheets.',
-      proxyJson?.code
-    );
-  }
-  if (proxyJson && proxyJson.data !== undefined && !proxyJson.sent) {
-    return proxyJson as T;
-  }
-
-  // Poll GAS for confirmation of requestId
-  for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
-    await sleep(attempt < 4 ? 700 : 1200);
+  // 2. Fallback to direct Apps Script POST if /api/sheets relay did not handle it
+  if (!sent) {
     try {
-      const check = await apiGet<any>(
-        {action: 'check_request', requestId: reqId, token},
-        15000
+      const directRes = await fetchWithTimeout(
+        APP_CONFIG.sheetUrl,
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'text/plain;charset=utf-8'},
+          body: bodyStr,
+          redirect: 'follow',
+        },
+        sendTimeoutMs
       );
-      if (check?.found === true || check?.completed === true) {
-        if (check.ok === false) {
-          throw new ApiRequestError(check.error || 'فشل تنفيذ الطلب.', check.code);
+      const text = await directRes.text();
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.ok === false) {
+            throw new ApiRequestError(
+              parsed.error || 'تعذر تنفيذ العملية في Google Sheets.',
+              parsed.code
+            );
+          }
+          if (!parsed.pending) {
+            return parsed as T;
+          }
         }
-        return check as T;
+      } catch (jsonErr: any) {
+        if (jsonErr instanceof ApiRequestError) throw jsonErr;
+        // GAS returns plain text "OK" after 302 redirect; continue to action=result polling
       }
-    } catch (pollErr: any) {
-      if (pollErr instanceof ApiRequestError && pollErr.code !== 'PENDING') {
-        throw pollErr;
+      sent = true;
+    } catch (directErr: any) {
+      if (directErr instanceof ApiRequestError) {
+        throw directErr;
       }
+      // Last-resort no-cors POST so request reaches GAS even if response is opaque
+      await fetchWithTimeout(
+        APP_CONFIG.sheetUrl,
+        {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: {'Content-Type': 'text/plain;charset=utf-8'},
+          body: bodyStr,
+        },
+        sendTimeoutMs
+      );
+      sent = true;
+    }
+  }
+
+  if (!sent) {
+    throw new Error('تعذر إرسال الطلب إلى Google Sheets.');
+  }
+
+  // 3. Poll Google Apps Script doGet?action=result&requestId=... until response is ready
+  for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
+    await sleep(attempt < 4 ? 450 : 900);
+    const check = await apiGet<any>({action: 'result', requestId: reqId}, 15000);
+    if (check && check.pending === true) {
+      continue;
+    }
+    if (check && typeof check === 'object') {
+      if (check.ok === false) {
+        throw new ApiRequestError(
+          check.error || 'تعذر تنفيذ العملية في Google Sheets.',
+          check.code
+        );
+      }
+      return check as T;
     }
   }
 
