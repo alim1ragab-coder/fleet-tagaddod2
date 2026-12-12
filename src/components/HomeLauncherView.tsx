@@ -106,39 +106,38 @@ export function HomeLauncherView({
             <p className="text-xs sm:text-sm text-white/85 leading-relaxed max-w-xl">
               {user
                 ? 'إدارة متكاملة لتحليل العينات، تقفيل اليوم، العهدة والبسكول، بدل السفر ومواقع العملاء.'
-                : 'سجّل الدخول برقمك للوصول إلى تحليل العينات وكافة خدمات الأسطول.'}
+                : 'ابدأ فحص عينة الزيت مباشرة أو سجّل الدخول برقمك للوصول إلى كافة خدمات الأسطول.'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => onOpenTab('analysisTab')}
+              className="px-5 py-3 min-h-[46px] text-sm font-extrabold text-[#1E171A] bg-amber-400 hover:bg-amber-300 rounded-2xl inline-flex items-center gap-2 whitespace-nowrap shadow-sm active:scale-[0.98] transition-all"
+            >
+              <OilBeakerIcon className="w-4 h-4 text-[#6b102e]" />
+              <span>تحليل عينة زيت</span>
+            </button>
+
             {!user ? (
               <button
                 type="button"
                 onClick={onOpenLogin}
-                className="px-5 py-3 min-h-[46px] text-sm font-extrabold text-[#1E171A] bg-amber-400 hover:bg-amber-300 rounded-2xl inline-flex items-center gap-2 whitespace-nowrap shadow-sm active:scale-[0.98] transition-all"
+                className="px-5 py-3 min-h-[46px] text-sm font-extrabold text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-2xl inline-flex items-center gap-2 whitespace-nowrap active:scale-[0.98] transition-all"
               >
-                <LogIn className="w-4 h-4 text-[#6b102e]" />
+                <LogIn className="w-4 h-4" />
                 <span>تسجيل الدخول</span>
               </button>
             ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onOpenTab('analysisTab')}
-                  className="px-5 py-3 min-h-[46px] text-sm font-extrabold text-[#1E171A] bg-amber-400 hover:bg-amber-300 rounded-2xl inline-flex items-center gap-2 whitespace-nowrap shadow-sm active:scale-[0.98] transition-all"
-                >
-                  <OilBeakerIcon className="w-4 h-4 text-[#6b102e]" />
-                  <span>تحليل عينة زيت</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenTab('dailyClosingTab')}
-                  className="px-5 py-3 min-h-[46px] text-sm font-extrabold text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-2xl inline-flex items-center gap-2 whitespace-nowrap active:scale-[0.98] transition-all"
-                >
-                  <DailyClosingIcon className="w-4 h-4 text-amber-300" />
-                  <span>تقفيل اليوم</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => onOpenTab('dailyClosingTab')}
+                className="px-5 py-3 min-h-[46px] text-sm font-extrabold text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-2xl inline-flex items-center gap-2 whitespace-nowrap active:scale-[0.98] transition-all"
+              >
+                <DailyClosingIcon className="w-4 h-4 text-amber-300" />
+                <span>تقفيل اليوم</span>
+              </button>
             )}
           </div>
         </div>

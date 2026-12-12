@@ -13,10 +13,11 @@ const SHEET_URL =
 async function startServer() {
   const app = express();
   const port = Number(process.env.PORT || 3000);
+  const isProd = process.env.NODE_ENV === 'production';
 
   app.use(express.json({limit: '15mb'}));
 
-  // Proxy optional for Google Apps Script in local/iframe preview
+  // Server-side proxy for Google Apps Script to avoid iframe/CSP/JSONP issues in preview & web
   app.get('/api/sheets', async (req, res) => {
     try {
       const params = new URLSearchParams();
@@ -32,18 +33,26 @@ async function startServer() {
       const upstream = await fetch(targetUrl, {
         method: 'GET',
         redirect: 'follow',
-        headers: {Accept: 'application/json, text/plain, */*'},
+        headers: {
+          Accept: 'application/json, text/plain, */*',
+        },
       });
       const text = await upstream.text();
       try {
         const json = JSON.parse(text);
         res.status(upstream.ok ? 200 : upstream.status).json(json);
       } catch {
-        res.status(502).json({ok: false, error: 'استجابة غير صالحة من Google Apps Script.'});
+        res.status(502).json({
+          ok: false,
+          error: 'استجابة غير صالحة من Google Apps Script.',
+        });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      res.status(502).json({ok: false, error: `تعذر الاتصال بخدمة Google Sheets: ${msg}`});
+      res.status(502).json({
+        ok: false,
+        error: `تعذر الاتصال بخدمة Google Sheets: ${msg}`,
+      });
     }
   });
 
@@ -52,21 +61,30 @@ async function startServer() {
       const bodyStr = JSON.stringify(req.body || {});
       const upstream = await fetch(SHEET_URL, {
         method: 'POST',
-        headers: {'Content-Type': 'text/plain;charset=utf-8'},
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+        },
         body: bodyStr,
         redirect: 'follow',
       });
+      // Google Apps Script doPost returns 302 -> 200 "OK"
       if (!upstream.ok && upstream.status >= 400) {
-        return res.status(502).json({ok: false, error: `Google Sheets HTTP ${upstream.status}`});
+        return res.status(502).json({
+          ok: false,
+          error: `Google Sheets HTTP ${upstream.status}`,
+        });
       }
       return res.json({ok: true, sent: true});
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      return res.status(502).json({ok: false, error: `تعذر الإرسال إلى Google Sheets: ${msg}`});
+      return res.status(502).json({
+        ok: false,
+        error: `تعذر الإرسال إلى Google Sheets: ${msg}`,
+      });
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (!isProd) {
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
       server: {middlewareMode: true},
@@ -74,20 +92,20 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.join(__dirname, 'dist');
+    const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
     app.get('/{*splat}', (_req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
         res.sendFile(indexFile);
       } else {
-        res.status(404).send('dist/index.html not found.');
+        res.status(404).send('Build output not found.');
       }
     });
   }
 
   app.listen(port, '0.0.0.0', () => {
-    console.log(`TAGADDOD static preview server running at http://0.0.0.0:${port}`);
+    console.log(`TAGADDOD Fleet server running at http://0.0.0.0:${port}`);
   });
 }
 
