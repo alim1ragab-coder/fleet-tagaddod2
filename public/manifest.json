@@ -1,0 +1,18 @@
+{
+  "name": "مشغلي الحركة | TAGADDOD",
+  "short_name": "TAGADDOD",
+  "description": "إدارة حركة TAGADDOD والرحلات وبدل السفر وتحاليل العملاء",
+  "start_url": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#EEF0F4",
+  "theme_color": "#6b102e",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    }
+  ]
+}
