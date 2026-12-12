@@ -91,7 +91,7 @@ import {
   syncSheetUrlSessionScope,
 } from './utils/sheetsApi';
 
-const BRAND_LOGO_URL = '/assets/logo_tagaddod.jpg';
+const BRAND_LOGO_URL = '/assets/aistudio/logo_a5e4a73f.PNG';
 
 const EMPTY_STATE: AppState = {
   user: null,
