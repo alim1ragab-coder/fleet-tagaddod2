@@ -12,10 +12,8 @@ import {
   ClientGpsIcon,
   DailyClosingIcon,
   DispatchSendIcon,
-  ExtraShiftIcon,
   FleetAdminIcon,
   OilBeakerIcon,
-  RecordsLedgerIcon,
   RouteAllowanceIcon,
   SettlementWalletIcon,
   TankerTruckIcon,
@@ -41,14 +39,14 @@ interface HomeLauncherViewProps {
 const HERO_TAGADDOD_IMG = '/src/assets/images/hero_tagaddod_modern_1796929705765.jpg';
 
 const TILE_IMAGES = {
-  analysis: '/assets/tiles/exact_oil_analysis.png',
-  dailyClosing: '/assets/tiles/exact_daily_closing.png',
-  basculeTolls: '/assets/tiles/exact_bascule_tolls.png',
-  travelTrips: '/assets/tiles/exact_travel_trips.png',
-  clientGps: '/assets/tiles/exact_client_gps.png',
-  extraDay: '/assets/tiles/exact_extra_day.png',
-  records: '/assets/tiles/exact_records.png',
-  settlement: '/assets/tiles/exact_settlement.png',
+  analysis: '/assets/tiles/card_analysis.png',
+  dailyClosing: '/assets/tiles/card_closing.png',
+  basculeTolls: '/assets/tiles/card_bascule.png',
+  travelTrips: '/assets/tiles/card_trips.png',
+  clientGps: '/assets/tiles/card_gps.png',
+  extraDay: '/assets/tiles/card_extra.png',
+  records: '/assets/tiles/card_records.png',
+  settlement: '/assets/tiles/card_settlement.png',
 };
 
 export function HomeLauncherView({
@@ -58,6 +56,7 @@ export function HomeLauncherView({
   queuedPendingCount,
   queuedFailedCount,
   offlineItems = [],
+  online,
   onSyncQueueNow,
   onOpenTab,
   onOpenLogin,
@@ -254,7 +253,7 @@ export function HomeLauncherView({
         </section>
       )}
 
-      {/* Exact Illustrated 4x2 Service Grid */}
+      {/* Full-Bleed Bright Minimalist Illustrated Service Grid */}
       <section className="space-y-3.5">
         <div className="flex items-baseline justify-between px-1">
           <h2 className="text-base sm:text-lg font-extrabold text-[#1E171A] dark:text-[#F5F2F0]">
@@ -265,14 +264,16 @@ export function HomeLauncherView({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-4">
           <IllustratedServiceTile
             title="تحليل العينات"
             subtitle="حساب الجودة والخصم"
             imageSrc={TILE_IMAGES.analysis}
-            imageAlt="تحليل العينات"
-            borderStyle="border-[#CBD5E1] hover:border-[#0B2D4D] dark:border-[#334155]"
-            fallbackIcon={<OilBeakerIcon className="w-12 h-12 text-[#0B2D4D]" />}
+            imageAlt="تحليل عينات الزيت"
+            borderStyle="border-[#CBD5E1] hover:border-[#0F2942] dark:border-[#475569]"
+            titleClass="text-[#0F2942] dark:text-slate-100"
+            fallbackBg="bg-slate-50"
+            fallbackIcon={<OilBeakerIcon className="w-12 h-12 text-[#0F2942]" />}
             onClick={() => onOpenTab('analysisTab')}
           />
 
@@ -280,9 +281,11 @@ export function HomeLauncherView({
             title="تقفيل اليوم"
             subtitle="الفاتورة والكمية"
             imageSrc={TILE_IMAGES.dailyClosing}
-            imageAlt="تقفيل اليوم"
-            borderStyle="border-[#E2D4C0] hover:border-[#9A3412] dark:border-[#5C4433]"
-            fallbackIcon={<DailyClosingIcon className="w-12 h-12 text-[#9A3412]" />}
+            imageAlt="تقفيل اليوم والفاتورة"
+            borderStyle="border-[#E2D4C0] hover:border-[#9E3D07] dark:border-[#7C5338]"
+            titleClass="text-[#0F2942] dark:text-orange-100"
+            fallbackBg="bg-orange-50"
+            fallbackIcon={<DailyClosingIcon className="w-12 h-12 text-[#9E3D07]" />}
             onClick={() => onOpenTab('dailyClosingTab')}
           />
 
@@ -290,8 +293,10 @@ export function HomeLauncherView({
             title="البسكول والكارتات"
             subtitle="الميزان وإيصالات الطريق"
             imageSrc={TILE_IMAGES.basculeTolls}
-            imageAlt="البسكول والكارتات"
-            borderStyle="border-[#BCE8D6] hover:border-[#047857] dark:border-[#1E4D3B]"
+            imageAlt="ميزان البسكول والكارتات"
+            borderStyle="border-[#BCE8D6] hover:border-[#047857] dark:border-emerald-800/75"
+            titleClass="text-[#0F2942] dark:text-emerald-100"
+            fallbackBg="bg-emerald-50"
             fallbackIcon={<BasculeTollIcon className="w-12 h-12 text-[#047857]" />}
             onClick={() => onOpenTab('basculeTollsTab')}
           />
@@ -300,8 +305,10 @@ export function HomeLauncherView({
             title="بدل السفر"
             subtitle="الرحلات والمحافظات"
             imageSrc={TILE_IMAGES.travelTrips}
-            imageAlt="بدل السفر"
-            borderStyle="border-[#BAE6FD] hover:border-[#0369A1] dark:border-[#1E4968]"
+            imageAlt="رحلات بدل السفر"
+            borderStyle="border-[#BAE6FD] hover:border-[#0369A1] dark:border-sky-800/75"
+            titleClass="text-[#0F2942] dark:text-sky-100"
+            fallbackBg="bg-sky-50"
             fallbackIcon={<RouteAllowanceIcon className="w-12 h-12 text-[#0369A1]" />}
             onClick={() => onOpenTab('newTripTab')}
           />
@@ -310,9 +317,11 @@ export function HomeLauncherView({
             title="مواقع العملاء"
             subtitle="دليل خرائط GPS"
             imageSrc={TILE_IMAGES.clientGps}
-            imageAlt="مواقع العملاء"
-            borderStyle="border-[#99F6E4] hover:border-[#0F766E] dark:border-[#1B4D47]"
-            fallbackIcon={<ClientGpsIcon className="w-12 h-12 text-[#0F766E]" />}
+            imageAlt="خريطة مواقع العملاء GPS"
+            borderStyle="border-[#99F6E4] hover:border-[#0D9488] dark:border-teal-800/75"
+            titleClass="text-[#0F2942] dark:text-teal-100"
+            fallbackBg="bg-teal-50"
+            fallbackIcon={<ClientGpsIcon className="w-12 h-12 text-[#0D9488]" />}
             onClick={() => onOpenTab('locationsTab')}
           />
 
@@ -321,8 +330,10 @@ export function HomeLauncherView({
             subtitle="تسجيل ومراجعة"
             imageSrc={TILE_IMAGES.extraDay}
             imageAlt="يوم عمل إضافي"
-            borderStyle="border-[#FDE68A] hover:border-[#B45309] dark:border-[#634A1B]"
-            fallbackIcon={<ExtraShiftIcon className="w-12 h-12 text-[#B45309]" />}
+            borderStyle="border-[#FDE68A] hover:border-[#B45309] dark:border-amber-800/75"
+            titleClass="text-[#0F2942] dark:text-amber-100"
+            fallbackBg="bg-amber-50"
+            fallbackIcon={<DailyClosingIcon className="w-12 h-12 text-[#B45309]" />}
             onClick={() => onOpenTab('extraDayTab')}
           />
 
@@ -334,10 +345,12 @@ export function HomeLauncherView({
                 : 'سجل الرحلات الشهري'
             }
             imageSrc={TILE_IMAGES.records}
-            imageAlt="السجلات"
-            borderStyle="border-[#C7D2FE] hover:border-[#4338CA] dark:border-[#313B73]"
+            imageAlt="سجل الرحلات الشهري"
+            borderStyle="border-[#C7D2FE] hover:border-[#3730A3] dark:border-indigo-800/75"
+            titleClass="text-[#0F2942] dark:text-indigo-100"
             badgeCount={isAdmin ? pendingExtraCount : 0}
-            fallbackIcon={<RecordsLedgerIcon className="w-12 h-12 text-[#4338CA]" />}
+            fallbackBg="bg-indigo-50"
+            fallbackIcon={<RouteAllowanceIcon className="w-12 h-12 text-[#3730A3]" />}
             onClick={() => onOpenTab('recordsTab')}
           />
 
@@ -345,8 +358,10 @@ export function HomeLauncherView({
             title="تسوية العهدة"
             subtitle="المصروفات والإكراميات"
             imageSrc={TILE_IMAGES.settlement}
-            imageAlt="تسوية العهدة"
-            borderStyle="border-[#A7F3D0] hover:border-[#047857] dark:border-[#1D4E3B]"
+            imageAlt="تسوية العهدة والمصروفات"
+            borderStyle="border-[#A7F3D0] hover:border-[#047857] dark:border-emerald-800/75"
+            titleClass="text-[#0F2942] dark:text-emerald-100"
+            fallbackBg="bg-emerald-50"
             fallbackIcon={<SettlementWalletIcon className="w-12 h-12 text-[#047857]" />}
             onClick={() => onOpenTab('settlementTab')}
           />
@@ -403,15 +418,19 @@ function IllustratedServiceTile({
   imageSrc,
   imageAlt,
   borderStyle,
+  titleClass,
+  fallbackBg = 'bg-slate-50',
   fallbackIcon,
   badgeCount = 0,
   onClick,
 }: {
   title: string;
   subtitle: string;
-  imageSrc: string;
+  imageSrc?: string;
   imageAlt?: string;
   borderStyle: string;
+  titleClass: string;
+  fallbackBg?: string;
   fallbackIcon?: React.ReactNode;
   badgeCount?: number;
   onClick: () => void;
@@ -422,38 +441,38 @@ function IllustratedServiceTile({
     <button
       type="button"
       onClick={onClick}
-      className={`group relative rounded-[20px] border-[1.5px] overflow-hidden flex flex-col text-center shadow-[0_2px_10px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all bg-white dark:bg-[#171315] ${borderStyle}`}
+      className={`group relative rounded-[20px] border-2 overflow-hidden flex flex-col justify-between text-center shadow-xs hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all bg-white dark:bg-[#171315] ${borderStyle}`}
     >
-      {/* Top 4:3 exact crisp illustration */}
-      <div className="relative w-full aspect-[4/3] bg-white dark:bg-[#1B1719] overflow-hidden pointer-events-none select-none">
-        {!imgFailed ? (
+      {/* Badge for unread admin items */}
+      {badgeCount > 0 && (
+        <span className="absolute top-2.5 end-2.5 z-20 px-1.5 min-w-[22px] h-5 text-[10px] font-extrabold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center shadow ring-2 ring-white dark:ring-[#171315]">
+          {badgeCount > 99 ? '99+' : badgeCount}
+        </span>
+      )}
+
+      {/* High-resolution crisp illustration area */}
+      <div className="w-full aspect-[245/183] bg-white dark:bg-[#171315] overflow-hidden pointer-events-none select-none flex items-center justify-center">
+        {imageSrc && !imgFailed ? (
           <img
             src={imageSrc}
             alt={imageAlt || title}
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover scale-[1.02] transition-transform duration-300 group-hover:scale-[1.06] dark:brightness-95"
+            className="w-full h-full object-contain bg-white transition-transform duration-300 group-hover:scale-[1.03] dark:brightness-95"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center bg-[#F8FAFC] dark:bg-[#1E191B]">
+          <div className={`w-full h-full flex items-center justify-center ${fallbackBg}`}>
             {fallbackIcon}
           </div>
         )}
-
-        {/* Unread badge on top-start corner in RTL (away from top-left artwork badge) */}
-        {badgeCount > 0 && (
-          <span className="absolute top-2.5 start-2.5 z-20 px-1.5 min-w-[22px] h-5 text-[10px] font-extrabold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center shadow ring-2 ring-white dark:ring-[#171315]">
-            {badgeCount > 99 ? '99+' : badgeCount}
-          </span>
-        )}
       </div>
 
-      {/* Crisp Footer Title & Subtitle */}
-      <div className="w-full px-2.5 py-3 sm:py-3.5 border-t border-[#EFEAE3] dark:border-[#2C2428] bg-gradient-to-b from-white to-[#FAF8F5] dark:from-[#171315] dark:to-[#120E10]">
-        <h3 className="text-sm sm:text-[15px] font-extrabold leading-snug text-[#0F2A3D] dark:text-[#F5F2F0]">
+      {/* Clean crisp footer label matching screenshot */}
+      <div className="w-full px-2.5 py-2.5 sm:py-3 border-t border-[#EFEAE3] dark:border-[#2C2428] bg-white dark:bg-[#171315]">
+        <h3 className={`text-sm sm:text-[15px] font-extrabold leading-snug ${titleClass}`}>
           {title}
         </h3>
-        <p className="text-[11px] font-bold text-[#64748B] dark:text-[#A89E96] truncate mt-0.5">
+        <p className="text-[11px] font-bold text-[#64748B] dark:text-[#C9BFC4] truncate mt-0.5">
           {subtitle}
         </p>
       </div>

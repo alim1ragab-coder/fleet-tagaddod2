@@ -164,11 +164,16 @@ export interface DispatchRecord {
   id: string;
   date: string;
   vehicleNumber: string;
+  vehicleType?: string;
   driverName?: string;
+  driverPhone?: string;
   repPhone?: string;
   repName?: string;
   clientName?: string;
   place?: string;
+  routeFrom?: string;
+  routeTo?: string;
+  message?: string;
   notes?: string;
   createdAt?: string;
   timestamp?: string;

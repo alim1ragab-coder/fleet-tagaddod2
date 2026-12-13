@@ -55,14 +55,13 @@ export function AnalysisView({
       return 'من فضلك اختر أو اكتب نوع العربية أولًا (حقل إجباري).';
     }
     const acidsRaw = acids.trim();
+    if (!acidsRaw) {
+      return 'من فضلك أدخل نسبة الأحماض (%) أولًا (حقل إجباري).';
+    }
     const emptyRaw = emptyWeight.trim();
     const beforeRaw = beforeBoil.trim();
     const afterRaw = afterBoil.trim();
     const sedimentRaw = sedimentWeight.trim();
-
-    if (!acidsRaw) {
-      return 'من فضلك أدخل نسبة الأحماض أولًا (حقل إجباري).';
-    }
 
     const acidsVal = toNum(acids);
     const emptyVal = toNum(emptyWeight);
@@ -73,7 +72,7 @@ export function AnalysisView({
     if ([acidsVal, emptyVal, beforeVal, afterVal, sedimentVal].some((v) => v < 0)) {
       return 'لا يمكن إدخال قيم سالبة في الأوزان أو الأحماض.';
     }
-    if (acidsVal > 100) {
+    if (acidsRaw && acidsVal > 100) {
       return 'نسبة الأحماض غير منطقية (يجب أن تكون بين 0% و 100%).';
     }
     if (!emptyRaw || !beforeRaw) {
@@ -290,18 +289,17 @@ export function AnalysisView({
             type="number"
             inputMode="decimal"
             min="0"
-            max="100"
             step="any"
-            required
             dir="ltr"
+            required
             value={acids}
             onChange={(e) => {
               setAcids(e.target.value);
               setCalculatedResult(null);
               setValidationError('');
             }}
-            placeholder="إجباري"
-            className="w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-left text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+            placeholder="0"
+            className="w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-left text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
           />
         </label>
       </div>

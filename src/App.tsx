@@ -1493,9 +1493,6 @@ function AppContent() {
         }
       }
       if (!activeUser) {
-        if (tab === 'analysisTab') {
-          showToast('سجّل الدخول أولًا لفتح صفحة التحليل.', 'warning');
-        }
         setView('auth');
         return;
       }
@@ -2530,18 +2527,17 @@ function AppContent() {
                     onToast={showToast}
                   />
                 ) : (
-                  <div className="max-w-md mx-auto p-6 rounded-2xl bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] text-center space-y-3 shadow-xs">
-                    <p className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                      صفحة التحليل متاحة بعد تسجيل الدخول فقط.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setView('auth')}
-                      className="px-5 py-2.5 text-sm font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] rounded-xl"
-                    >
-                      تسجيل الدخول
-                    </button>
-                  </div>
+                  <LoginView
+                    accounts={state.accounts}
+                    loginBusy={loginBusy}
+                    firstLoginMode={firstLoginMode}
+                    onLogin={handleLogin}
+                    onCancel={() => {
+                      setView('app');
+                      setActiveTab('homeTab');
+                    }}
+                    onResetFirstLogin={() => setFirstLoginMode(false)}
+                  />
                 ))}
 
               {activeTab === 'dailyClosingTab' && (
