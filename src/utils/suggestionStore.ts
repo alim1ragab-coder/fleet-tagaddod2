@@ -1,230 +1,82 @@
-import {useEffect, useMemo, useState} from 'react';
+const STORAGE_KEY = 'tagaddod_smart_suggestions_v1';
 
-const STORAGE_KEY = 'tagaddod_field_suggestions_v1';
-
-interface TermStat {
-  label: string;
-  count: number;
-  updatedAt: number;
+interface SuggestionStoreData {
+  counts: Record<string, Record<string, number>>;
+  dismissed: Record<string, string[]>;
 }
 
-interface FieldSuggestionBucket {
-  terms: Record<string, TermStat>;
-  /**
-   * Maps normalized term -> historical occurrence count at dismissal time.
-   * Any term present here is hidden until explicitly recorded again in THIS field.
-   */
-  dismissed: Record<string, number>;
-}
-
-type SuggestionStoreShape = Record<string, FieldSuggestionBucket>;
-
-export function normalizeSuggestionTerm(value: string): string {
-  return String(value || '')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLocaleLowerCase('ar-EG');
-}
-
-function cleanLabel(value: string): string {
-  return String(value || '').trim().replace(/\s+/g, ' ');
-}
-
-function readStore(): SuggestionStoreShape {
-  if (typeof window === 'undefined') return {};
+function readStore(): SuggestionStoreData {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-      return raw as SuggestionStoreShape;
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (parsed && typeof parsed === 'object') {
+      return {
+        counts: parsed.counts && typeof parsed.counts === 'object' ? parsed.counts : {},
+        dismissed:
+          parsed.dismissed && typeof parsed.dismissed === 'object' ? parsed.dismissed : {},
+      };
     }
   } catch {
-    // Ignore corrupt localStorage data
+    // Ignore parse errors
   }
-  return {};
+  return {counts: {}, dismissed: {}};
 }
 
-function writeStore(next: SuggestionStoreShape): void {
-  if (typeof window === 'undefined') return;
+function writeStore(data: SuggestionStoreData): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch {
-    // Ignore storage quota failures
+    // Ignore storage quota errors
   }
 }
 
-const listeners = new Set<() => void>();
-
-function notifyListeners() {
-  listeners.forEach((fn) => {
-    try {
-      fn();
-    } catch {
-      // Ignore subscriber errors
-    }
-  });
-}
-
-export function subscribeSuggestionStore(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-/**
- * Records an active submission/usage of a value in a SPECIFIC field only.
- * Un-dismisses that value in this field (if previously deleted) and increments its frequency count.
- */
-export function recordFieldSuggestion(fieldKey: string, rawValue: string): void {
-  if (!fieldKey) return;
-  const label = cleanLabel(rawValue);
-  const norm = normalizeSuggestionTerm(label);
-  if (!norm) return;
-
+export function recordFieldSuggestion(fieldKey: string, value: string): void {
+  const clean = String(value || '').trim();
+  if (!fieldKey || !clean) return;
   const store = readStore();
-  const bucket: FieldSuggestionBucket = store[fieldKey] || {terms: {}, dismissed: {}};
-  const prev = bucket.terms[norm];
-
-  // Clear dismissal ONLY in this field because user actively submitted with it here again
-  if (bucket.dismissed && Object.prototype.hasOwnProperty.call(bucket.dismissed, norm)) {
-    delete bucket.dismissed[norm];
+  if (!store.counts[fieldKey]) store.counts[fieldKey] = {};
+  store.counts[fieldKey][clean] = (store.counts[fieldKey][clean] || 0) + 1;
+  if (Array.isArray(store.dismissed[fieldKey])) {
+    store.dismissed[fieldKey] = store.dismissed[fieldKey].filter((v) => v !== clean);
   }
-
-  bucket.terms[norm] = {
-    label,
-    count: (prev?.count || 0) + 1,
-    updatedAt: Date.now(),
-  };
-
-  store[fieldKey] = bucket;
   writeStore(store);
-  notifyListeners();
 }
 
-/**
- * Dismisses a suggestion from a SPECIFIC field ONLY.
- * It will remain hidden (even if present in older history/defaults) until
- * someone explicitly submits/saves a record with that value inside THIS field again.
- */
-export function dismissFieldSuggestion(
+export function dismissFieldSuggestion(fieldKey: string, value: string): void {
+  const clean = String(value || '').trim();
+  if (!fieldKey || !clean) return;
+  const store = readStore();
+  if (!store.dismissed[fieldKey]) store.dismissed[fieldKey] = [];
+  if (!store.dismissed[fieldKey].includes(clean)) {
+    store.dismissed[fieldKey].push(clean);
+  }
+  if (store.counts[fieldKey]) {
+    delete store.counts[fieldKey][clean];
+  }
+  writeStore(store);
+}
+
+export function getRankedFieldSuggestions(
   fieldKey: string,
-  rawValue: string,
-  historicalCount = 0
-): void {
-  if (!fieldKey) return;
-  const norm = normalizeSuggestionTerm(rawValue);
-  if (!norm) return;
-
+  defaults: string[] = []
+): string[] {
   const store = readStore();
-  const bucket: FieldSuggestionBucket = store[fieldKey] || {terms: {}, dismissed: {}};
+  const dismissed = new Set(store.dismissed[fieldKey] || []);
+  const learnedCounts = store.counts[fieldKey] || {};
 
-  if (bucket.terms && Object.prototype.hasOwnProperty.call(bucket.terms, norm)) {
-    delete bucket.terms[norm];
-  }
-  if (!bucket.dismissed) bucket.dismissed = {};
-  bucket.dismissed[norm] = Math.max(0, Number(historicalCount) || 0);
-
-  store[fieldKey] = bucket;
-  writeStore(store);
-  notifyListeners();
-}
-
-export interface RankedSuggestionItem {
-  label: string;
-  norm: string;
-  score: number;
-  localCount: number;
-  historicalCount: number;
-  updatedAt: number;
-}
-
-/**
- * Merges candidate strings (preserving duplicate counts from records!) with field-local counts,
- * filters out dismissed terms for this field, and ranks strictly from most-used to least-used.
- */
-export function rankFieldSuggestions(
-  fieldKey: string | undefined,
-  candidates: string[]
-): RankedSuggestionItem[] {
-  const store = fieldKey ? readStore() : {};
-  const bucket: FieldSuggestionBucket | undefined = fieldKey ? store[fieldKey] : undefined;
-  const dismissed = bucket?.dismissed || {};
-  const localTerms = bucket?.terms || {};
-
-  const map = new Map<
-    string,
-    {
-      label: string;
-      historicalCount: number;
-      firstOrder: number;
-    }
-  >();
-
-  candidates.forEach((raw, idx) => {
-    const label = cleanLabel(raw);
-    const norm = normalizeSuggestionTerm(label);
-    if (!norm) return;
-    if (Object.prototype.hasOwnProperty.call(dismissed, norm)) return;
-    const existing = map.get(norm);
-    if (existing) {
-      existing.historicalCount += 1;
-    } else {
-      map.set(norm, {label, historicalCount: 1, firstOrder: idx});
-    }
+  const frequency = new Map<string, number>();
+  defaults.forEach((item) => {
+    const clean = String(item || '').trim();
+    if (!clean || dismissed.has(clean)) return;
+    frequency.set(clean, (frequency.get(clean) || 0) + 1);
   });
 
-  // Also include terms recorded locally in this field (e.g. re-added after dismissal or newly entered)
-  Object.entries(localTerms).forEach(([norm, stat]) => {
-    if (Object.prototype.hasOwnProperty.call(dismissed, norm)) return;
-    if (!map.has(norm) && stat?.label) {
-      map.set(norm, {
-        label: cleanLabel(stat.label),
-        historicalCount: 0,
-        firstOrder: Number.MAX_SAFE_INTEGER,
-      });
-    }
+  Object.entries(learnedCounts).forEach(([val, count]) => {
+    const clean = val.trim();
+    if (!clean || dismissed.has(clean)) return;
+    frequency.set(clean, (frequency.get(clean) || 0) + Number(count || 1) * 3);
   });
 
-  const ranked: (RankedSuggestionItem & {firstOrder: number})[] = [];
-  map.forEach((entry, norm) => {
-    const localStat = localTerms[norm];
-    const localCount = localStat?.count || 0;
-    const updatedAt = localStat?.updatedAt || 0;
-    // Weight active submissions heavily so most-typed items lead immediately, plus historical frequency
-    const score = localCount * 3 + entry.historicalCount;
-    ranked.push({
-      label: localStat?.label ? cleanLabel(localStat.label) : entry.label,
-      norm,
-      score,
-      localCount,
-      historicalCount: entry.historicalCount,
-      updatedAt,
-      firstOrder: entry.firstOrder,
-    });
-  });
-
-  ranked.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
-    if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt;
-    return a.label.localeCompare(b.label, 'ar');
-  });
-
-  return ranked;
-}
-
-export function useRankedSuggestions(
-  fieldKey: string | undefined,
-  candidates: string[]
-): RankedSuggestionItem[] {
-  const [revision, setRevision] = useState(0);
-
-  useEffect(() => {
-    if (!fieldKey) return;
-    return subscribeSuggestionStore(() => setRevision((r) => r + 1));
-  }, [fieldKey]);
-
-  return useMemo(() => {
-    void revision;
-    return rankFieldSuggestions(fieldKey, candidates);
-  }, [fieldKey, candidates, revision]);
+  return Array.from(frequency.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ar'))
+    .map(([label]) => label);
 }

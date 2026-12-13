@@ -1471,6 +1471,7 @@ function AppContent() {
   const handleOpenTab = async (tab: TabId) => {
     setMoreSheetOpen(false);
     const requiresAuth = [
+      'analysisTab',
       'newTripTab',
       'extraDayTab',
       'locationsTab',
@@ -1492,6 +1493,9 @@ function AppContent() {
         }
       }
       if (!activeUser) {
+        if (tab === 'analysisTab') {
+          showToast('سجّل الدخول أولًا لفتح صفحة التحليل.', 'warning');
+        }
         setView('auth');
         return;
       }
@@ -2484,7 +2488,6 @@ function AppContent() {
                 setView('app');
                 setActiveTab('homeTab');
               }}
-              onOpenAnalysis={() => handleOpenTab('analysisTab')}
               onResetFirstLogin={() => setFirstLoginMode(false)}
             />
           ) : view === 'profile' && state.user ? (
@@ -2517,15 +2520,29 @@ function AppContent() {
                 />
               )}
 
-              {activeTab === 'analysisTab' && (
-                <AnalysisView
-                  repName={state.user?.name || ''}
-                  savedClients={weightedClientSuggestions}
-                  hasSavedClientLocation={hasSavedClientLocation}
-                  onRegisterClientLocation={handleRegisterCurrentClientLocation}
-                  onToast={showToast}
-                />
-              )}
+              {activeTab === 'analysisTab' &&
+                (state.user ? (
+                  <AnalysisView
+                    repName={state.user.name || ''}
+                    savedClients={weightedClientSuggestions}
+                    hasSavedClientLocation={hasSavedClientLocation}
+                    onRegisterClientLocation={handleRegisterCurrentClientLocation}
+                    onToast={showToast}
+                  />
+                ) : (
+                  <div className="max-w-md mx-auto p-6 rounded-2xl bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] text-center space-y-3 shadow-xs">
+                    <p className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                      صفحة التحليل متاحة بعد تسجيل الدخول فقط.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setView('auth')}
+                      className="px-5 py-2.5 text-sm font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] rounded-xl"
+                    >
+                      تسجيل الدخول
+                    </button>
+                  </div>
+                ))}
 
               {activeTab === 'dailyClosingTab' && (
                 <DailyClosingView

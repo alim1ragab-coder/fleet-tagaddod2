@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "tagaddod-cache-";
-const CACHE_NAME = "tagaddod-cache-v69";
+const CACHE_NAME = "tagaddod-cache-v73";
 const APP_SHELL = [
   "./",
   "./index.html",

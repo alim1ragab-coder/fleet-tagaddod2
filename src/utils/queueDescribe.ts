@@ -2,133 +2,68 @@ import {QueuedMutation} from '../types';
 
 export interface DescribedQueuedItem {
   requestId: string;
+  action: string;
   title: string;
   detail: string;
   failed: boolean;
-  error: string;
+  status: 'queued' | 'failed';
+  error?: string;
 }
 
 export function describeQueuedMutation(item: QueuedMutation): DescribedQueuedItem {
   const p = item.payload || {};
   const failed = item.status === 'failed';
-  const error = item.error || '';
+  let title = 'طلب محفوظ';
+  let detail = '';
 
-  if (item.action === 'add_trip') {
-    const parts = [p.client, p.place, p.date].filter(Boolean);
-    return {
-      requestId: item.requestId,
-      title: 'بدل سفر',
-      detail: parts.length ? parts.join(' · ') : 'رحلة بدل سفر جديدة',
-      failed,
-      error,
-    };
-  }
-
-  if (item.action === 'add_extra_day') {
-    const parts = [p.date, p.reason].filter(Boolean);
-    return {
-      requestId: item.requestId,
-      title: 'يوم عمل إضافي',
-      detail: parts.length ? parts.join(' · ') : 'طلب يوم إضافي',
-      failed,
-      error,
-    };
-  }
-
-  if (item.action === 'add_close_day') {
-    const qty = Number(p.receivedQty || 0);
-    const parts = [
-      p.client || '',
-      qty > 0 ? `الكمية: ${qty}` : '',
-      p.vehicle || '',
-      p.date || '',
-    ].filter(Boolean);
-    return {
-      requestId: item.requestId,
-      title: 'تقفيل اليوم',
-      detail: parts.length ? parts.join(' · ') : 'سجل تقفيل يومي',
-      failed,
-      error,
-    };
-  }
-
-  if (item.action === 'add_settlement') {
-    if (p.isCustody) {
-      const expenses = Array.isArray(p.expenses) ? p.expenses : [];
-      const names = expenses
-        .map((exp: any) => {
-          const kind = exp?.type === 'cards' ? 'كارتات' : 'بسكول';
-          return `${kind} ${String(exp?.name || '').trim()}`.trim();
-        })
-        .filter(Boolean);
-      const spent = Number(p.spent || 0);
-      const summary = [
-        names.length ? names.join('، ') : 'حركة عهدة',
-        spent > 0 ? `${spent} ج` : '',
-        p.date || '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
-      return {
-        requestId: item.requestId,
-        title: 'البسكول والكارتات',
-        detail: summary,
-        failed,
-        error,
-      };
-    }
-
-    const spent = Number(p.spent || 0);
-    const parts = [
-      spent > 0 ? `المنصرف: ${spent} ج` : 'تسوية مالية',
-      p.date || '',
-    ].filter(Boolean);
-    return {
-      requestId: item.requestId,
-      title: 'تسوية العهدة',
-      detail: parts.join(' · '),
-      failed,
-      error,
-    };
-  }
-
-  if (item.action === 'add_location') {
-    const parts = [p.clientName, p.place].filter(Boolean);
-    return {
-      requestId: item.requestId,
-      title: 'موقع عميل',
-      detail: parts.length ? parts.join(' · ') : 'موقع عميل جديد',
-      failed,
-      error,
-    };
-  }
-
-  if (item.action === 'add_dispatch') {
-    const parts = [p.vehicleNumber, p.driverName, p.routeTo].filter(Boolean);
-    return {
-      requestId: item.requestId,
-      title: 'تحرك سيارة',
-      detail: parts.length ? parts.join(' · ') : 'بيانات تحرك سيارة',
-      failed,
-      error,
-    };
-  }
-
-  if (item.action === 'review_records') {
-    return {
-      requestId: item.requestId,
-      title: 'مراجعة سجل',
-      detail: p.date ? `تاريخ: ${p.date}` : 'اعتماد أو رفض سجل',
-      failed,
-      error,
-    };
+  switch (item.action) {
+    case 'add_trip':
+      title = 'رحلة بدل سفر';
+      detail = [p.date, p.client, p.place].filter(Boolean).join(' · ') || 'رحلة جديدة';
+      break;
+    case 'add_extra_day':
+      title = 'يوم عمل إضافي';
+      detail = [p.date, p.reason].filter(Boolean).join(' · ') || 'طلب يوم إضافي';
+      break;
+    case 'add_close_day':
+      title = 'تقفيل اليوم';
+      detail =
+        [p.date, p.client, p.receivedQty ? `${p.receivedQty} كجم` : '']
+          .filter(Boolean)
+          .join(' · ') || 'تقفيل يوم جديد';
+      break;
+    case 'add_settlement':
+      title = p.isCustody ? 'مصاريف البسكول والعهدة' : 'تسوية العهدة';
+      detail =
+        [p.date, p.repName, p.receivedToday ? `وارد ${p.receivedToday}` : '']
+          .filter(Boolean)
+          .join(' · ') || 'حفظ مصاريف';
+      break;
+    case 'add_location':
+      title = 'موقع عميل GPS';
+      detail = [p.clientName, p.place].filter(Boolean).join(' · ') || 'إحداثيات عميل';
+      break;
+    case 'add_dispatch':
+      title = 'تحرك سيارة';
+      detail = [p.date, p.vehicleNumber, p.clientName].filter(Boolean).join(' · ') || 'خط سير سيارة';
+      break;
+    case 'review_records':
+      title = p.status === 'approved' ? 'موافقة يوم إضافي' : 'رفض يوم إضافي';
+      detail = `${Array.isArray(p.ids) ? p.ids.length : 1} سجل`;
+      break;
+    default:
+      title = 'عملية معلّقة';
+      detail = item.action;
+      break;
   }
 
   return {
     requestId: item.requestId,
-    title: 'عملية محفوظة',
-    detail: p.date || 'طلب معلق بانتظار المزامنة',
+    action: item.action,
+    title,
+    detail,
     failed,
-    error,
+    status: item.status,
+    error: item.error || undefined,
   };
 }

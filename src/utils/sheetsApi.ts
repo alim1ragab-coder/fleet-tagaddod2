@@ -1,520 +1,392 @@
 export const APP_CONFIG = {
-  appVersion: '2.0.0',
-  updateCheckUrl: 'https://raw.githubusercontent.com/alim1ragab-coder/fleet-tagaddod2/refs/heads/main/app-update.json',
-  appliedVersionKey: 'tagaddod_applied_version_v1',
-  justUpdatedKey: 'tagaddod_just_updated_version_v1',
-  sheetUrlVersionKey: 'tagaddod_sheet_url_v1',
   sheetUrl:
     'https://script.google.com/macros/s/AKfycbwSDs-1oNvKzfPCQqH0pHBi0gO6y1DAH0cqxsOTnsln0ocbiF3pUPinkX3VTGRbJF-J6Q/exec',
-  xlsxUrl: 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js',
-  sessionKey: 'delta_session_token_v5',
-  cacheKey: 'delta_state_cache_v5',
-  queueKey: 'delta_mutation_queue_v1',
-  dailyClosingKey: 'tagaddod_daily_closings_v1',
-  basculeTollsPrefix: 'tagaddod_bascule_tolls_v1_',
-  themeKey: 'tagaddod_theme_mode_v1',
-  pageSize: 10,
+  cacheKey: 'tagaddod_app_cache_v3',
+  queueKey: 'tagaddod_mutation_queue_v3',
+  dailyClosingKey: 'tagaddod_daily_closing_v2',
+  basculeTollsPrefix: 'tagaddod_bascule_tolls_v2_',
+  themeKey: 'tagaddod_theme_mode',
+  sessionKey: 'tagaddod_session_token',
+  appliedVersionKey: 'tagaddod_applied_version',
+  justUpdatedKey: 'tagaddod_just_updated_version',
+  updateCheckUrl: '/version.json',
+  defaultAppVersion: '3.4.0',
 };
 
-export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const SHEET_SCOPE_KEY = 'tagaddod_sheet_url_scope';
 
-const EASTERN_DIGIT_MAP: Record<string, string> = {
-  '٠': '0',
-  '١': '1',
-  '٢': '2',
-  '٣': '3',
-  '٤': '4',
-  '٥': '5',
-  '٦': '6',
-  '٧': '7',
-  '٨': '8',
-  '٩': '9',
-  '۰': '0',
-  '۱': '1',
-  '۲': '2',
-  '۳': '3',
-  '۴': '4',
-  '۵': '5',
-  '۶': '6',
-  '۷': '7',
-  '۸': '8',
-  '۹': '9',
-};
-
-export function normalizePhone(value: unknown): string {
-  const ascii = String(value || '').replace(/[٠-٩۰-۹]/g, (ch) => EASTERN_DIGIT_MAP[ch] || ch);
-  let digits = ascii.replace(/\D/g, '');
-  if (digits.length === 10 && /^(10|11|12|15)/.test(digits)) {
-    digits = `0${digits}`;
+export class ApiRequestError extends Error {
+  code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.code = code;
   }
-  return digits;
 }
 
 export function syncSheetUrlSessionScope(): void {
   try {
-    const prevUrl = localStorage.getItem(APP_CONFIG.sheetUrlVersionKey);
-    if (prevUrl !== APP_CONFIG.sheetUrl) {
-      localStorage.setItem(APP_CONFIG.sheetUrlVersionKey, APP_CONFIG.sheetUrl);
+    const stored = localStorage.getItem(SHEET_SCOPE_KEY);
+    if (stored && stored !== APP_CONFIG.sheetUrl) {
+      localStorage.removeItem(APP_CONFIG.sessionKey);
+      localStorage.removeItem(APP_CONFIG.cacheKey);
     }
+    localStorage.setItem(SHEET_SCOPE_KEY, APP_CONFIG.sheetUrl);
   } catch {
-    // Ignore storage access errors
+    // Ignore storage errors
   }
 }
 
-export function formatMoney(value: unknown): string {
-  return `${Number(value || 0).toFixed(2)} جنيه`;
-}
-
-export function formatTimestamp(raw?: string | Date): string {
-  const fallbackNow = new Date();
-  const d = raw ? (raw instanceof Date ? raw : new Date(raw)) : fallbackNow;
-  if (Number.isNaN(d.getTime())) return String(raw || '');
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  const hours24 = d.getHours();
-  const period = hours24 >= 12 ? 'م' : 'ص';
-  const hours12 = String(hours24 % 12 || 12).padStart(2, '0');
-  const mins = String(d.getMinutes()).padStart(2, '0');
-  const secs = String(d.getSeconds()).padStart(2, '0');
-  return `${yyyy}/${mm}/${dd} - ${hours12}:${mins}:${secs} ${period}`;
-}
-
-export function getTodayDateString(): string {
-  const today = new Date();
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
-    today.getDate()
-  ).padStart(2, '0')}`;
-}
-
-export function formatShareDate(isoDate?: string): string {
-  const raw = String(isoDate || '').trim();
-  const match = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  if (!match) return raw || '-';
-  const [, yyyy, mm, dd] = match;
-  return `${Number(dd)}-${Number(mm)}-${yyyy}`;
+export function normalizePhone(val?: string | number | null): string {
+  const raw = String(val ?? '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .trim();
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00201') && digits.length >= 13) {
+    return `0${digits.slice(4)}`;
+  }
+  if (digits.startsWith('201') && digits.length >= 12) {
+    return `0${digits.slice(2)}`;
+  }
+  if (digits.startsWith('1') && digits.length === 10) {
+    return `0${digits}`;
+  }
+  return digits;
 }
 
 export function newRequestId(): string {
-  return (
-    crypto.randomUUID?.() ||
-    `req_${Date.now()}_${Math.random().toString(36).slice(2)}`
-  ).replace(/[^a-zA-Z0-9_-]/g, '');
+  return `req_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
-export function reviewLabel(status?: string): string {
-  const map: Record<string, string> = {
-    pending: 'مؤكد في Google Sheets — تحت المراجعة',
-    approved: 'مقبول',
-    rejected: 'مرفوض',
-    'sync-pending': 'ظهر عند المندوب — بانتظار تأكيد الشيت',
-    'sync-failed': 'تعذر الإرسال—أعد المحاولة',
-  };
-  return map[status || ''] || 'تحت المراجعة';
+export function getTodayDateString(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
-function jsonpGet<T = any>(params: Record<string, string> = {}, timeoutMs = 10000): Promise<T> {
-  return new Promise((resolve, reject) => {
-    if (!APP_CONFIG.sheetUrl) {
-      reject(new Error('لم يتم ضبط رابط Google Apps Script.'));
-      return;
-    }
-    const callback = `__delta_cb_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    const script = document.createElement('script');
-    const query = new URLSearchParams({...params, callback});
-    let settled = false;
-
-    const finish = (fn: (val: any) => void, value: any) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      delete (window as any)[callback];
-      script.remove();
-      fn(value);
-    };
-
-    (window as any)[callback] = (data: T) => finish(resolve, data);
-    script.onerror = () => finish(reject, new Error('تعذر الاتصال بخدمة Google Sheets.'));
-    const timer = setTimeout(
-      () => finish(reject, new Error('انتهت مهلة الاتصال بخدمة Google Sheets.')),
-      timeoutMs
-    );
-    script.src = `${APP_CONFIG.sheetUrl}?${query.toString()}`;
-    document.head.appendChild(script);
-  });
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-let proxyAvailable: boolean | null = null;
-
-export async function apiGet<T = any>(params: Record<string, string> = {}, timeoutMs = 10000): Promise<T> {
-  if (!APP_CONFIG.sheetUrl) {
-    throw new Error('لم يتم ضبط رابط Google Apps Script.');
-  }
-  const query = new URLSearchParams(params);
-
-  // 1. Prefer same-origin /api/sheets proxy (eliminates iframe CSP & JSONP redirect blocks)
-  if (proxyAvailable !== false) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(`/api/sheets?${query.toString()}`, {
-        method: 'GET',
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      if (res.status !== 404 && res.status !== 405) {
-        const contentType = res.headers.get('content-type') || '';
-        if (contentType.includes('application/json')) {
-          proxyAvailable = true;
-          return (await res.json()) as T;
-        }
-      }
-      proxyAvailable = false;
-    } catch {
-      // Fall through to direct fetch / JSONP if proxy isn't active
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  // 2. Direct CORS GET (Google Apps Script returns Access-Control-Allow-Origin: *)
+export function getCurrentAppVersion(): string {
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(`${APP_CONFIG.sheetUrl}?${query.toString()}`, {
-        method: 'GET',
-        mode: 'cors',
-        redirect: 'follow',
-        signal: controller.signal,
-      });
-      if (res.ok) {
-        return (await res.json()) as T;
-      }
-    } finally {
-      clearTimeout(timer);
+    const applied = localStorage.getItem(APP_CONFIG.appliedVersionKey);
+    if (applied && /^\d+(\.\d+)*$/.test(applied.trim())) {
+      return applied.trim();
     }
   } catch {
-    // Fall back to JSONP below
+    // Ignore
   }
-
-  // 3. Classic JSONP fallback (e.g. legacy Android WebView)
-  return jsonpGet<T>(params, timeoutMs);
+  return APP_CONFIG.defaultAppVersion;
 }
 
-export async function apiPost<T = any>(
-  action: string,
-  payload: Record<string, any> = {},
-  sessionTokenValue: string,
-  stableRequestId = '',
-  options?: {sendTimeoutMs?: number; maxPollAttempts?: number}
-): Promise<T> {
-  if (!navigator.onLine) {
-    throw new Error('الإنترنت فاصل. افتح الإنترنت الأول وبعد كده سجل.');
+export function compareAppVersions(a: string, b: string): number | null {
+  const cleanA = String(a || '').trim().replace(/^v/i, '');
+  const cleanB = String(b || '').trim().replace(/^v/i, '');
+  if (!/^\d+(\.\d+)*$/.test(cleanA) || !/^\d+(\.\d+)*$/.test(cleanB)) {
+    return null;
   }
-  if (!APP_CONFIG.sheetUrl) {
-    throw new Error('رابط Google Sheets غير مضبوط.');
-  }
-  const requestId = (
-    stableRequestId ||
-    crypto.randomUUID?.() ||
-    `req_${Date.now()}_${Math.random().toString(36).slice(2)}`
-  ).replace(/[^a-zA-Z0-9_-]/g, '');
-
-  const body = {requestId, action, payload, sessionToken: sessionTokenValue};
-  const controller = new AbortController();
-  const sendTimeoutMs = options?.sendTimeoutMs ?? 22000;
-  const maxPollAttempts = options?.maxPollAttempts ?? 26;
-  const sendTimer = setTimeout(() => controller.abort(), sendTimeoutMs);
-
-  let sentViaProxy = false;
-  try {
-    if (proxyAvailable !== false) {
-      try {
-        const proxyRes = await fetch('/api/sheets', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
-        if (proxyRes.status !== 404 && proxyRes.status !== 405) {
-          const ct = proxyRes.headers.get('content-type') || '';
-          if (ct.includes('application/json')) {
-            const json = await proxyRes.json();
-            if (!proxyRes.ok || json.ok === false) {
-              throw new Error(json.error || 'تعذر الإرسال إلى Google Sheets.');
-            }
-            proxyAvailable = true;
-            sentViaProxy = true;
-          }
-        }
-      } catch (proxyErr: any) {
-        if (proxyAvailable === true) {
-          throw proxyErr;
-        }
-        proxyAvailable = false;
-      }
-    }
-
-    if (!sentViaProxy) {
-      await fetch(APP_CONFIG.sheetUrl, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: {'Content-Type': 'text/plain;charset=utf-8'},
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-    }
-  } catch (err: any) {
-    if (!navigator.onLine) {
-      throw new Error('الإنترنت فاصل. افتح الإنترنت الأول وبعد كده سجل.');
-    }
-    throw new Error(
-      err?.message ||
-        'تعذر تأكيد الاتصال بخدمة التسجيل. راجع سجل الرحلات قبل إعادة المحاولة حتى لا يتكرر التسجيل.'
-    );
-  } finally {
-    clearTimeout(sendTimer);
-  }
-
-  for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
-    if (!navigator.onLine) {
-      throw new Error('انقطع الإنترنت قبل تأكيد التسجيل. راجع سجل الرحلات قبل إعادة المحاولة.');
-    }
-    try {
-      const result = await apiGet<any>({action: 'result', requestId}, 7000);
-      if (result && result.pending !== true) {
-        if (!result.ok) {
-          const error: Error & {code?: string; isBusinessError?: boolean} = new Error(
-            result.error || 'تعذر تنفيذ العملية.'
-          );
-          error.code = result.code || '';
-          error.isBusinessError = true;
-          throw error;
-        }
-        return result as T;
-      }
-    } catch (pollErr: any) {
-      // Re-throw business errors from backend immediately; only retry transient network glitches
-      if (pollErr?.isBusinessError || pollErr?.code || attempt >= 20) {
-        throw pollErr;
-      }
-    }
-    const delay = attempt < 8 ? 450 : attempt < 18 ? 850 : 1200;
-    await sleep(delay);
-  }
-
-  throw new Error(
-    'التسجيل أُرسل لكن لم يصل تأكيد Google Sheets. راجع السجل قبل إعادة المحاولة حتى لا يتكرر التسجيل.'
-  );
-}
-
-let xlsxLoadPromise: Promise<void> | null = null;
-
-export function loadXlsxLibrary(): Promise<void> {
-  const win = window as any;
-  if (typeof win.XLSX !== 'undefined') return Promise.resolve();
-  if (!navigator.onLine) {
-    return Promise.reject(new Error('اتصل بالإنترنت لتحميل مكتبة Excel.'));
-  }
-  if (xlsxLoadPromise) return xlsxLoadPromise;
-
-  xlsxLoadPromise = new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.async = true;
-    script.src = APP_CONFIG.xlsxUrl;
-    script.onload = () => {
-      if (typeof (window as any).XLSX !== 'undefined') {
-        resolve();
-        return;
-      }
-      xlsxLoadPromise = null;
-      script.remove();
-      reject(new Error('تعذر تهيئة مكتبة Excel.'));
-    };
-    script.onerror = () => {
-      xlsxLoadPromise = null;
-      script.remove();
-      reject(new Error('تعذر تحميل مكتبة Excel. تأكد من الاتصال بالإنترنت ثم حاول.'));
-    };
-    document.head.appendChild(script);
-  });
-
-  return xlsxLoadPromise;
-}
-
-export async function readCompressedAvatar(file?: File): Promise<string> {
-  if (!file) return '';
-  if (!file.type.startsWith('image/')) {
-    throw new Error('الملف المختار ليس صورة.');
-  }
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-  const image = new Image();
-  image.src = dataUrl;
-  await image.decode();
-  const scale = Math.min(1, 180 / Math.max(image.width, image.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(image.width * scale));
-  canvas.height = Math.max(1, Math.round(image.height * scale));
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('تعذر معالجة الصورة.');
-  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.55);
-}
-
-export function readProofImage(
-  file?: File
-): Promise<{dataUrl: string; name: string; type: string}> {
-  if (!file) return Promise.resolve({dataUrl: '', name: '', type: ''});
-  if (!file.type.startsWith('image/')) {
-    return Promise.reject(new Error('صورة الإثبات يجب أن تكون ملف صورة.'));
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const image = new Image();
-        image.src = String(reader.result);
-        await image.decode();
-        const scale = Math.min(1, 1280 / Math.max(image.width, image.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(image.width * scale));
-        canvas.height = Math.max(1, Math.round(image.height * scale));
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('تعذر تجهيز صورة الإثبات.');
-        context.fillStyle = '#ffffff';
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        let quality = 0.72;
-        let dataUrl = canvas.toDataURL('image/jpeg', quality);
-        while (dataUrl.length > 600000 && quality > 0.42) {
-          quality -= 0.08;
-          dataUrl = canvas.toDataURL('image/jpeg', quality);
-        }
-        if (dataUrl.length > 600000) {
-          throw new Error('حجم صورة الإثبات كبير. اختر صورة أصغر ثم حاول مرة أخرى.');
-        }
-        resolve({
-          dataUrl,
-          name: `${file.name.replace(/\.[^.]+$/, '')}.jpg`,
-          type: 'image/jpeg',
-        });
-      } catch (error: any) {
-        reject(new Error(error?.message || 'تعذر تجهيز صورة الإثبات.'));
-      }
-    };
-    reader.onerror = () => reject(new Error('تعذر قراءة صورة الإثبات.'));
-    reader.readAsDataURL(file);
-  });
-}
-
-export type GpsPermissionStatus = 'granted' | 'prompt' | 'denied' | 'unsupported';
-
-export async function checkGeolocationPermission(): Promise<GpsPermissionStatus> {
-  if (typeof navigator === 'undefined' || !navigator.geolocation || !window.isSecureContext) {
-    return 'unsupported';
-  }
-  try {
-    if (navigator.permissions && typeof navigator.permissions.query === 'function') {
-      const status = await navigator.permissions.query({
-        name: 'geolocation' as PermissionName,
-      });
-      if (
-        status.state === 'granted' ||
-        status.state === 'prompt' ||
-        status.state === 'denied'
-      ) {
-        return status.state;
-      }
-    }
-  } catch {
-    // Ignore when Permissions API is not available in WebView/Safari
-  }
-  return 'prompt';
-}
-
-export function getCurrentGpsCoordinates(): Promise<{lat: number; lng: number}> {
-  if (!navigator.geolocation) {
-    return Promise.reject(
-      new Error(
-        'المتصفح أو الجهاز لا يدعم تحديد الموقع. افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات.'
-      )
-    );
-  }
-  if (!window.isSecureContext) {
-    return Promise.reject(
-      new Error('تحديد الموقع يعمل فقط عبر HTTPS أو localhost. افتح التطبيق برابط آمن HTTPS.')
-    );
-  }
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(
-      (position) =>
-        resolve({
-          lat: Number(position.coords.latitude.toFixed(6)),
-          lng: Number(position.coords.longitude.toFixed(6)),
-        }),
-      (err) => {
-        let message =
-          'افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات أو فعّل أذونات الموقع للتطبيق.';
-        if (err.code === 1) {
-          message =
-            'لم يتم السماح بإذن الموقع. افتح إعدادات الموقع الجغرافي من شريط الإشعارات أو امنح التطبيق إذن الموقع ثم أعد المحاولة.';
-        } else if (err.code === 2) {
-          message =
-            'الموقع الجغرافي مغلق حالياً. افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات ثم أعد المحاولة.';
-        } else if (err.code === 3) {
-          message =
-            'تعذر التقاط الموقع. تأكد من فتح الموقع الجغرافي (GPS) من شريط الإشعارات وحاول مرة أخرى.';
-        }
-        reject(new Error(message));
-      },
-      {enableHighAccuracy: true, timeout: 20000, maximumAge: 0}
-    );
-  });
-}
-
-export function compareAppVersions(firstVersion: string, secondVersion: string): number | null {
-  const parse = (version: string) => {
-    const value = String(version || '').trim().replace(/^v/i, '');
-    if (!/^\d+(?:\.\d+)*$/.test(value)) return null;
-    const parts = value.split('.').map(Number);
-    return parts.every(Number.isSafeInteger) ? parts : null;
-  };
-  const first = parse(firstVersion);
-  const second = parse(secondVersion);
-  if (!first || !second) return null;
-  const length = Math.max(first.length, second.length);
-  for (let index = 0; index < length; index += 1) {
-    const difference = (first[index] || 0) - (second[index] || 0);
-    if (difference) return difference > 0 ? 1 : -1;
+  const partsA = cleanA.split('.').map(Number);
+  const partsB = cleanB.split('.').map(Number);
+  const maxLen = Math.max(partsA.length, partsB.length);
+  for (let i = 0; i < maxLen; i += 1) {
+    const va = partsA[i] ?? 0;
+    const vb = partsB[i] ?? 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
   }
   return 0;
 }
 
-export function getCurrentAppVersion(): string {
-  let baseVersion = APP_CONFIG.appVersion;
-  const bridge = (window as any).WebToApk;
-  if (bridge && typeof bridge.getAppVersion === 'function') {
-    try {
-      const installedVersion = String(bridge.getAppVersion() || '').trim();
-      if (installedVersion) baseVersion = installedVersion;
-    } catch {
-      // Fallback to config version
+export function getCurrentGpsCoordinates(): Promise<{lat: number; lng: number}> {
+  return new Promise((resolve, reject) => {
+    if (!('geolocation' in navigator)) {
+      reject(new Error('المتصفح أو الجهاز لا يدعم تحديد الموقع الجغرافي (GPS).'));
+      return;
     }
-  }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        resolve({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        });
+      },
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          reject(
+            new Error(
+              'تم رفض صلاحية الموقع الجغرافي. اسمح للتطبيق بالوصول للموقع من إعدادات المتصفح.'
+            )
+          );
+        } else if (err.code === err.POSITION_UNAVAILABLE) {
+          reject(new Error('تعذر تحديد موقعك حاليًا. تأكد من تفعيل GPS في الجهاز.'));
+        } else {
+          reject(new Error('انتهت مهلة تحديد الموقع الجغرافي. حاول مرة أخرى في مكان مكشوف.'));
+        }
+      },
+      {enableHighAccuracy: true, timeout: 15000, maximumAge: 15000}
+    );
+  });
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const applied = String(localStorage.getItem(APP_CONFIG.appliedVersionKey) || '').trim();
-    if (applied) {
-      const cmp = compareAppVersions(applied, baseVersion);
-      if (cmp !== null && cmp > 0) return applied;
+    return await fetch(url, {...init, signal: controller.signal});
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('انتهت مهلة الاتصال بخادم Google Sheets.');
     }
-  } catch {
-    // Ignore storage access errors
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
   }
-  return baseVersion;
+}
+
+export async function apiGet<T = any>(
+  params: Record<string, string>,
+  timeoutMs = 25000
+): Promise<T> {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null) search.set(k, String(v));
+  });
+
+  const urls = [`/api/sheets?${search.toString()}`, `${APP_CONFIG.sheetUrl}?${search.toString()}`];
+  let lastError: Error | null = null;
+
+  for (const url of urls) {
+    try {
+      const res = await fetchWithTimeout(
+        url,
+        {method: 'GET', cache: 'no-store', redirect: 'follow'},
+        timeoutMs
+      );
+      const text = await res.text();
+      let parsed: any = null;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error('استجابة غير صالحة من Google Sheets.');
+      }
+      if (parsed && parsed.ok === false) {
+        throw new ApiRequestError(
+          parsed.error || 'تعذر تنفيذ الطلب في Google Sheets.',
+          parsed.code
+        );
+      }
+      if (!res.ok) {
+        throw new Error(parsed?.error || `خطأ اتصال (${res.status})`);
+      }
+      return parsed as T;
+    } catch (err: any) {
+      if (err instanceof ApiRequestError) throw err;
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+
+  throw lastError || new Error('تعذر الاتصال بخدمة Google Sheets.');
+}
+
+export async function apiPost<T = any>(
+  action: string,
+  payload: Record<string, any>,
+  token: string,
+  requestId = '',
+  opts?: {sendTimeoutMs?: number; maxPollAttempts?: number}
+): Promise<T> {
+  const reqId = requestId || newRequestId();
+  const sendTimeoutMs = opts?.sendTimeoutMs ?? 30000;
+  const maxPollAttempts = opts?.maxPollAttempts ?? 35;
+  const bodyObj = {
+    action,
+    payload: payload || {},
+    sessionToken: token,
+    token,
+    requestId: reqId,
+  };
+  const bodyStr = JSON.stringify(bodyObj);
+
+  let sent = false;
+
+  // 1. Prefer server-side /api/sheets relay (avoids CORS/redirect issues inside iFrame/preview)
+  try {
+    const proxyRes = await fetchWithTimeout(
+      '/api/sheets',
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: bodyStr,
+      },
+      sendTimeoutMs
+    );
+    const proxyJson = await proxyRes.json().catch(() => null);
+    if (proxyRes.ok) {
+      if (proxyJson && proxyJson.ok === false) {
+        throw new ApiRequestError(
+          proxyJson.error || 'تعذر تنفيذ العملية في Google Sheets.',
+          proxyJson.code
+        );
+      }
+      if (proxyJson && proxyJson.data !== undefined && !proxyJson.sent) {
+        return proxyJson as T;
+      }
+      sent = true;
+    }
+  } catch (err: any) {
+    if (err instanceof ApiRequestError) {
+      throw err;
+    }
+    // Fall back to direct Google Apps Script POST below (e.g., static hosting / offline fallback)
+  }
+
+  // 2. Fallback to direct Apps Script POST if /api/sheets relay did not handle it
+  if (!sent) {
+    try {
+      const directRes = await fetchWithTimeout(
+        APP_CONFIG.sheetUrl,
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'text/plain;charset=utf-8'},
+          body: bodyStr,
+          redirect: 'follow',
+        },
+        sendTimeoutMs
+      );
+      const text = await directRes.text();
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.ok === false) {
+            throw new ApiRequestError(
+              parsed.error || 'تعذر تنفيذ العملية في Google Sheets.',
+              parsed.code
+            );
+          }
+          if (!parsed.pending) {
+            return parsed as T;
+          }
+        }
+      } catch (jsonErr: any) {
+        if (jsonErr instanceof ApiRequestError) throw jsonErr;
+        // GAS returns plain text "OK" after 302 redirect; continue to action=result polling
+      }
+      sent = true;
+    } catch (directErr: any) {
+      if (directErr instanceof ApiRequestError) {
+        throw directErr;
+      }
+      // Last-resort no-cors POST so request reaches GAS even if response is opaque
+      await fetchWithTimeout(
+        APP_CONFIG.sheetUrl,
+        {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: {'Content-Type': 'text/plain;charset=utf-8'},
+          body: bodyStr,
+        },
+        sendTimeoutMs
+      );
+      sent = true;
+    }
+  }
+
+  if (!sent) {
+    throw new Error('تعذر إرسال الطلب إلى Google Sheets.');
+  }
+
+  // 3. Poll Google Apps Script doGet?action=result&requestId=... until response is ready
+  for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
+    await sleep(attempt < 4 ? 450 : 900);
+    const check = await apiGet<any>({action: 'result', requestId: reqId}, 15000);
+    if (check && check.pending === true) {
+      continue;
+    }
+    if (check && typeof check === 'object') {
+      if (check.ok === false) {
+        throw new ApiRequestError(
+          check.error || 'تعذر تنفيذ العملية في Google Sheets.',
+          check.code
+        );
+      }
+      return check as T;
+    }
+  }
+
+  throw new Error('لم يصل تأكيد من Google Sheets بعد. يرجى مراجعة السجل والمزامنة.');
+}
+
+export async function readCompressedAvatar(file?: File): Promise<string> {
+  if (!file) throw new Error('لم يتم اختيار صورة.');
+  if (!file.type.startsWith('image/')) {
+    throw new Error('من فضلك اختر ملف صورة صالح.');
+  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('تعذر قراءة ملف الصورة.'));
+    reader.readAsDataURL(file);
+  });
+
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 256;
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', 0.78));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+export async function readCompressedProofImage(file: File, maxDim = 1024): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('تعذر قراءة الصورة.'));
+    reader.readAsDataURL(file);
+  });
+  if (!file.type.startsWith('image/')) return dataUrl;
+
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', 0.76));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
 }
