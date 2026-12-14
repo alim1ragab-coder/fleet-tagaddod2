@@ -55,13 +55,17 @@ export function AnalysisView({
       return 'من فضلك اختر أو اكتب نوع العربية أولًا (حقل إجباري).';
     }
     const acidsRaw = acids.trim();
-    if (!acidsRaw) {
-      return 'من فضلك أدخل نسبة الأحماض (%) أولًا (حقل إجباري).';
-    }
     const emptyRaw = emptyWeight.trim();
     const beforeRaw = beforeBoil.trim();
     const afterRaw = afterBoil.trim();
     const sedimentRaw = sedimentWeight.trim();
+
+    if (!acidsRaw) {
+      return 'من فضلك أدخل نسبة الأحماض أولًا (حقل إجباري).';
+    }
+    if (!Number.isFinite(Number(acidsRaw))) {
+      return 'من فضلك أدخل رقمًا صحيحًا في خانة الأحماض.';
+    }
 
     const acidsVal = toNum(acids);
     const emptyVal = toNum(emptyWeight);
@@ -72,7 +76,7 @@ export function AnalysisView({
     if ([acidsVal, emptyVal, beforeVal, afterVal, sedimentVal].some((v) => v < 0)) {
       return 'لا يمكن إدخال قيم سالبة في الأوزان أو الأحماض.';
     }
-    if (acidsRaw && acidsVal > 100) {
+    if (acidsVal > 100) {
       return 'نسبة الأحماض غير منطقية (يجب أن تكون بين 0% و 100%).';
     }
     if (!emptyRaw || !beforeRaw) {
@@ -290,8 +294,8 @@ export function AnalysisView({
             inputMode="decimal"
             min="0"
             step="any"
-            dir="ltr"
             required
+            dir="ltr"
             value={acids}
             onChange={(e) => {
               setAcids(e.target.value);

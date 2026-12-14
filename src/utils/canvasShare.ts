@@ -1,6 +1,7 @@
-import {LabSampleResult, Settlement} from '../types';
+import {LabSampleResult, SettlementExpense} from '../types';
+import {formatMoney} from './sheetsApi';
 
-function drawRoundRect(
+function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -8,321 +9,450 @@ function drawRoundRect(
   h: number,
   r: number
 ) {
+  const radius = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
   ctx.closePath();
 }
 
-async function shareOrDownloadCanvas(
-  canvas: HTMLCanvasElement,
-  filename: string,
-  shareTitle: string
-): Promise<'shared' | 'downloaded'> {
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error('تعذر توليد ملف الصورة.'))),
-      'image/png'
-    );
-  });
-
-  const file = new File([blob], filename, {type: 'image/png'});
-  if (
-    typeof navigator.share === 'function' &&
-    typeof navigator.canShare === 'function' &&
-    navigator.canShare({files: [file]})
-  ) {
-    try {
-      await navigator.share({
-        title: shareTitle,
-        files: [file],
-      });
-      return 'shared';
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        throw new Error('تم إلغاء المشاركة.');
-      }
-      // Fallback to file download if native share sheet fails
-    }
-  }
-
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-  return 'downloaded';
+function fmtWeightDisplay(v: number): string {
+  return Number.isInteger(v) ? String(v) : Number(v).toFixed(2).replace(/\.?0+$/, '');
 }
 
 export async function generateAndShareAnalysisImage(
   res: LabSampleResult,
-  showClient: boolean,
+  hasClient: boolean,
   repName: string
 ): Promise<'shared' | 'downloaded'> {
-  if (document.fonts?.ready) {
-    await document.fonts.ready.catch(() => {});
-  }
+  const sharedAt = new Date();
+  const sharedDate = `${String(sharedAt.getDate()).padStart(2, '0')}-${String(
+    sharedAt.getMonth() + 1
+  ).padStart(2, '0')}-${sharedAt.getFullYear()}`;
+  const hour = sharedAt.getHours();
+  const sharedTime = `${hour % 12 || 12}:${String(sharedAt.getMinutes()).padStart(
+    2,
+    '0'
+  )} ${hour >= 12 ? 'م' : 'ص'}`;
 
-  const width = 920;
-  const height = 1040;
+  const vehicleText = (res.vehicleType || '').trim();
+  const hasVehicle = vehicleText.length > 0;
+
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = 1600;
+  canvas.height = 1075;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('تعذر تهيئة لوحة الرسم.');
+  if (!ctx) throw new Error('تعذر إنشاء لوحة الصورة.');
 
   ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
 
-  // Background
-  ctx.fillStyle = '#ECEAEF';
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = '#e5e7eb';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Outer Card
-  ctx.fillStyle = '#FFFFFF';
-  drawRoundRect(ctx, 36, 36, width - 72, height - 72, 34);
+  ctx.fillStyle = '#ffffff';
+  drawRoundedRect(ctx, 16, 16, canvas.width - 32, canvas.height - 32, 32);
   ctx.fill();
   ctx.lineWidth = 4;
-  ctx.strokeStyle = '#7D0F2E';
+  ctx.strokeStyle = '#881337';
   ctx.stroke();
 
-  // Header Band
-  ctx.fillStyle = '#7D0F2E';
-  drawRoundRect(ctx, 36, 36, width - 72, 165, 34);
-  ctx.fill();
-  ctx.fillRect(36, 150, width - 72, 51);
+  ctx.fillStyle = '#1f2937';
+  ctx.font = "800 56px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+  ctx.fillText('تحليل عينة', canvas.width / 2, 68);
 
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#FCD34D';
-  ctx.font = '800 22px Cairo, sans-serif';
-  ctx.fillText('TAGADDOD · فحص جودة الزيت المستعمل', width / 2, 92);
+  let nextHeaderY = 128;
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 38px Cairo, sans-serif';
-  ctx.fillText('تقرير تحليل عينة', width / 2, 146);
-
-  const nowStr = new Date().toLocaleString('ar-EG', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
-  ctx.fillStyle = '#FDE68A';
-  ctx.font = '600 18px Cairo, sans-serif';
-  ctx.fillText(nowStr, width / 2, 184);
-
-  // Metadata Box
-  ctx.fillStyle = '#F8F6F9';
-  drawRoundRect(ctx, 72, 232, width - 144, showClient ? 200 : 145, 22);
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#E2D9DE';
-  ctx.stroke();
-
-  let metaY = 285;
-  ctx.textAlign = 'right';
-  const drawMetaRow = (label: string, val: string) => {
-    ctx.fillStyle = '#6B625C';
-    ctx.font = '700 22px Cairo, sans-serif';
-    ctx.fillText(label, width - 102, metaY);
-    ctx.fillStyle = '#1E1A18';
-    ctx.font = '800 24px Cairo, sans-serif';
-    ctx.fillText(val, width - 290, metaY);
-    metaY += 52;
-  };
-
-  if (showClient) {
-    drawMetaRow('اسم العميل:', res.clientName || 'غير محدد');
+  if (hasClient) {
+    ctx.fillStyle = '#881337';
+    ctx.font = "900 50px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+    ctx.fillText(res.clientName, canvas.width / 2, nextHeaderY);
+    nextHeaderY += 52;
   }
-  drawMetaRow('نوع العربية:', res.vehicleType || 'غير محدد');
-  drawMetaRow('اسم المندوب:', repName || 'مندوب TAGADDOD');
 
-  // 3 Result Metrics
-  const boxTop = showClient ? 465 : 415;
-  const boxW = (width - 144 - 36) / 3;
-  const metrics = [
+  if (hasVehicle) {
+    ctx.fillStyle = '#374151';
+    ctx.font = "800 38px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+    ctx.fillText(`(${vehicleText})`, canvas.width / 2, nextHeaderY);
+    nextHeaderY += 48;
+  }
+
+  const shareDetailsY = hasClient || hasVehicle ? nextHeaderY + 4 : 160;
+  ctx.fillStyle = '#6b7280';
+  ctx.font = "600 30px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+  const shareDetails = `${repName ? `المندوب: ${repName}  |  ` : ''}التاريخ: ${sharedDate}  |  الوقت: ${sharedTime}`;
+  ctx.fillText(shareDetails, canvas.width / 2, shareDetailsY);
+
+  const dividerY = shareDetailsY + 36;
+  ctx.strokeStyle = '#d1d5db';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(140, dividerY);
+  ctx.lineTo(canvas.width - 140, dividerY);
+  ctx.stroke();
+
+  const wGroupX = 60;
+  const wGroupY = dividerY + 26;
+  const wGroupW = canvas.width - 120;
+  const wGroupH = 235;
+
+  ctx.fillStyle = '#f3f4f6';
+  ctx.strokeStyle = '#d1d5db';
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, wGroupX, wGroupY, wGroupW, wGroupH, 24);
+  ctx.fill();
+  ctx.stroke();
+
+  const weights = [
+    {label: 'وزن فارغ', val: fmtWeightDisplay(res.emptyWeight)},
+    {label: 'قبل الغليان', val: fmtWeightDisplay(res.beforeBoil)},
+    {label: 'بعد الغليان', val: fmtWeightDisplay(res.afterBoil)},
+    {label: 'وزن الرواسب', val: fmtWeightDisplay(res.sedimentWeight)},
+  ];
+  const wGap = 20;
+  const wPad = 24;
+  const wCardW = (wGroupW - wPad * 2 - wGap * 3) / 4;
+  const wCardH = wGroupH - wPad * 2;
+
+  weights.forEach((item, idx) => {
+    const cardX = wGroupX + wGroupW - wPad - (idx + 1) * wCardW - idx * wGap;
+    const cardY = wGroupY + wPad;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#881337';
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, cardX, cardY, wCardW, wCardH, 16);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#4b5563';
+    ctx.font = "700 26px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+    ctx.fillText(item.label, cardX + wCardW / 2, cardY + 42);
+
+    ctx.fillStyle = '#1f2937';
+    ctx.font = "900 48px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+    ctx.fillText(item.val, cardX + wCardW / 2, cardY + 115);
+  });
+
+  const rGroupX = 60;
+  const rGroupY = wGroupY + wGroupH + 22;
+  const rGroupW = canvas.width - 120;
+  const rGroupH = 235;
+
+  ctx.fillStyle = '#f3f4f6';
+  ctx.strokeStyle = '#d1d5db';
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, rGroupX, rGroupY, rGroupW, rGroupH, 24);
+  ctx.fill();
+  ctx.stroke();
+
+  const ratios = [
     {label: 'نسبة المياه', val: `${res.waterPct.toFixed(2)}%`},
     {label: 'نسبة الرواسب', val: `${res.sedimentPct.toFixed(2)}%`},
     {label: 'نسبة الأحماض', val: `${res.acidPct.toFixed(2)}%`},
   ];
+  const rGap = 20;
+  const rPad = 24;
+  const rCardW = (rGroupW - rPad * 2 - rGap * 2) / 3;
+  const rCardH = rGroupH - rPad * 2;
 
-  metrics.forEach((m, idx) => {
-    const x = width - 72 - boxW - idx * (boxW + 18);
-    ctx.fillStyle = '#F4EEF2';
-    drawRoundRect(ctx, x, boxTop, boxW, 175, 24);
-    ctx.fill();
+  ratios.forEach((item, idx) => {
+    const cardX = rGroupX + rGroupW - rPad - (idx + 1) * rCardW - idx * rGap;
+    const cardY = rGroupY + rPad;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#881337';
     ctx.lineWidth = 2;
-    ctx.strokeStyle = '#DECBD4';
+    drawRoundedRect(ctx, cardX, cardY, rCardW, rCardH, 16);
+    ctx.fill();
     ctx.stroke();
 
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#4A433E';
-    ctx.font = '700 22px Cairo, sans-serif';
-    ctx.fillText(m.label, x + boxW / 2, boxTop + 56);
+    ctx.fillStyle = '#4b5563';
+    ctx.font = "700 28px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+    ctx.fillText(item.label, cardX + rCardW / 2, cardY + 45);
 
-    ctx.fillStyle = '#7D0F2E';
-    ctx.font = '800 40px Cairo, sans-serif';
-    ctx.fillText(m.val, x + boxW / 2, boxTop + 126);
+    ctx.fillStyle = '#881337';
+    ctx.font = "900 54px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+    ctx.fillText(item.val, cardX + rCardW / 2, cardY + 125);
   });
 
-  // Deduction Hero Box
-  const dedTop = boxTop + 210;
-  ctx.fillStyle = '#7D0F2E';
-  drawRoundRect(ctx, 130, dedTop, width - 260, 175, 28);
+  const dedW = 540;
+  const dedH = 148;
+  const dedX = (canvas.width - dedW) / 2;
+  const dedY = rGroupY + rGroupH + 26;
+
+  ctx.fillStyle = '#881337';
+  ctx.strokeStyle = '#4c0519';
+  ctx.lineWidth = 3;
+  drawRoundedRect(ctx, dedX, dedY, dedW, dedH, 24);
   ctx.fill();
+  ctx.stroke();
 
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#FDE68A';
-  ctx.font = '700 25px Cairo, sans-serif';
-  ctx.fillText('إجمالي الخصم بالطن (كجم / طن)', width / 2, dedTop + 58);
+  ctx.fillStyle = '#ffe4e6';
+  ctx.font = "700 28px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+  ctx.fillText('الخصم (كجم/طن)', canvas.width / 2, dedY + 44);
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 66px Cairo, sans-serif';
-  ctx.fillText(`${res.deductionPerTon} كجم`, width / 2, dedTop + 136);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = "900 62px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+  ctx.fillText(String(res.deductionPerTon), canvas.width / 2, dedY + 106);
 
-  // Rule Footer
-  ctx.fillStyle = '#5E554F';
-  ctx.font = '600 18px Cairo, sans-serif';
-  ctx.fillText(
-    'السماح للأحماض 3%، والسماح للمياه والرواسب معًا 2% (كل 1% زيادة = 10 كجم/طن)',
-    width / 2,
-    height - 96
-  );
+  const footerY = dedY + dedH + 42;
+  ctx.direction = 'ltr';
+  ctx.fillStyle = '#6b7280';
+  ctx.font = "700 22px 'Plus Jakarta Sans', 'Segoe UI', Tahoma, sans-serif";
+  ctx.fillText('Structured by ALI M. RAGAB  •  TAGADDOD', canvas.width / 2, footerY);
 
-  ctx.fillStyle = '#8E8387';
-  ctx.font = '700 16px Cairo, sans-serif';
-  ctx.fillText('TAGADDOD Fleet Operations', width / 2, height - 62);
-
-  const safeClient = (showClient ? res.clientName : 'sample').replace(/[^\w\u0600-\u06FF-]+/g, '_');
-  return shareOrDownloadCanvas(
-    canvas,
-    `analysis_${safeClient}_${Date.now()}.png`,
-    'تقرير تحليل عينة زيت - TAGADDOD'
-  );
-}
-
-export async function generateAndShareSettlementImage(
-  settlement: Settlement
-): Promise<'shared' | 'downloaded'> {
-  if (document.fonts?.ready) {
-    await document.fonts.ready.catch(() => {});
+  const dataUrl = canvas.toDataURL('image/png');
+  try {
+    const blob = await (await fetch(dataUrl)).blob();
+    const file = new File(
+      [blob],
+      `تحليل_${res.clientName.replace(/\s+/g, '_')}.png`,
+      {type: 'image/png'}
+    );
+    if (navigator.canShare && navigator.canShare({files: [file]})) {
+      await navigator.share({files: [file], title: 'تحليل عينة زيت'});
+      return 'shared';
+    }
+  } catch {
+    // Fallback to download
   }
 
-  const expenses = Array.isArray(settlement.expenses) ? settlement.expenses : [];
-  const totalExpenses = expenses.reduce(
-    (sum, e) => sum + Number(e.amount || 0) + Number(e.gratuity || 0),
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = `تحليل_${res.clientName.replace(/\s+/g, '_')}.png`;
+  link.click();
+  return 'downloaded';
+}
+
+export async function generateAndShareSettlementImage(settlement: {
+  date: string;
+  repName: string;
+  receivedToday: number;
+  priorBalance: number;
+  expenses: SettlementExpense[];
+}): Promise<'shared' | 'downloaded' | 'aborted'> {
+  const totalCash = settlement.receivedToday + settlement.priorBalance;
+  const spent = settlement.expenses.reduce(
+    (sum, expense) => sum + expense.amount + expense.gratuity,
     0
   );
-  const totalAvailable =
-    Number(settlement.receivedToday || 0) + Number(settlement.priorBalance || 0);
-  const netBalance = totalAvailable - totalExpenses;
+  const remaining = totalCash - spent;
 
-  const visibleExpenses = expenses.slice(0, 10);
-  const width = 920;
-  const height = Math.max(820, 520 + visibleExpenses.length * 54 + 180);
+  const sheetLines: {label: string; value: string}[] = [];
+  settlement.expenses.forEach((expense) => {
+    sheetLines.push({label: expense.name, value: formatMoney(expense.amount)});
+    if (expense.gratuity > 0) {
+      sheetLines.push({
+        label: `إكرامية ${expense.name}`,
+        value: formatMoney(expense.gratuity),
+      });
+    }
+  });
+
+  const totalRows = Math.max(20, sheetLines.length);
+  const width = 900;
+  const left = 40;
+  const right = width - 40;
+  const tableWidth = right - left;
+  const numColWidth = 64;
+  const amtColWidth = 220;
+  const numDivider = right - numColWidth;
+  const amtDivider = left + amtColWidth;
+  const descMaxWidth = numDivider - amtDivider - 28;
+
+  const topSectionHeight = 160;
+  const headerRowHeight = 46;
+  const dataRowHeight = 36;
+  const summaryRowHeight = 42;
+  const summaryGap = 14;
+  const summaryCount = 5;
+  const height =
+    topSectionHeight +
+    headerRowHeight +
+    totalRows * dataRowHeight +
+    summaryGap +
+    summaryCount * summaryRowHeight +
+    54;
+
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('تعذر تهيئة لوحة الرسم.');
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('تعذر تجهيز صورة التسوية.');
 
-  ctx.direction = 'rtl';
-  ctx.fillStyle = '#F4F5F8';
-  ctx.fillRect(0, 0, width, height);
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, width, height);
+  context.direction = 'rtl';
 
-  ctx.fillStyle = '#FFFFFF';
-  drawRoundRect(ctx, 32, 32, width - 64, height - 64, 30);
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#047857';
-  ctx.stroke();
+  context.textAlign = 'center';
+  context.fillStyle = '#e11d21';
+  context.font = "900 38px 'Plus Jakarta Sans', 'Segoe UI', Tahoma, sans-serif";
+  context.fillText('TAGADDOD', width / 2, 46);
 
-  ctx.fillStyle = '#047857';
-  drawRoundRect(ctx, 32, 32, width - 64, 145, 30);
-  ctx.fill();
-  ctx.fillRect(32, 130, width - 64, 47);
+  const dateBoxTop = 62;
+  const dateBoxHeight = 44;
+  context.strokeStyle = '#111827';
+  context.lineWidth = 2.5;
+  context.strokeRect(left, dateBoxTop, tableWidth, dateBoxHeight);
+  context.textAlign = 'right';
+  context.fillStyle = '#111827';
+  context.font = "800 22px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+  context.fillText(
+    `بيان مصروفات يوم ${settlement.date}`,
+    right - 18,
+    dateBoxTop + 30,
+    tableWidth - 36
+  );
 
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 34px Cairo, sans-serif';
-  ctx.fillText(
-    settlement.isCustody ? 'بيان مصاريف البسكول والعهدة' : 'بيان تسوية العهدة اليومية',
+  const repBoxTop = dateBoxTop + dateBoxHeight;
+  const repBoxHeight = 44;
+  context.strokeRect(left, repBoxTop, tableWidth, repBoxHeight);
+  context.textAlign = 'center';
+  context.font = "800 22px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+  context.fillText(
+    `اسم المندوب : ${settlement.repName}`,
     width / 2,
-    98
+    repBoxTop + 30,
+    tableWidth - 36
   );
-  ctx.fillStyle = '#D1FAE5';
-  ctx.font = '700 20px Cairo, sans-serif';
-  ctx.fillText(`${settlement.repName} · ${settlement.date}`, width / 2, 144);
 
-  // Summary cards
-  const cards = [
-    {label: 'المستلم / الوارد', val: `${Number(settlement.receivedToday || 0).toLocaleString('ar-EG')} ج`},
-    {label: 'رصيد سابق', val: `${Number(settlement.priorBalance || 0).toLocaleString('ar-EG')} ج`},
-    {label: 'إجمالي المصروف', val: `${totalExpenses.toLocaleString('ar-EG')} ج`},
+  let y = repBoxTop + repBoxHeight;
+
+  context.fillStyle = '#d1d5db';
+  context.fillRect(left, y, tableWidth, headerRowHeight);
+  context.strokeStyle = '#111827';
+  context.lineWidth = 2.5;
+  context.strokeRect(left, y, tableWidth, headerRowHeight);
+
+  context.lineWidth = 1.8;
+  context.beginPath();
+  context.moveTo(numDivider, y);
+  context.lineTo(numDivider, y + headerRowHeight);
+  context.moveTo(amtDivider, y);
+  context.lineTo(amtDivider, y + headerRowHeight);
+  context.stroke();
+
+  context.fillStyle = '#111827';
+  context.font = "800 21px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+  context.textAlign = 'center';
+  context.fillText('م', numDivider + numColWidth / 2, y + 30);
+  context.fillText('بيان', amtDivider + (descMaxWidth + 28) / 2, y + 30);
+  context.fillText('المبلغ', left + amtColWidth / 2, y + 30);
+
+  y += headerRowHeight;
+
+  for (let i = 0; i < totalRows; i += 1) {
+    const line = sheetLines[i] || null;
+    const isFilled = Boolean(line);
+
+    context.fillStyle = isFilled ? '#b7e4c7' : '#ffffff';
+    context.fillRect(left, y, tableWidth, dataRowHeight);
+
+    context.strokeStyle = '#111827';
+    context.lineWidth = 1.5;
+    context.strokeRect(left, y, tableWidth, dataRowHeight);
+
+    context.beginPath();
+    context.moveTo(numDivider, y);
+    context.lineTo(numDivider, y + dataRowHeight);
+    context.moveTo(amtDivider, y);
+    context.lineTo(amtDivider, y + dataRowHeight);
+    context.stroke();
+
+    context.fillStyle = '#111827';
+    context.font = "700 18px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+    context.textAlign = 'center';
+    context.fillText(String(i + 1), numDivider + numColWidth / 2, y + 25);
+
+    if (line) {
+      context.textAlign = 'center';
+      context.font = "italic 700 19px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+      context.fillText(
+        line.label,
+        amtDivider + (descMaxWidth + 28) / 2,
+        y + 25,
+        descMaxWidth
+      );
+
+      context.textAlign = 'center';
+      context.font = "700 18px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+      context.fillText(line.value, left + amtColWidth / 2, y + 25, amtColWidth - 16);
+    }
+
+    y += dataRowHeight;
+  }
+
+  y += summaryGap;
+
+  const summaryRows = [
+    {label: 'المبلغ المستلم اليوم', value: formatMoney(settlement.receivedToday)},
+    {label: 'المبلغ المتبقي من رحلات سابقة', value: formatMoney(settlement.priorBalance)},
+    {label: 'إجمالي رصيد العهدة', value: formatMoney(totalCash)},
+    {label: 'اجمالي المصروفات', value: formatMoney(spent)},
+    {label: 'الرصيد المتبقي', value: formatMoney(remaining)},
   ];
-  const cardW = (width - 128 - 28) / 3;
-  cards.forEach((c, i) => {
-    const x = width - 64 - cardW - i * (cardW + 14);
-    ctx.fillStyle = '#ECFDF5';
-    drawRoundRect(ctx, x, 206, cardW, 118, 20);
-    ctx.fill();
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#065F46';
-    ctx.font = '700 18px Cairo, sans-serif';
-    ctx.fillText(c.label, x + cardW / 2, 248);
-    ctx.fillStyle = '#0F2942';
-    ctx.font = '800 28px Cairo, sans-serif';
-    ctx.fillText(c.val, x + cardW / 2, 298);
+
+  summaryRows.forEach((row) => {
+    context.fillStyle = '#ffffff';
+    context.fillRect(left, y, tableWidth, summaryRowHeight);
+
+    context.strokeStyle = '#111827';
+    context.lineWidth = 2;
+    context.strokeRect(left, y, tableWidth, summaryRowHeight);
+
+    context.beginPath();
+    context.moveTo(amtDivider, y);
+    context.lineTo(amtDivider, y + summaryRowHeight);
+    context.stroke();
+
+    context.fillStyle = '#111827';
+    context.font = "800 20px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
+    context.textAlign = 'center';
+    context.fillText(
+      row.label,
+      amtDivider + (right - amtDivider) / 2,
+      y + 28,
+      right - amtDivider - 24
+    );
+    context.fillText(row.value, left + amtColWidth / 2, y + 28, amtColWidth - 16);
+
+    y += summaryRowHeight;
   });
 
-  // Expense list
-  let y = 370;
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#1E1A18';
-  ctx.font = '800 22px Cairo, sans-serif';
-  ctx.fillText('بنود المصروفات:', width - 68, y);
-  y += 34;
+  context.direction = 'ltr';
+  context.textAlign = 'center';
+  context.fillStyle = '#6b7280';
+  context.font = "700 16px 'Plus Jakarta Sans', 'Segoe UI', Tahoma, sans-serif";
+  context.fillText('Structured by ALI M. RAGAB  •  TAGADDOD', width / 2, height - 18);
 
-  visibleExpenses.forEach((exp, idx) => {
-    ctx.fillStyle = idx % 2 === 0 ? '#F8FAFC' : '#FFFFFF';
-    drawRoundRect(ctx, 64, y, width - 128, 46, 12);
-    ctx.fill();
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#1E1A18';
-    ctx.font = '700 19px Cairo, sans-serif';
-    ctx.fillText(`${idx + 1}. ${exp.name}`, width - 86, y + 30);
-
-    const amtText =
-      exp.gratuity && exp.gratuity > 0
-        ? `${exp.amount} + إكرامية ${exp.gratuity} ج`
-        : `${exp.amount} ج`;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#047857';
-    ctx.font = '800 19px Cairo, sans-serif';
-    ctx.fillText(amtText, 86, y + 30);
-    y += 54;
-  });
-
-  // Net Remaining Box
-  const netTop = y + 20;
-  ctx.fillStyle = netBalance >= 0 ? '#0F2942' : '#7D0F2E';
-  drawRoundRect(ctx, 140, netTop, width - 280, 112, 24);
-  ctx.fill();
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#FCD34D';
-  ctx.font = '700 20px Cairo, sans-serif';
-  ctx.fillText('المتبقي في العهدة', width / 2, netTop + 42);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 38px Cairo, sans-serif';
-  ctx.fillText(`${netBalance.toLocaleString('ar-EG')} جنيه`, width / 2, netTop + 88);
-
-  return shareOrDownloadCanvas(
-    canvas,
-    `settlement_${settlement.date}_${Date.now()}.png`,
-    'تسوية العهدة - TAGADDOD'
+  const dataUrl = canvas.toDataURL('image/png');
+  const blob = await new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob(
+      (result) =>
+        result ? resolve(result) : reject(new Error('تعذر إنشاء ملف صورة للتسوية.')),
+      'image/png'
+    )
   );
+  const file = new File([blob], `تسوية_العهدة_${settlement.date}.png`, {
+    type: 'image/png',
+  });
+  if (navigator.canShare && navigator.canShare({files: [file]})) {
+    try {
+      await navigator.share({files: [file], title: 'تسوية العهدة'});
+      return 'shared';
+    } catch (error: any) {
+      if (error?.name === 'AbortError') return 'aborted';
+      throw error;
+    }
+  }
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = file.name;
+  link.click();
+  return 'downloaded';
 }

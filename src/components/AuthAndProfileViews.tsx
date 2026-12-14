@@ -29,6 +29,7 @@ interface LoginViewProps {
     confirmPassword: string;
   }) => Promise<void>;
   onCancel: () => void;
+  onOpenAnalysis?: () => void;
   onResetFirstLogin: () => void;
 }
 
@@ -38,6 +39,7 @@ export function LoginView({
   firstLoginMode,
   onLogin,
   onCancel,
+  onOpenAnalysis,
   onResetFirstLogin,
 }: LoginViewProps) {
   const [phoneInput, setPhoneInput] = useState('');
@@ -128,6 +130,15 @@ export function LoginView({
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
             مزامنة مشفرة مع Google Sheets
           </span>
+          {onOpenAnalysis && (
+            <button
+              type="button"
+              onClick={onOpenAnalysis}
+              className="text-xs font-bold text-amber-300 hover:text-amber-200 underline underline-offset-4"
+            >
+              فتح محلل العينات مجاناً
+            </button>
+          )}
         </div>
       </div>
 

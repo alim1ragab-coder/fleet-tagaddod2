@@ -1,13 +1,29 @@
-import React, {useMemo, useState} from 'react';
-import {CalendarPlus, Camera, CheckCircle2, Clock, Route, XCircle} from 'lucide-react';
+import {useMemo, useState} from 'react';
+import {
+  AlertTriangle,
+  Building2,
+  Calendar,
+  Coins,
+  ExternalLink,
+  FileText,
+  MapPin,
+  Upload,
+  UserCheck,
+} from 'lucide-react';
 import {Account, ClientLocation, ExtraDay, QueuedMutation, Trip} from '../types';
 import {
+  formatTimestamp,
   getTodayDateString,
   normalizePhone,
-  readCompressedProofImage,
+  readProofImage,
 } from '../utils/sheetsApi';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
-import {SmartSuggestionInput} from './FormAssist';
+import {ExtraShiftIcon, RouteAllowanceIcon} from './FleetIcons';
+import {
+  SmartSuggestionInput,
+  handleFormEnterAsNext,
+  handleFormFocusCapture,
+} from './FormAssist';
 
 interface TripFormViewProps {
   user: Account;
@@ -20,7 +36,14 @@ interface TripFormViewProps {
   trips: Trip[];
   recordsSyncReady: boolean;
   currentUserQueue: QueuedMutation[];
-  onEnqueueTrip: (payload: Record<string, any>) => boolean;
+  onEnqueueTrip: (payload: {
+    date: string;
+    place: string;
+    client: string;
+    allowance: number;
+    repPhone: string;
+    timestamp: string;
+  }) => boolean;
   onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
 }
 
@@ -33,176 +56,250 @@ export function TripFormView({
   savedClients,
   clientLocations,
   trips,
+  recordsSyncReady,
+  currentUserQueue,
   onEnqueueTrip,
   onToast,
 }: TripFormViewProps) {
-  const [date, setDate] = useState(getTodayDateString());
+  const [date, setDate] = useState(getTodayDateString);
   const [repPhone, setRepPhone] = useState(user.phone);
-  const [client, setClient] = useState('');
   const [place, setPlace] = useState('');
+  const [client, setClient] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const repOptions = useMemo(
-    () => (accounts.length > 0 ? accounts : [user]),
-    [accounts, user]
-  );
+  const reps = isAdmin ? accounts : [user];
 
-  const handleClientSelect = (nextClient: string) => {
-    setClient(nextClient);
-    const norm = nextClient.trim().toLowerCase();
-    if (norm && !place.trim()) {
-      const matched = clientLocations.find(
-        (l) => l.clientName.trim().toLowerCase() === norm && l.place?.trim()
+  const matchedLocation = useMemo(() => {
+    const trimmed = client.trim();
+    if (!trimmed) return null;
+    return (
+      clientLocations.find(
+        (loc) => String(loc.clientName || '').trim() === trimmed && loc.mapsUrl
+      ) || null
+    );
+  }, [client, clientLocations]);
+
+  const handleClientChange = (val: string) => {
+    setClient(val);
+    const trimmed = val.trim();
+    if (!place.trim() && trimmed) {
+      const match = clientLocations.find(
+        (loc) => String(loc.clientName || '').trim() === trimmed
       );
-      if (matched?.place) {
-        setPlace(matched.place.trim());
-      }
+      if (match?.place) setPlace(match.place);
     }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!date) {
-      onToast('اختر تاريخ الرحلة.', 'warning');
-      return;
-    }
-    if (!client.trim()) {
-      onToast('اكتب اسم العميل.', 'warning');
-      return;
-    }
-    if (!place.trim()) {
-      onToast('اكتب المحافظة أو البلد.', 'warning');
+    const targetPhone = isAdmin ? repPhone || user.phone : user.phone;
+    const normalizedRep = normalizePhone(targetPhone);
+
+    if (!date || !place.trim() || !client.trim() || !Number.isFinite(allowance) || allowance < 0) {
+      onToast('راجع بيانات الرحلة والبدل قبل التسجيل.', 'warning');
       return;
     }
 
-    const targetPhone = normalizePhone(isAdmin ? repPhone : user.phone);
-    const alreadyExists = trips.some(
-      (t) =>
-        t.date === date &&
-        normalizePhone(t.ownerPhone || t.repPhone) === targetPhone &&
-        t.client.trim() === client.trim()
+    const hasQueuedTripForDate = currentUserQueue.some(
+      (item) =>
+        item.action === 'add_trip' &&
+        (item.status === 'queued' || item.status === 'failed') &&
+        item.payload?.date === date &&
+        normalizePhone(item.payload.repPhone || item.userPhone) === normalizedRep
     );
-    if (alreadyExists) {
-      onToast('هذه الرحلة لنفس العميل في نفس اليوم مسجلة بالفعل.', 'warning');
+    const hasRecordedTripForDate =
+      recordsSyncReady &&
+      trips.some(
+        (trip) =>
+          trip.date === date &&
+          normalizePhone(trip.ownerPhone || trip.repPhone) === normalizedRep
+      );
+
+    if (hasQueuedTripForDate || hasRecordedTripForDate) {
+      onToast('تم تسجيل رحلة لهذا المندوب في هذا التاريخ بالفعل.', 'warning', 6000);
       return;
     }
 
-    recordFieldSuggestion('trip:client', client.trim());
-    recordFieldSuggestion('trip:place', place.trim());
-
-    const ok = onEnqueueTrip({
-      date,
-      client: client.trim(),
-      place: place.trim(),
-      allowance: Number(allowance || 50),
-      repPhone: targetPhone,
-      timestamp: new Date().toISOString(),
-    });
-    if (ok) {
-      setClient('');
-      setPlace('');
-      if (navigator.onLine) {
-        onToast('جاري تسجيل رحلة بدل السفر...', 'info');
+    setBusy(true);
+    try {
+      const ok = onEnqueueTrip({
+        date,
+        place: place.trim(),
+        client: client.trim(),
+        allowance: Number(allowance),
+        repPhone: targetPhone,
+        timestamp: formatTimestamp(new Date()),
+      });
+      if (ok) {
+        recordFieldSuggestion('trip:place', place.trim());
+        recordFieldSuggestion('trip:client', client.trim());
+        setPlace('');
+        setClient('');
       }
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
-    <section className="max-w-xl mx-auto bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-[26px] p-5 sm:p-7 shadow-xs space-y-5">
-      <div className="flex items-center justify-between gap-3 border-b border-[#EFEAE3] dark:border-[#2C2428] pb-3.5">
-        <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-2xl bg-[#0369A1] text-white flex items-center justify-center">
-            <Route className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-              تسجيل بدل السفر
-            </h2>
-            <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
-              قيمة البدل الافتراضية:{' '}
-              <strong className="font-mono-tabular text-[#0369A1] dark:text-sky-300">
-                {allowance} جنيه
-              </strong>
-            </p>
-          </div>
+    <section className="max-w-3xl mx-auto bg-white dark:bg-[#161214] border-2 border-blue-600/80 dark:border-blue-400/70 rounded-3xl overflow-hidden shadow-md">
+      <div className="flex items-center gap-3 p-3 sm:p-5 border-b border-[#EFEAE3] dark:border-[#2C2428]">
+        <div className="w-11 h-11 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border-2 border-blue-300 dark:border-blue-800 flex items-center justify-center text-blue-700 dark:text-blue-300 shrink-0">
+          <RouteAllowanceIcon className="w-6 h-6" />
+        </div>
+        <div>
+          <h2 className="text-xl font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+            تسجيل بدل السفر
+          </h2>
+          <p className="text-xs text-[#6B625C] dark:text-[#A89E96] mt-0.5">
+            اضغط على الخانة لاختيار المنطقة أو العميل من الشريط العرضي أو اكتب مباشرة
+          </p>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label className="block space-y-1.5 text-xs font-bold">
-            <span>تاريخ الرحلة</span>
+      <form
+        onSubmit={handleSubmit}
+        onKeyDown={handleFormEnterAsNext}
+        onFocusCapture={handleFormFocusCapture}
+        className="p-2.5 sm:p-5 space-y-3.5 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-2 shadow-xs">
+            <label
+              htmlFor="tripDateInput"
+              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200"
+            >
+              <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span>1. تاريخ الرحلة</span>
+            </label>
             <input
+              id="tripDateInput"
               type="date"
               required
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full px-3.5 py-3 text-sm font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#342A2E] rounded-2xl"
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
             />
-          </label>
+          </div>
 
-          {isAdmin ? (
-            <label className="block space-y-1.5 text-xs font-bold">
-              <span>المندوب</span>
-              <select
-                value={repPhone}
-                onChange={(e) => setRepPhone(e.target.value)}
-                className="w-full px-3.5 py-3 text-sm font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#342A2E] rounded-2xl"
-              >
-                {repOptions.map((acc) => (
-                  <option key={acc.phone} value={acc.phone}>
-                    {acc.name} ({acc.phone})
-                  </option>
-                ))}
-              </select>
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">
+            <label
+              htmlFor="tripRepSelect"
+              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
+            >
+              <UserCheck className="w-5 h-5 text-sky-700 dark:text-sky-400 shrink-0" />
+              <span>2. المندوب</span>
             </label>
-          ) : (
-            <div className="space-y-1.5 text-xs font-bold">
-              <span>المندوب</span>
-              <div className="px-3.5 py-3 text-sm font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#342A2E] rounded-2xl truncate">
-                {user.name}
-              </div>
-            </div>
-          )}
+            <select
+              id="tripRepSelect"
+              required
+              disabled={!isAdmin}
+              value={isAdmin ? repPhone : user.phone}
+              onChange={(e) => setRepPhone(e.target.value)}
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-sky-600"
+            >
+              {reps.map((acc) => (
+                <option key={acc.phone} value={acc.phone}>
+                  {acc.name}
+                  {acc.role === 'admin' ? ' (مشرف)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-teal-600 dark:border-teal-400 space-y-2 shadow-xs">
+            <label
+              htmlFor="tripPlaceInput"
+              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-teal-900 dark:text-teal-200"
+            >
+              <MapPin className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0" />
+              <span>3. المكان / المحافظة</span>
+            </label>
+            <SmartSuggestionInput
+              id="tripPlaceInput"
+              type="text"
+              required
+              fieldKey="trip:place"
+              value={place}
+              onChangeValue={setPlace}
+              suggestions={[...trips.map((t) => t.place), ...savedPlaces]}
+              suggestionLabel="اختر المكان"
+              placeholder="اضغط لاختيار المكان أو اكتبه"
+              className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-teal-600"
+            />
+          </div>
+
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-2 shadow-xs">
+            <label
+              htmlFor="tripClientInput"
+              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-emerald-900 dark:text-emerald-200"
+            >
+              <Building2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+              <span>4. اسم العميل</span>
+            </label>
+            <SmartSuggestionInput
+              id="tripClientInput"
+              type="text"
+              required
+              fieldKey="trip:client"
+              value={client}
+              onChangeValue={handleClientChange}
+              suggestions={[...trips.map((t) => t.client), ...savedClients]}
+              suggestionLabel="اختر العميل"
+              placeholder="اضغط لاختيار العميل أو اكتبه"
+              className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
+            />
+          </div>
         </div>
 
-        <div className="space-y-1.5 text-xs font-bold">
-          <label htmlFor="tripClientInput" className="block">
-            العميل <span className="text-red-600">*</span>
+        <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-2 shadow-xs">
+          <label
+            htmlFor="tripAllowanceInput"
+            className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-amber-900 dark:text-amber-200"
+          >
+            <Coins className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>5. بدل السفر (جنيه)</span>
           </label>
-          <SmartSuggestionInput
-            id="tripClientInput"
-            fieldKey="trip:client"
-            value={client}
-            onChangeValue={handleClientSelect}
-            suggestions={savedClients}
-            suggestionLabel="العملاء"
-            placeholder="اسم العميل"
-            required
+          <input
+            id="tripAllowanceInput"
+            type="number"
+            readOnly
+            aria-readonly="true"
+            value={Number(allowance).toFixed(2)}
+            className="w-full px-4 py-3 min-h-[48px] text-base font-extrabold font-mono-tabular bg-[#EFEAE1] dark:bg-[#231D20] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl text-[#5E554F] dark:text-[#A89E96] cursor-not-allowed"
           />
         </div>
 
-        <div className="space-y-1.5 text-xs font-bold">
-          <label htmlFor="tripPlaceInput" className="block">
-            البلد / المحافظة <span className="text-red-600">*</span>
-          </label>
-          <SmartSuggestionInput
-            id="tripPlaceInput"
-            fieldKey="trip:place"
-            value={place}
-            onChangeValue={setPlace}
-            suggestions={savedPlaces}
-            suggestionLabel="الأماكن"
-            placeholder="مثال: طنطا / المنصورة / دمنهور"
-            required
-          />
-        </div>
+        {matchedLocation && (
+          <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-bold text-emerald-800 dark:text-emerald-300">
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className="w-4 h-4 shrink-0" />
+              <span>
+                يوجد موقع محفوظ لهذا العميل
+                {matchedLocation.place ? ` (${matchedLocation.place})` : ''}
+              </span>
+            </span>
+            <a
+              href={matchedLocation.mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 underline font-extrabold"
+            >
+              <span>فتح الموقع على الخريطة</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        )}
 
-        <button
-          type="submit"
-          className="w-full py-3.5 min-h-[48px] text-sm font-extrabold text-white bg-gradient-to-l from-[#0369A1] to-[#0284C7] hover:opacity-95 rounded-2xl shadow-xs"
-        >
-          تسجيل الرحلة
-        </button>
+        <div className="pt-2">
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full py-4 px-6 min-h-[52px] text-base font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl transition-colors shadow-sm"
+          >
+            {busy ? 'جاري حفظ الرحلة...' : 'حفظ بدل السفر'}
+          </button>
+        </div>
       </form>
     </section>
   );
@@ -215,8 +312,15 @@ interface ExtraDayFormViewProps {
   extraDays: ExtraDay[];
   recordsSyncReady: boolean;
   currentUserQueue: QueuedMutation[];
-  onFetchAllExtraDays: (from: string, to: string) => Promise<ExtraDay[]>;
-  onEnqueueExtraDay: (payload: Record<string, any>) => boolean;
+  onFetchAllExtraDays?: (from: string, to: string) => Promise<ExtraDay[]>;
+  onEnqueueExtraDay: (payload: {
+    date: string;
+    reason: string;
+    repPhone: string;
+    proofData: string;
+    proofName: string;
+    proofType: string;
+  }) => boolean;
   onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
 }
 
@@ -225,188 +329,222 @@ export function ExtraDayFormView({
   isAdmin,
   accounts,
   extraDays,
+  recordsSyncReady,
+  currentUserQueue,
+  onFetchAllExtraDays,
   onEnqueueExtraDay,
   onToast,
 }: ExtraDayFormViewProps) {
-  const [date, setDate] = useState(getTodayDateString());
+  const [date, setDate] = useState(getTodayDateString);
   const [repPhone, setRepPhone] = useState(user.phone);
   const [reason, setReason] = useState('');
-  const [proofData, setProofData] = useState('');
-  const [proofName, setProofName] = useState('');
-  const [proofType, setProofType] = useState('');
+  const [proofFile, setProofFile] = useState<File | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
 
-  const repOptions = useMemo(
-    () => (accounts.length > 0 ? accounts : [user]),
-    [accounts, user]
-  );
+  const reps = isAdmin ? accounts : [user];
+  const targetPhone = isAdmin ? repPhone || user.phone : user.phone;
+  const normalizedTargetPhone = normalizePhone(targetPhone);
+  const selectedRepName =
+    reps.find((acc) => normalizePhone(acc.phone) === normalizedTargetPhone)?.name?.trim() || '';
 
-  const handleAttachProof = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const compressed = await readCompressedProofImage(file, 960);
-      setProofData(compressed);
-      setProofName(file.name);
-      setProofType('image/jpeg');
-      onToast('تم إرفاق صورة الإثبات.', 'success');
-    } catch {
-      onToast('تعذر قراءة الصورة.', 'error');
+  const matchesExtraRecord = (item: ExtraDay, targetDate: string) => {
+    if (String(item.date || '').trim() !== targetDate) return false;
+    if (item.ownerPhone) {
+      return normalizePhone(item.ownerPhone) === normalizedTargetPhone;
     }
+    return Boolean(selectedRepName && String(item.repName || '').trim() === selectedRepName);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!date) {
-      onToast('اختر تاريخ اليوم الإضافي.', 'warning');
-      return;
-    }
-    if (!reason.trim()) {
-      onToast('اكتب سبب العمل الإضافي.', 'warning');
-      return;
-    }
-    const ok = onEnqueueExtraDay({
-      date,
-      reason: reason.trim(),
-      repPhone: normalizePhone(isAdmin ? repPhone : user.phone),
-      proofData,
-      proofName,
-      proofType,
-    });
-    if (ok) {
-      setReason('');
-      setProofData('');
-      setProofName('');
-      setProofType('');
-      if (navigator.onLine) {
-        onToast('تم إرسال طلب اليوم الإضافي للمراجعة.', 'info');
+  const hasDuplicateExtraForDate = useMemo(() => {
+    if (!date) return false;
+    const queuedMatch = currentUserQueue.some(
+      (item) =>
+        item.action === 'add_extra_day' &&
+        (item.status === 'queued' || item.status === 'failed') &&
+        String(item.payload?.date || '').trim() === date &&
+        normalizePhone(item.payload?.repPhone || item.userPhone) === normalizedTargetPhone
+    );
+    if (queuedMatch) return true;
+    return extraDays.some((item) => {
+      if (String(item.date || '').trim() !== date) return false;
+      if (item.ownerPhone) {
+        return normalizePhone(item.ownerPhone) === normalizedTargetPhone;
       }
+      return Boolean(selectedRepName && String(item.repName || '').trim() === selectedRepName);
+    });
+  }, [date, currentUserQueue, normalizedTargetPhone, extraDays, selectedRepName]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!date || !reason.trim()) {
+      onToast('أدخل تاريخ اليوم وسبب التكليف.', 'warning');
+      return;
+    }
+    if (hasDuplicateExtraForDate) {
+      onToast(
+        'تم تسجيل يوم عمل إضافي لهذا المندوب في هذا التاريخ بالفعل. اختر تاريخًا آخر.',
+        'warning',
+        6000
+      );
+      return;
+    }
+    setBusy(true);
+    try {
+      if (navigator.onLine && onFetchAllExtraDays && recordsSyncReady) {
+        try {
+          const serverExtraForDate = await onFetchAllExtraDays(date, date);
+          if (serverExtraForDate.some((item) => matchesExtraRecord(item, date))) {
+            onToast(
+              'تم تسجيل يوم عمل إضافي لهذا المندوب في هذا التاريخ بالفعل. اختر تاريخًا آخر.',
+              'warning',
+              6000
+            );
+            return;
+          }
+        } catch {
+          // Proceed with local/page check if remote lookup fails
+        }
+      }
+      const proof = await readProofImage(proofFile);
+      const ok = onEnqueueExtraDay({
+        date,
+        reason: reason.trim(),
+        repPhone: targetPhone,
+        proofData: proof.dataUrl,
+        proofName: proof.name,
+        proofType: proof.type,
+      });
+      if (ok) {
+        setReason('');
+        setProofFile(undefined);
+      }
+    } catch (error: any) {
+      onToast(error?.message || 'تعذر تجهيز صورة الإثبات.', 'error', 6000);
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
-    <div className="max-w-xl mx-auto space-y-5">
-      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-[26px] p-5 sm:p-7 shadow-xs space-y-5">
-        <div className="flex items-center gap-2.5 border-b border-[#EFEAE3] dark:border-[#2C2428] pb-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-[#B45309] text-white flex items-center justify-center">
-            <CalendarPlus className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-              تسجيل يوم عمل إضافي
-            </h2>
-            <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
-              يُرسل الطلب لاعتماد المشرف في السجلات
-            </p>
-          </div>
+    <section className="max-w-3xl mx-auto bg-white dark:bg-[#161214] border-2 border-amber-500/80 dark:border-amber-400/70 rounded-3xl overflow-hidden shadow-md">
+      <div className="flex items-center gap-3 p-3 sm:p-5 border-b border-[#EFEAE3] dark:border-[#2C2428]">
+        <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-800 flex items-center justify-center text-amber-700 dark:text-amber-300 shrink-0">
+          <ExtraShiftIcon className="w-6 h-6" />
         </div>
+        <div>
+          <h2 className="text-xl font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+            تسجيل يوم عمل إضافي
+          </h2>
+          <p className="text-xs text-[#6B625C] dark:text-[#A89E96] mt-0.5">
+            تحديد التاريخ وسبب التكليف وإرفاق صورة الإثبات أو الفاتورة
+          </p>
+        </div>
+      </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block space-y-1.5 text-xs font-bold">
-              <span>التاريخ</span>
-              <input
-                type="date"
-                required
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full px-3.5 py-3 text-sm font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#342A2E] rounded-2xl"
-              />
+      <form
+        onSubmit={handleSubmit}
+        onKeyDown={handleFormEnterAsNext}
+        onFocusCapture={handleFormFocusCapture}
+        className="p-2.5 sm:p-5 space-y-3.5 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-2 shadow-xs">
+            <label
+              htmlFor="extraDateInput"
+              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200"
+            >
+              <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span>1. تاريخ اليوم الإضافي</span>
             </label>
-
-            {isAdmin && (
-              <label className="block space-y-1.5 text-xs font-bold">
-                <span>المندوب</span>
-                <select
-                  value={repPhone}
-                  onChange={(e) => setRepPhone(e.target.value)}
-                  className="w-full px-3.5 py-3 text-sm font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#342A2E] rounded-2xl"
-                >
-                  {repOptions.map((acc) => (
-                    <option key={acc.phone} value={acc.phone}>
-                      {acc.name} ({acc.phone})
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <input
+              id="extraDateInput"
+              type="date"
+              required
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
+            />
+            {hasDuplicateExtraForDate && (
+              <p className="p-2 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-[11px] font-extrabold text-red-700 dark:text-red-300 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  مسجل بالفعل يوم إضافي بتاريخ {date} — اختر تاريخًا آخر.
+                </span>
+              </p>
             )}
           </div>
 
-          <label className="block space-y-1.5 text-xs font-bold">
-            <span>
-              سبب العمل الإضافي <span className="text-red-600">*</span>
-            </span>
-            <textarea
-              rows={3}
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">
+            <label
+              htmlFor="extraRepSelect"
+              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
+            >
+              <UserCheck className="w-5 h-5 text-sky-700 dark:text-sky-400 shrink-0" />
+              <span>2. المندوب</span>
+            </label>
+            <select
+              id="extraRepSelect"
               required
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="مثال: تعبئة يوم الجمعة / تفريغ طارئ في المصنع"
-              className="w-full px-4 py-3 text-sm font-semibold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#342A2E] rounded-2xl"
+              disabled={!isAdmin}
+              value={isAdmin ? repPhone : user.phone}
+              onChange={(e) => setRepPhone(e.target.value)}
+              className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-sky-600"
+            >
+              {reps.map((acc) => (
+                <option key={acc.phone} value={acc.phone}>
+                  {acc.name}
+                  {acc.role === 'admin' ? ' (مشرف)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-2 shadow-xs">
+          <label
+            htmlFor="extraReasonInput"
+            className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-amber-900 dark:text-amber-200"
+          >
+            <FileText className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>3. سبب التكليف / ملاحظات</span>
+          </label>
+          <input
+            id="extraReasonInput"
+            type="text"
+            required
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="مثال: اسم العميل أو المكان الذي تم التحرك إليه"
+            className="w-full px-4 py-3 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-600"
+          />
+        </div>
+
+        <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#16141A] border-2 border-violet-600 dark:border-violet-400 space-y-2 shadow-xs">
+          <span className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-violet-900 dark:text-violet-200">
+            <Upload className="w-5 h-5 text-violet-700 dark:text-violet-400 shrink-0" />
+            <span>4. صورة إثبات التكليف أو الفاتورة</span>
+          </span>
+          <label className="flex items-center gap-3 p-3.5 bg-[#FAF8F5] dark:bg-[#141012] border-2 border-dashed border-violet-300 dark:border-violet-700 rounded-xl cursor-pointer">
+            <Upload className="w-5 h-5 text-violet-700 dark:text-violet-400 shrink-0" />
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => setProofFile(e.target.files?.[0])}
+              className="text-sm w-full file:me-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-[#6b102e] file:text-white file:text-xs file:font-extrabold"
             />
           </label>
+        </div>
 
-          <label className="px-4 py-3 text-xs font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border border-dashed border-[#DFC7CF] dark:border-[#4D1E2F] rounded-2xl flex items-center justify-between gap-2 cursor-pointer">
-            <span className="inline-flex items-center gap-2">
-              <Camera className="w-4 h-4 text-[#B45309]" />
-              <span>{proofName ? `تم إرفاق: ${proofName}` : 'إرفاق صورة إثبات (اختياري)'}</span>
-            </span>
-            <input type="file" accept="image/*" onChange={handleAttachProof} className="hidden" />
-          </label>
-
+        <div className="pt-2">
           <button
             type="submit"
-            className="w-full py-3.5 min-h-[48px] text-sm font-extrabold text-white bg-gradient-to-l from-[#B45309] to-[#D97706] hover:opacity-95 rounded-2xl shadow-xs"
+            disabled={busy}
+            className="w-full py-4 px-6 min-h-[52px] text-base font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl transition-colors shadow-sm"
           >
-            إرسال طلب اليوم الإضافي
+            {busy ? 'جاري تجهيز اليوم الإضافي...' : 'حفظ اليوم الإضافي'}
           </button>
-        </form>
-      </section>
-
-      {/* Recent extra days status */}
-      {extraDays.length > 0 && (
-        <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-[26px] p-5 space-y-3 shadow-xs">
-          <h3 className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-            آخر الأيام الإضافية المسجلة
-          </h3>
-          <div className="space-y-2">
-            {extraDays.slice(0, 8).map((item) => (
-              <div
-                key={item.id}
-                className="p-3 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#342A2E] flex items-center justify-between gap-2 text-xs"
-              >
-                <div className="min-w-0">
-                  <strong className="font-mono-tabular">{item.date}</strong>{' '}
-                  <span className="text-[#5E554F] dark:text-[#A89E96]">· {item.reason}</span>
-                </div>
-                <span
-                  className={`px-2 py-1 rounded-lg font-extrabold inline-flex items-center gap-1 shrink-0 ${
-                    item.status === 'approved'
-                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                      : item.status === 'rejected'
-                        ? 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300'
-                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-                  }`}
-                >
-                  {item.status === 'approved' ? (
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                  ) : item.status === 'rejected' ? (
-                    <XCircle className="w-3.5 h-3.5" />
-                  ) : (
-                    <Clock className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {item.status === 'approved'
-                      ? 'مقبول'
-                      : item.status === 'rejected'
-                        ? 'مرفوض'
-                        : 'قيد المراجعة'}
-                  </span>
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-    </div>
+        </div>
+      </form>
+    </section>
   );
 }

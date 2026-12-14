@@ -1493,6 +1493,9 @@ function AppContent() {
         }
       }
       if (!activeUser) {
+        if (tab === 'analysisTab') {
+          showToast('يجب تسجيل الدخول أولاً لفتح صفحة التحليل.', 'warning');
+        }
         setView('auth');
         return;
       }
@@ -1990,6 +1993,7 @@ function AppContent() {
       ].includes(item.id) &&
       (!item.adminOnly || isAdmin)
   );
+  const showMobileBottomNav = view === 'app' && activeTab !== 'homeTab';
   const isMoreTabActive =
     moreSheetOpen ||
     (view === 'app' &&
@@ -2284,7 +2288,11 @@ function AppContent() {
       {/* Main Content Shell */}
       <div
         className={`flex-1 min-w-0 flex flex-col ${
-          keyboardOpen ? 'pb-24 lg:pb-8' : 'pb-20 lg:pb-8'
+          !showMobileBottomNav
+            ? 'pb-6 lg:pb-8'
+            : keyboardOpen
+              ? 'pb-24 lg:pb-8'
+              : 'pb-20 lg:pb-8'
         }`}
       >
         {/* Compact Top Bar with Enlarged Colorful Tile Icons */}
@@ -2527,17 +2535,18 @@ function AppContent() {
                     onToast={showToast}
                   />
                 ) : (
-                  <LoginView
-                    accounts={state.accounts}
-                    loginBusy={loginBusy}
-                    firstLoginMode={firstLoginMode}
-                    onLogin={handleLogin}
-                    onCancel={() => {
-                      setView('app');
-                      setActiveTab('homeTab');
-                    }}
-                    onResetFirstLogin={() => setFirstLoginMode(false)}
-                  />
+                  <div className="max-w-md mx-auto my-8 bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-3xl p-6 text-center space-y-4">
+                    <p className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                      يجب تسجيل الدخول أولاً لفتح صفحة التحليل.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setView('auth')}
+                      className="px-5 py-2.5 text-sm font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] rounded-xl"
+                    >
+                      تسجيل الدخول
+                    </button>
+                  </div>
                 ))}
 
               {activeTab === 'dailyClosingTab' && (
@@ -3005,7 +3014,7 @@ function AppContent() {
       </div>
 
       {/* Mobile "المزيد" Bottom Sheet Drawer */}
-      {moreSheetOpen && (
+      {showMobileBottomNav && moreSheetOpen && (
         <div
           className="lg:hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end"
           onClick={() => setMoreSheetOpen(false)}
@@ -3079,50 +3088,52 @@ function AppContent() {
         </div>
       )}
 
-      {/* Distinct High-Contrast Mobile Bottom Navigation Bar */}
-      <nav
-        aria-label="التنقل السريع"
-        className={
-          keyboardOpen
-            ? 'hidden'
-            : 'lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-gradient-to-t from-[#3B0818] to-[#580C25] text-white/80 border-t-2 border-amber-400/50 shadow-[0_-6px_24px_rgba(35,11,19,0.28)] grid grid-cols-5 h-16 pb-safe px-1'
-        }
-      >
-        {mobileBottomTabs.map((item) => {
-          const active =
-            item.id === 'more'
-              ? isMoreTabActive
-              : view === 'app' && activeTab === item.id && !moreSheetOpen;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                if (item.id === 'more') {
-                  setMoreSheetOpen((prev) => !prev);
-                } else {
-                  handleOpenTab(item.id);
-                }
-              }}
-              className={`relative flex flex-col items-center justify-center gap-0.5 my-1 rounded-xl transition-all ${
-                active
-                  ? 'bg-white/15 text-amber-300 font-extrabold ring-1 ring-amber-400/40'
-                  : 'text-white/80 hover:text-white font-semibold'
-              }`}
-            >
-              {item.icon}
-              <span className="text-[10px] tracking-tight truncate max-w-full px-1">
-                {item.label}
-              </span>
-              {item.badge && item.badge > 0 ? (
-                <span className="absolute top-0.5 start-1/2 translate-x-2 px-1 min-w-[16px] h-4 text-[9px] font-bold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center ring-1 ring-[#3B0818]">
-                  {item.badge > 99 ? '99+' : item.badge}
+      {/* Distinct High-Contrast Mobile Bottom Navigation Bar (shown only inside a tab) */}
+      {showMobileBottomNav && (
+        <nav
+          aria-label="التنقل السريع"
+          className={
+            keyboardOpen
+              ? 'hidden'
+              : 'lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-gradient-to-t from-[#3B0818] to-[#580C25] text-white/80 border-t-2 border-amber-400/50 shadow-[0_-6px_24px_rgba(35,11,19,0.28)] grid grid-cols-5 min-h-16 pt-1 pb-safe px-1'
+          }
+        >
+          {mobileBottomTabs.map((item) => {
+            const active =
+              item.id === 'more'
+                ? isMoreTabActive
+                : view === 'app' && activeTab === item.id && !moreSheetOpen;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (item.id === 'more') {
+                    setMoreSheetOpen((prev) => !prev);
+                  } else {
+                    handleOpenTab(item.id);
+                  }
+                }}
+                className={`relative flex flex-col items-center justify-center gap-0.5 my-1 rounded-xl transition-all ${
+                  active
+                    ? 'bg-white/15 text-amber-300 font-extrabold ring-1 ring-amber-400/40'
+                    : 'text-white/80 hover:text-white font-semibold'
+                }`}
+              >
+                {item.icon}
+                <span className="text-[10px] tracking-tight truncate max-w-full px-1">
+                  {item.label}
                 </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </nav>
+                {item.badge && item.badge > 0 ? (
+                  <span className="absolute top-0.5 start-1/2 translate-x-2 px-1 min-w-[16px] h-4 text-[9px] font-bold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center ring-1 ring-[#3B0818]">
+                    {item.badge > 99 ? '99+' : item.badge}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       <KeyboardSuggestionDock />
 
@@ -3177,7 +3188,11 @@ function AppContent() {
             role="status"
             aria-live="polite"
             className={`fixed ${
-              keyboardOpen ? 'bottom-14' : 'bottom-[74px]'
+              !showMobileBottomNav
+                ? 'bottom-5'
+                : keyboardOpen
+                  ? 'bottom-14'
+                  : 'bottom-[74px]'
             } lg:bottom-5 left-1/2 -translate-x-1/2 z-[46] max-w-[92vw] pointer-events-none`}
           >
             <div className="bg-[#230B13]/95 dark:bg-[#1E161A]/95 backdrop-blur-md text-white border border-amber-400/55 rounded-2xl px-3.5 py-2 shadow-[0_8px_24px_rgba(20,5,10,0.38)] flex items-center gap-2.5">
@@ -3206,10 +3221,14 @@ function AppContent() {
             sheetTasks.length > 0 ||
             (online &&
               currentUserQueue.some((q) => q.status === 'queued' && !q.hasAttempted))
-              ? keyboardOpen
-                ? 'bottom-[116px] lg:bottom-[74px]'
-                : 'bottom-[132px] lg:bottom-[74px]'
-              : 'bottom-20 lg:bottom-6'
+              ? !showMobileBottomNav
+                ? 'bottom-[74px] lg:bottom-[74px]'
+                : keyboardOpen
+                  ? 'bottom-[116px] lg:bottom-[74px]'
+                  : 'bottom-[132px] lg:bottom-[74px]'
+              : !showMobileBottomNav
+                ? 'bottom-6 lg:bottom-6'
+                : 'bottom-20 lg:bottom-6'
           } left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white shadow-lg max-w-[92vw] text-center transition-all ${
             toast.kind === 'success'
               ? 'bg-emerald-700'

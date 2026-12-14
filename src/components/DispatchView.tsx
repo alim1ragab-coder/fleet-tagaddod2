@@ -27,41 +27,34 @@ import {
 import {ShareAppModal} from './ShareAppModal';
 
 const VEHICLES_STORAGE_KEY = 'tagaddod_dispatch_vehicles_v1';
+const DRIVERS_STORAGE_KEY = 'tagaddod_dispatch_drivers_v1';
 const ROUTES_STORAGE_KEY = 'tagaddod_dispatch_routes_v1';
 const HISTORY_STORAGE_KEY = 'tagaddod_dispatch_history_v1';
-const DRIVER_PHONES_STORAGE_KEY = 'tagaddod_driver_phones_v1';
+
+interface SavedDriverMapping {
+  driverName: string;
+  driverPhone: string;
+  updatedAt: string;
+}
 
 const VEHICLE_TYPES = ['فنطاس', 'دبابة', 'جامبو', 'نقل'];
 
 const DEFAULT_FROM_ROUTES = ['مخزن الأشراف', 'مخزن طنطا', 'مخزن الإسكندرية'];
 const DEFAULT_TO_ROUTES = ['طنطا والعودة', 'الإسكندرية والعودة', 'المنصورة والعودة'];
 
-const EASTERN_DIGIT_MAP: Record<string, string> = {
-  '٠': '0',
-  '١': '1',
-  '٢': '2',
-  '٣': '3',
-  '٤': '4',
-  '٥': '5',
-  '٦': '6',
-  '٧': '7',
-  '٨': '8',
-  '٩': '9',
-  '۰': '0',
-  '۱': '1',
-  '۲': '2',
-  '۳': '3',
-  '۴': '4',
-  '۵': '5',
-  '۶': '6',
-  '۷': '7',
-  '۸': '8',
-  '۹': '9',
-};
-
 function normalizeFieldPart(val: string): string {
   return String(val || '')
     .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase('ar-EG');
+}
+
+function normalizeSearchText(val: string): string {
+  return String(val || '')
+    .trim()
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[\u064B-\u065F\u0670]/g, '')
     .replace(/[أإآ]/g, 'ا')
     .replace(/ى/g, 'ي')
     .replace(/ة/g, 'ه')
@@ -73,53 +66,18 @@ function normalizeVehicleKey(val: string): string {
   return normalizeFieldPart(val);
 }
 
-function toAsciiDigits(raw: string): string {
-  return String(raw || '').replace(/[٠-٩۰-۹]/g, (ch) => EASTERN_DIGIT_MAP[ch] || ch);
-}
-
-function normalizeEgyptianPhone(raw: string): string {
-  const ascii = toAsciiDigits(raw).trim();
+function formatPhoneWithLeadingZero(raw: string): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const ascii = trimmed
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
   const digits = ascii.replace(/\D/g, '');
-  if (!digits) return ascii;
-  if (/^201\d{9}$/.test(digits)) {
-    return `0${digits.slice(2)}`;
-  }
-  if (/^1\d{9}$/.test(digits)) {
+  if (!digits) return trimmed;
+  if (digits.startsWith('1') && !digits.startsWith('0')) {
     return `0${digits}`;
   }
-  return digits.length === 11 && /^01\d{9}$/.test(digits) ? digits : ascii;
-}
-
-function formatEgyptianPhoneInput(prevRaw: string, nextRaw: string): string {
-  const asciiNext = toAsciiDigits(nextRaw);
-  const nextDigits = asciiNext.replace(/\D/g, '');
-  const prevDigits = toAsciiDigits(prevRaw).replace(/\D/g, '');
-
-  // If user is inserting/pasting digits (not deleting), automatically prepend 0 for 10-digit 1xxxxxxxxx or +201...
-  if (nextDigits.length > prevDigits.length) {
-    if (/^201\d{9}$/.test(nextDigits)) {
-      return `0${nextDigits.slice(2)}`;
-    }
-    if (/^1\d{9}$/.test(nextDigits)) {
-      return `0${nextDigits}`;
-    }
-  }
-  return asciiNext;
-}
-
-interface SavedDriverPhoneEntry {
-  driverName: string;
-  driverPhone: string;
-  updatedAt: string;
-}
-
-function loadSavedDriverPhones(): Record<string, SavedDriverPhoneEntry> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(DRIVER_PHONES_STORAGE_KEY) || '{}');
-    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  } catch {
-    return {};
-  }
+  return digits;
 }
 
 function buildDispatchSignature(parts: {
@@ -149,9 +107,36 @@ function buildDispatchSignature(parts: {
 function loadSavedVehicles(): DispatchVehicleMapping[] {
   try {
     const raw = JSON.parse(localStorage.getItem(VEHICLES_STORAGE_KEY) || '[]');
-    return Array.isArray(raw) ? raw : [];
+    if (!Array.isArray(raw)) return [];
+    return raw.map((v) => ({
+      ...v,
+      driverPhone: formatPhoneWithLeadingZero(v?.driverPhone || ''),
+    }));
   } catch {
     return [];
+  }
+}
+
+function loadSavedDrivers(): Record<string, SavedDriverMapping> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DRIVERS_STORAGE_KEY) || '{}');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out: Record<string, SavedDriverMapping> = {};
+    for (const [k, val] of Object.entries(raw)) {
+      const entry = val as Partial<SavedDriverMapping> | null;
+      const dName = String(entry?.driverName || '').trim();
+      const dPhone = formatPhoneWithLeadingZero(entry?.driverPhone || '');
+      if (dName && dPhone) {
+        out[normalizeFieldPart(k || dName)] = {
+          driverName: dName,
+          driverPhone: dPhone,
+          updatedAt: String(entry?.updatedAt || ''),
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {};
   }
 }
 
@@ -205,13 +190,11 @@ export function DispatchView({
   onToast,
 }: DispatchViewProps) {
   const [savedVehicles, setSavedVehicles] = useState<DispatchVehicleMapping[]>(loadSavedVehicles);
+  const [savedDrivers, setSavedDrivers] = useState<Record<string, SavedDriverMapping>>(loadSavedDrivers);
   const [savedRoutes, setSavedRoutes] = useState<{fromList: string[]; toList: string[]}>(
     loadSavedRoutes
   );
   const [history, setHistory] = useState<DispatchHistoryItem[]>(loadDispatchHistory);
-  const [savedDriverPhones, setSavedDriverPhones] = useState<
-    Record<string, SavedDriverPhoneEntry>
-  >(loadSavedDriverPhones);
 
   const [vehicleType, setVehicleType] = useState('فنطاس');
   const [vehicleNumber, setVehicleNumber] = useState('');
@@ -222,7 +205,7 @@ export function DispatchView({
   const [hasRep, setHasRep] = useState(true);
   const [repName, setRepName] = useState('');
   const [repPhone, setRepPhone] = useState('');
-  const [historySearch, setHistorySearch] = useState('');
+  const [dispatchSearch, setDispatchSearch] = useState('');
   const [copied, setCopied] = useState(false);
   const [shareModalPayload, setShareModalPayload] = useState<SharePayload | null>(null);
 
@@ -293,87 +276,30 @@ export function DispatchView({
     [mergedHistory, savedRoutes.toList, savedPlaces, savedClients]
   );
 
-  const driverPhoneLookup = useMemo(() => {
-    const map = new Map<string, string>();
-    // Seed from oldest history up to newest, then savedVehicles, then explicit driver->phone map
-    for (let i = mergedHistory.length - 1; i >= 0; i--) {
-      const h = mergedHistory[i];
-      const key = normalizeFieldPart(h.driverName);
-      const phone = normalizeEgyptianPhone(h.driverPhone);
-      if (key && phone) map.set(key, phone);
-    }
-    for (let i = savedVehicles.length - 1; i >= 0; i--) {
-      const v = savedVehicles[i];
-      const key = normalizeFieldPart(v.driverName);
-      const phone = normalizeEgyptianPhone(v.driverPhone);
-      if (key && phone) map.set(key, phone);
-    }
-    Object.values(savedDriverPhones).forEach((entry) => {
-      const key = normalizeFieldPart(entry.driverName);
-      const phone = normalizeEgyptianPhone(entry.driverPhone);
-      if (key && phone) map.set(key, phone);
-    });
-    return map;
-  }, [mergedHistory, savedVehicles, savedDriverPhones]);
-
   const driverNameSuggestions = useMemo(
     () =>
       [
-        ...Object.values(savedDriverPhones).map((d) => d.driverName),
+        ...Object.values(savedDrivers).map((d) => d.driverName),
         ...mergedHistory.map((h) => h.driverName),
         ...savedVehicles.map((v) => v.driverName),
       ].filter(Boolean),
-    [savedDriverPhones, mergedHistory, savedVehicles]
+    [savedDrivers, mergedHistory, savedVehicles]
   );
 
-  const saveDriverPhoneLink = (name: string, phone: string) => {
-    const cleanName = name.trim();
-    const cleanPhone = normalizeEgyptianPhone(phone);
-    const key = normalizeFieldPart(cleanName);
-    if (!key || !cleanPhone) return;
-    setSavedDriverPhones((prev) => {
-      const existing = prev[key];
-      if (
-        existing &&
-        existing.driverName === cleanName &&
-        existing.driverPhone === cleanPhone
-      ) {
-        return prev;
-      }
-      const next = {
-        ...prev,
-        [key]: {
-          driverName: cleanName,
-          driverPhone: cleanPhone,
-          updatedAt: new Date().toISOString(),
-        },
-      };
-      try {
-        localStorage.setItem(DRIVER_PHONES_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore quota
-      }
-      return next;
-    });
-  };
-
-  const matchedDriverPhone = useMemo(() => {
-    const key = normalizeFieldPart(driverName);
+  const findDriverPhoneByName = (name: string): string => {
+    const key = normalizeFieldPart(name);
     if (!key) return '';
-    return driverPhoneLookup.get(key) || '';
-  }, [driverName, driverPhoneLookup]);
-
-  const filteredHistory = useMemo(() => {
-    const q = normalizeFieldPart(historySearch);
-    if (!q) return mergedHistory;
-    const tokens = q.split(' ').filter(Boolean);
-    return mergedHistory.filter((item) => {
-      const haystack = normalizeFieldPart(
-        `${item.driverName} ${item.routeFrom} ${item.routeTo}`
-      );
-      return tokens.every((tok) => haystack.includes(tok));
-    });
-  }, [mergedHistory, historySearch]);
+    const fromDrivers = savedDrivers[key]?.driverPhone;
+    if (fromDrivers) return formatPhoneWithLeadingZero(fromDrivers);
+    const fromVehicles = savedVehicles.find(
+      (v) => normalizeFieldPart(v.driverName) === key && v.driverPhone.trim()
+    )?.driverPhone;
+    if (fromVehicles) return formatPhoneWithLeadingZero(fromVehicles);
+    const fromHistory = mergedHistory.find(
+      (h) => normalizeFieldPart(h.driverName) === key && h.driverPhone.trim()
+    )?.driverPhone;
+    return fromHistory ? formatPhoneWithLeadingZero(fromHistory) : '';
+  };
 
   const matchedVehicle = useMemo(() => {
     const key = normalizeVehicleKey(vehicleNumber);
@@ -386,7 +312,7 @@ export function DispatchView({
       vehicleNumber: histFound.vehicleNumber,
       vehicleType: histFound.vehicleType,
       driverName: histFound.driverName,
-      driverPhone: histFound.driverPhone,
+      driverPhone: formatPhoneWithLeadingZero(histFound.driverPhone),
       updatedAt: histFound.createdAt,
     };
   }, [vehicleNumber, savedVehicles, mergedHistory]);
@@ -401,20 +327,18 @@ export function DispatchView({
     if (found) {
       if (found.vehicleType) setVehicleType(found.vehicleType);
       setDriverName(found.driverName);
-      const linkedPhone =
-        driverPhoneLookup.get(normalizeFieldPart(found.driverName)) ||
-        normalizeEgyptianPhone(found.driverPhone);
-      setDriverPhone(linkedPhone);
+      const preferredPhone =
+        findDriverPhoneByName(found.driverName) ||
+        formatPhoneWithLeadingZero(found.driverPhone);
+      setDriverPhone(preferredPhone);
     }
   };
 
   const handleDriverNameChange = (nextName: string) => {
     setDriverName(nextName);
-    const key = normalizeFieldPart(nextName);
-    if (!key) return;
-    const linked = driverPhoneLookup.get(key);
-    if (linked) {
-      setDriverPhone(normalizeEgyptianPhone(linked));
+    const matchedPhone = findDriverPhoneByName(nextName);
+    if (matchedPhone) {
+      setDriverPhone(matchedPhone);
     }
   };
 
@@ -424,44 +348,68 @@ export function DispatchView({
     if (!clean) return;
     const found = repsList.find((r) => r.name.trim() === clean);
     if (found) {
-      setRepPhone(normalizeEgyptianPhone(found.phone));
+      setRepPhone(formatPhoneWithLeadingZero(found.phone));
     }
   };
 
-  const composedMessage = useMemo(() => {
+  const buildComposedMessage = (dPhoneOverride?: string, rPhoneOverride?: string) => {
     const typePart = vehicleType.trim() ? `${vehicleType.trim()} ` : '';
     const platePart = vehicleNumber.trim() || '---';
     const fromPart = routeFrom.trim() || '---';
     const toPart = routeTo.trim() || '---';
+    const finalDriverPhone = formatPhoneWithLeadingZero(dPhoneOverride ?? driverPhone);
+    const finalRepPhone = formatPhoneWithLeadingZero(rPhoneOverride ?? repPhone);
 
     const lines = [
       `تحرك ${typePart}رقم ${platePart} من ${fromPart} إلى ${toPart}`,
       `سائق : ${driverName.trim() || '---'}`,
-      `هاتف : ${driverPhone.trim() || '---'}`,
+      `هاتف : ${finalDriverPhone || '---'}`,
     ];
 
     if (hasRep) {
       lines.push(`مندوب : ${repName.trim() || '---'}`);
-      lines.push(`هاتف : ${repPhone.trim() || '---'}`);
+      lines.push(`هاتف : ${finalRepPhone || '---'}`);
     }
 
     return lines.join('\n');
-  }, [vehicleType, vehicleNumber, routeFrom, routeTo, driverName, driverPhone, hasRep, repName, repPhone]);
+  };
+
+  const composedMessage = useMemo(
+    () => buildComposedMessage(),
+    [vehicleType, vehicleNumber, routeFrom, routeTo, driverName, driverPhone, hasRep, repName, repPhone]
+  );
 
   const persistDispatchData = (finalMessage: string): {savedNew: boolean} => {
     const vType = vehicleType.trim();
     const plate = vehicleNumber.trim();
     const dName = driverName.trim();
-    const dPhone = normalizeEgyptianPhone(driverPhone);
+    const dPhone = formatPhoneWithLeadingZero(driverPhone);
     const from = routeFrom.trim();
     const to = routeTo.trim();
     const rName = hasRep ? repName.trim() : '';
-    const rPhone = hasRep ? normalizeEgyptianPhone(repPhone) : '';
+    const rPhone = hasRep ? formatPhoneWithLeadingZero(repPhone) : '';
 
-    if (dPhone !== driverPhone.trim()) setDriverPhone(dPhone);
-    if (hasRep && rPhone !== repPhone.trim()) setRepPhone(rPhone);
+    if (dPhone !== driverPhone) setDriverPhone(dPhone);
+    if (hasRep && rPhone !== repPhone) setRepPhone(rPhone);
+
     if (dName && dPhone) {
-      saveDriverPhoneLink(dName, dPhone);
+      const driverKey = normalizeFieldPart(dName);
+      setSavedDrivers((prev) => {
+        const next: Record<string, SavedDriverMapping> = {
+          ...prev,
+          [driverKey]: {
+            driverName: dName,
+            driverPhone: dPhone,
+            updatedAt: new Date().toISOString(),
+          },
+        };
+        try {
+          localStorage.setItem(DRIVERS_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore quota
+        }
+        return next;
+      });
     }
 
     if (plate) {
@@ -591,7 +539,8 @@ export function DispatchView({
 
   const handleSaveTemplateOnly = () => {
     if (!validateBeforeShare()) return;
-    const {savedNew} = persistDispatchData(composedMessage);
+    const finalMsg = buildComposedMessage();
+    const {savedNew} = persistDispatchData(finalMsg);
     if (savedNew) {
       onToast('تم حفظ العملية في السجل لنشرها لاحقاً بضغطة واحدة.', 'success');
     } else {
@@ -601,11 +550,12 @@ export function DispatchView({
 
   const handleShareDispatch = async () => {
     if (!validateBeforeShare()) return;
-    const {savedNew} = persistDispatchData(composedMessage);
+    const finalMsg = buildComposedMessage();
+    const {savedNew} = persistDispatchData(finalMsg);
 
     const payload: SharePayload = {
       title: `تحرك سيارة رقم ${vehicleNumber.trim()}`,
-      text: composedMessage,
+      text: finalMsg,
     };
 
     const res = await triggerUniversalShare(payload);
@@ -629,9 +579,10 @@ export function DispatchView({
 
   const handleCopyOnly = async () => {
     if (!validateBeforeShare()) return;
-    const {savedNew} = persistDispatchData(composedMessage);
+    const finalMsg = buildComposedMessage();
+    const {savedNew} = persistDispatchData(finalMsg);
     try {
-      await navigator.clipboard.writeText(composedMessage);
+      await navigator.clipboard.writeText(finalMsg);
       setCopied(true);
       onToast(
         savedNew
@@ -681,13 +632,36 @@ export function DispatchView({
     setRouteFrom(item.routeFrom);
     setRouteTo(item.routeTo);
     setDriverName(item.driverName);
-    setDriverPhone(normalizeEgyptianPhone(item.driverPhone));
+    setDriverPhone(formatPhoneWithLeadingZero(item.driverPhone));
     setHasRep(item.hasRep);
     setRepName(item.repName || '');
-    setRepPhone(normalizeEgyptianPhone(item.repPhone || ''));
+    setRepPhone(formatPhoneWithLeadingZero(item.repPhone || ''));
     window.scrollTo({top: 0, behavior: 'smooth'});
     onToast('تم تعبئة بيانات التحرك للتعديل أو إعادة الإرسال.', 'info');
   };
+
+  const filteredHistory = useMemo(() => {
+    const tokens = normalizeSearchText(dispatchSearch)
+      .split(' ')
+      .filter(Boolean);
+    if (tokens.length === 0) return mergedHistory;
+    return mergedHistory.filter((item) => {
+      const haystack = normalizeSearchText(
+        [
+          item.message,
+          item.driverName,
+          item.driverPhone,
+          item.routeFrom,
+          item.routeTo,
+          item.vehicleNumber,
+          item.vehicleType,
+          item.repName,
+          item.repPhone,
+        ].join(' ')
+      );
+      return tokens.every((token) => haystack.includes(token));
+    });
+  }, [mergedHistory, dispatchSearch]);
 
   const inputClass =
     'w-full px-4 py-3 min-h-[48px] text-base font-bold bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-[#6b102e] focus:ring-2 focus:ring-[#6b102e]/15';
@@ -873,18 +847,12 @@ export function DispatchView({
             </div>
           </div>
 
-          {/* Step 3: Driver Details (Linked to Vehicle Number & Driver Name) */}
+          {/* Step 3: Driver Details (Linked to Vehicle Number) */}
           <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-4 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                5. بيانات السائق (يرتبط رقم الهاتف تلقائياً باسم السائق)
+                5. بيانات السائق (ترتبط تلقائياً برقم العربية)
               </h2>
-              {matchedDriverPhone && (
-                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold inline-flex items-center gap-1">
-                  <Check className="w-3.5 h-3.5" />
-                  <span>تم ربط رقم السائق تلقائياً</span>
-                </span>
-              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -915,16 +883,10 @@ export function DispatchView({
                     inputMode="numeric"
                     dir="ltr"
                     value={driverPhone}
-                    onChange={(e) =>
-                      setDriverPhone((prev) => formatEgyptianPhoneInput(prev, e.target.value))
+                    onChange={(e) => setDriverPhone(e.target.value)}
+                    onBlur={() =>
+                      setDriverPhone((prev) => formatPhoneWithLeadingZero(prev))
                     }
-                    onBlur={(e) => {
-                      const fixed = normalizeEgyptianPhone(e.target.value);
-                      if (fixed !== driverPhone) setDriverPhone(fixed);
-                      if (driverName.trim() && fixed.trim()) {
-                        saveDriverPhoneLink(driverName, fixed);
-                      }
-                    }}
                     placeholder="01000000000"
                     className={`${inputClass} ps-10 text-start font-mono-tabular`}
                   />
@@ -1025,13 +987,10 @@ export function DispatchView({
                         inputMode="numeric"
                         dir="ltr"
                         value={repPhone}
-                        onChange={(e) =>
-                          setRepPhone((prev) => formatEgyptianPhoneInput(prev, e.target.value))
+                        onChange={(e) => setRepPhone(e.target.value)}
+                        onBlur={() =>
+                          setRepPhone((prev) => formatPhoneWithLeadingZero(prev))
                         }
-                        onBlur={(e) => {
-                          const fixed = normalizeEgyptianPhone(e.target.value);
-                          if (fixed !== repPhone) setRepPhone(fixed);
-                        }}
                         placeholder="01200000000"
                         className={`${inputClass} ps-10 text-start font-mono-tabular`}
                       />
@@ -1141,15 +1100,18 @@ export function DispatchView({
         </section>
       )}
 
-      {/* Saved Dispatch Operations (Deduplicated & Searchable by Driver & Place) */}
+      {/* Saved Dispatch Operations (Deduplicated & Ready to Publish Anytime) */}
       {mergedHistory.length > 0 && (
         <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-teal-600/80 dark:border-teal-400/70 rounded-3xl p-2.5 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-2">
               <History className="w-5 h-5 text-teal-700 dark:text-teal-400" />
               <span>
-                العمليات المسجلة والجاهزة للنشر ({filteredHistory.length}
-                {historySearch.trim() ? ` من ${mergedHistory.length}` : ''})
+                العمليات المسجلة والجاهزة للنشر (
+                {dispatchSearch.trim()
+                  ? `${filteredHistory.length} من ${mergedHistory.length}`
+                  : mergedHistory.length}
+                )
               </span>
             </h2>
             <span className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
@@ -1161,17 +1123,17 @@ export function DispatchView({
             <Search className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
             <input
               type="search"
-              value={historySearch}
-              onChange={(e) => setHistorySearch(e.target.value)}
-              placeholder="ابحث باسم السائق أو المكان (من / إلى)..."
-              className="w-full ps-10 pe-10 py-2.5 min-h-[44px] text-sm font-bold bg-white dark:bg-[#141012] border-2 border-teal-500/40 dark:border-teal-700/60 rounded-xl text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-teal-600"
+              value={dispatchSearch}
+              onChange={(e) => setDispatchSearch(e.target.value)}
+              placeholder="ابحث بكلمة أو أكثر في نص السجل (مثل: وحيد المنصوره)..."
+              className="w-full ps-10 pe-10 py-2.5 min-h-[44px] text-sm font-semibold bg-white dark:bg-[#161214] border-2 border-teal-500/60 dark:border-teal-600 rounded-xl text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-teal-600"
             />
-            {historySearch && (
+            {dispatchSearch.trim().length > 0 && (
               <button
                 type="button"
-                onClick={() => setHistorySearch('')}
+                onClick={() => setDispatchSearch('')}
                 aria-label="مسح البحث"
-                className="p-1 text-[#857A72] hover:text-[#1E1A18] dark:hover:text-white absolute top-1/2 -translate-y-1/2 end-2.5 rounded-lg"
+                className="absolute top-1/2 -translate-y-1/2 end-2.5 w-7 h-7 rounded-lg text-[#857A72] hover:text-[#1E1A18] dark:hover:text-white flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1179,9 +1141,9 @@ export function DispatchView({
           </div>
 
           {filteredHistory.length === 0 ? (
-            <div className="p-6 rounded-2xl bg-white/80 dark:bg-[#161214] border border-teal-500/30 text-center text-sm font-bold text-[#6B625C] dark:text-[#A89E96]">
-              لا توجد نتائج مطابقة للبحث «{historySearch.trim()}».
-            </div>
+            <p className="py-6 text-center text-xs sm:text-sm font-bold text-[#6B625C] dark:text-[#A89E96] bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#3A3035]">
+              لا توجد سجلات مطابقة لاسم السائق أو المكان المدخل.
+            </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {filteredHistory.map((item) => (

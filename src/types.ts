@@ -1,3 +1,12 @@
+export type Role = 'admin' | 'rep';
+
+export type ReviewStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'sync-pending'
+  | 'sync-failed';
+
 export type TabId =
   | 'homeTab'
   | 'analysisTab'
@@ -6,140 +15,55 @@ export type TabId =
   | 'newTripTab'
   | 'extraDayTab'
   | 'locationsTab'
-  | 'settlementTab'
   | 'recordsTab'
+  | 'settlementTab'
   | 'dispatchTab'
   | 'adminTab';
 
-export type RecordsSubView = 'home' | 'trips' | 'extra' | 'summary' | 'closings';
+export type RecordsSubView = 'home' | 'trips' | 'extra';
 
 export interface Account {
-  phone: string;
+  id: string;
   name: string;
-  role: 'admin' | 'rep' | string;
+  phone: string;
+  role: Role;
+  avatar: string;
   firstLogin?: boolean;
-  avatar?: string;
 }
 
 export interface Trip {
   id: string;
+  ownerPhone: string;
+  repPhone?: string;
+  repName: string;
+  timestamp: string;
   date: string;
   place: string;
   client: string;
   allowance: number;
-  ownerPhone?: string;
-  repPhone?: string;
-  repName?: string;
-  timestamp?: string;
   createdAt?: string;
-  status?: string;
+  status?: ReviewStatus;
+  isLocalQueue?: boolean;
   queueRequestId?: string;
   queueItemStatus?: 'queued' | 'failed';
-  isLocalQueue?: boolean;
 }
 
 export interface ExtraDay {
   id: string;
+  ownerPhone: string;
+  repName: string;
+  timestamp: string;
   date: string;
   reason: string;
-  ownerPhone?: string;
-  repPhone?: string;
-  repName?: string;
-  status: 'pending' | 'approved' | 'rejected' | 'sync-pending' | 'sync-failed' | string;
+  proofUrl?: string;
   proofData?: string;
-  proofName?: string;
-  proofType?: string;
-  timestamp?: string;
   createdAt?: string;
+  status: ReviewStatus;
   reviewedBy?: string;
+  reviewedAt?: string;
+  isLocalQueue?: boolean;
   queueRequestId?: string;
   queueItemStatus?: 'queued' | 'failed';
-  isLocalQueue?: boolean;
-}
-
-export interface SettlementExpense {
-  name: string;
-  amount: number;
-  gratuity?: number;
-  type?: 'pounds' | 'cards' | string;
-  proofImages?: {dataUrl: string; name: string; type: string}[];
-}
-
-export interface Settlement {
-  id: string;
-  date: string;
-  ownerPhone?: string;
-  repPhone?: string;
-  repName: string;
-  receivedToday: number;
-  priorBalance: number;
-  expenses: SettlementExpense[];
-  isCustody?: boolean;
-  notes?: string;
-  timestamp?: string;
-  createdAt?: string;
-}
-
-export interface CloseDaySheetRecord {
-  id: string;
-  ownerPhone?: string;
-  repName?: string;
-  timestamp?: string;
-  date: string;
-  client: string;
-  receivedQty: number;
-  orderQty: number;
-  vehicle: string;
-  createdAt?: string;
-}
-
-export interface DailyClosingRecord {
-  id: string;
-  date: string;
-  clientName: string;
-  orderedQuantity: number;
-  quantity: number;
-  truckOwner: string;
-  notes?: string;
-  createdAt?: string;
-}
-
-export interface BasculeTollProof {
-  id?: string;
-  dataUrl: string;
-  name?: string;
-}
-
-export interface BasculeTollItem {
-  id?: string;
-  clientName: string;
-  amount: number;
-  proofs?: BasculeTollProof[];
-}
-
-export interface TollReceiptItem {
-  id?: string;
-  label?: string;
-  amount: number;
-  proofs?: BasculeTollProof[];
-}
-
-export interface BasculeTollEntry {
-  id: string;
-  date: string;
-  balanceBefore: number;
-  totalDeducted: number;
-  balanceAfter: number;
-  basculeItems: BasculeTollItem[];
-  tollItems: TollReceiptItem[];
-  notes?: string;
-  createdAt?: string;
-}
-
-export interface BasculeTollLedger {
-  fixedCustody: number;
-  currentBalance: number;
-  entries: BasculeTollEntry[];
 }
 
 export interface ClientLocation {
@@ -149,72 +73,71 @@ export interface ClientLocation {
   mapsUrl: string;
   lat?: number | string;
   lng?: number | string;
-  notes?: string;
-  ownerPhone?: string;
-  createdByPhone?: string;
-  createdByName?: string;
-  createdAt?: string;
-  status?: string;
+  notes: string;
+  createdByPhone: string;
+  createdByName: string;
+  createdAt: string;
+  isLocalQueue?: boolean;
   queueRequestId?: string;
   queueItemStatus?: 'queued' | 'failed';
-  isLocalQueue?: boolean;
 }
 
-export interface DispatchRecord {
+export interface SettlementProofImage {
+  name: string;
+  url?: string;
+  dataUrl?: string;
+  type?: string;
+}
+
+export interface SettlementExpense {
+  name: string;
+  amount: number;
+  gratuity: number;
+  type?: 'pounds' | 'cards' | 'other';
+  proofImages?: SettlementProofImage[];
+}
+
+export interface Settlement {
   id: string;
+  ownerPhone?: string;
+  repName: string;
   date: string;
-  vehicleNumber: string;
-  vehicleType?: string;
-  driverName?: string;
-  driverPhone?: string;
-  repPhone?: string;
-  repName?: string;
-  clientName?: string;
-  place?: string;
-  routeFrom?: string;
-  routeTo?: string;
-  message?: string;
-  notes?: string;
+  receivedToday: number;
+  priorBalance: number;
+  totalCash: number;
+  expenses: SettlementExpense[];
+  spent: number;
+  remaining: number;
   createdAt?: string;
-  timestamp?: string;
+  isCustody?: boolean;
+  localQueueItem?: QueuedMutation | null;
+}
+
+export interface CloseDaySheetRecord {
+  id: string;
+  ownerPhone: string;
+  repName: string;
+  timestamp: string;
+  date: string;
+  client: string;
+  receivedQty: number;
+  orderQty: number;
+  vehicle: string;
+  createdAt?: string;
 }
 
 export interface MonthlySummaryRow {
-  month?: string;
-  phone: string;
-  name: string;
-  tripCount?: number;
-  tripAllowance?: number;
-  approvedExtraCount?: number;
-  pendingExtraCount?: number;
-  closeDayCount?: number;
-  totalReceivedQty?: number;
-  totalOrderQty?: number;
-  topClients?: {client: string; count: number}[];
+  repPhone: string;
+  repName: string;
+  days: number;
+  allowance: number;
 }
 
 export interface AdminKpis {
-  totalAccounts?: number;
-  activeReps?: number;
-  monthTrips?: number;
-  monthAllowanceTotal?: number;
-  pendingExtraCount?: number;
-  monthCloseDaysCount?: number;
-  monthReceivedQtyTotal?: number;
-  totalLocations?: number;
-}
-
-export interface LabSampleResult {
-  clientName: string;
-  vehicleType: string;
-  emptyWeight: number;
-  beforeBoil: number;
-  afterBoil: number;
-  sedimentWeight: number;
-  waterPct: number;
-  sedimentPct: number;
-  acidPct: number;
-  deductionPerTon: number;
+  monthTripsCount: number;
+  monthAllowanceTotal: number;
+  activeRepsCount: number;
+  locationsCount: number;
 }
 
 export interface QueuedMutation {
@@ -224,8 +147,8 @@ export interface QueuedMutation {
   userPhone: string;
   createdAt: string;
   status: 'queued' | 'failed';
-  error: string;
-  hasAttempted: boolean;
+  error?: string;
+  hasAttempted?: boolean;
   localRecordId?: string;
 }
 
@@ -238,6 +161,8 @@ export interface AppState {
   custodySettlements: Settlement[];
   closeDays: CloseDaySheetRecord[];
   custodyBalances: Record<string, number>;
+  dispatches?: DispatchHistoryItem[];
+  dispatchesSupported?: boolean;
   monthlySummary: MonthlySummaryRow[];
   summaryMonth: string;
   adminKpis: AdminKpis | null;
@@ -249,8 +174,107 @@ export interface AppState {
   extraCount: number;
   pendingExtraCount: number;
   pendingExtraIds: string[];
-  dispatches: DispatchRecord[];
-  dispatchesSupported: boolean;
   queueVersion: number;
   allowance: number;
+}
+
+export interface LabSampleResult {
+  clientName: string;
+  vehicleType?: string;
+  emptyWeight: number;
+  beforeBoil: number;
+  afterBoil: number;
+  sedimentWeight: number;
+  waterPct: number;
+  sedimentPct: number;
+  acidPct: number;
+  deductionPerTon: number;
+}
+
+export interface DailyClosingRecord {
+  id: string;
+  date: string;
+  clientName?: string;
+  quantity: string;
+  orderedQuantity?: string;
+  unit?: string;
+  truckOwner: string;
+  repName?: string;
+  repPhone?: string;
+  invoiceDataUrl: string;
+  invoiceName: string;
+  invoicePhotos?: ProofPhotoItem[];
+  createdAt: string;
+}
+
+export interface ProofPhotoItem {
+  id: string;
+  dataUrl: string;
+  name: string;
+}
+
+export interface BasculeClientItem {
+  id: string;
+  clientName: string;
+  amount: number;
+  proofDataUrl: string;
+  proofName: string;
+  proofs?: ProofPhotoItem[];
+}
+
+export interface TollExpenseItem {
+  id: string;
+  label: string;
+  amount: number;
+  proofDataUrl: string;
+  proofName: string;
+  proofs?: ProofPhotoItem[];
+}
+
+export interface BasculeTollEntry {
+  id: string;
+  date: string;
+  clientName: string;
+  basculeAmount: number;
+  tollAmount: number;
+  basculeItems?: BasculeClientItem[];
+  tollItems?: TollExpenseItem[];
+  totalDeducted: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  notes: string;
+  basculeProofDataUrl: string;
+  basculeProofName: string;
+  tollProofDataUrl: string;
+  tollProofName: string;
+  createdAt: string;
+}
+
+export interface BasculeTollLedger {
+  fixedCustody: number;
+  currentBalance: number;
+  entries: BasculeTollEntry[];
+}
+
+export interface DispatchVehicleMapping {
+  vehicleNumber: string;
+  vehicleType: string;
+  driverName: string;
+  driverPhone: string;
+  updatedAt: string;
+}
+
+export interface DispatchHistoryItem {
+  id: string;
+  vehicleType: string;
+  vehicleNumber: string;
+  routeFrom: string;
+  routeTo: string;
+  driverName: string;
+  driverPhone: string;
+  hasRep: boolean;
+  repName: string;
+  repPhone: string;
+  message: string;
+  createdAt: string;
 }

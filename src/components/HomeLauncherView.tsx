@@ -39,14 +39,12 @@ interface HomeLauncherViewProps {
 const HERO_TAGADDOD_IMG = '/src/assets/images/hero_tagaddod_modern_1796929705765.jpg';
 
 const TILE_IMAGES = {
-  analysis: '/assets/tiles/card_analysis.png',
-  dailyClosing: '/assets/tiles/card_closing.png',
-  basculeTolls: '/assets/tiles/card_bascule.png',
-  travelTrips: '/assets/tiles/card_trips.png',
-  clientGps: '/assets/tiles/card_gps.png',
-  extraDay: '/assets/tiles/card_extra.png',
-  records: '/assets/tiles/card_records.png',
-  settlement: '/assets/tiles/card_settlement.png',
+  analysis: '/assets/tiles/tile_oil_analysis.jpg',
+  dailyClosing: '/assets/tiles/tile_daily_closing.jpg',
+  basculeTolls: '/assets/tiles/tile_bascule_tolls.jpg',
+  travelTrips: '/assets/tiles/tile_travel_trips.jpg',
+  clientGps: '/assets/tiles/tile_client_gps.jpg',
+  settlement: '/assets/tiles/tile_cash_settlement.jpg',
 };
 
 export function HomeLauncherView({
@@ -264,16 +262,18 @@ export function HomeLauncherView({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
           <IllustratedServiceTile
             title="تحليل العينات"
             subtitle="حساب الجودة والخصم"
             imageSrc={TILE_IMAGES.analysis}
             imageAlt="تحليل عينات الزيت"
-            borderStyle="border-[#CBD5E1] hover:border-[#0F2942] dark:border-[#475569]"
-            titleClass="text-[#0F2942] dark:text-slate-100"
-            fallbackBg="bg-slate-50"
-            fallbackIcon={<OilBeakerIcon className="w-12 h-12 text-[#0F2942]" />}
+            artBg="bg-white dark:bg-[#1D1719]"
+            imageFit="cover"
+            borderStyle="border-[#E5A7BA] hover:border-[#7D0F2E] dark:border-[#772641]"
+            titleClass="text-[#690D28] dark:text-rose-100"
+            fallbackBg="bg-gradient-to-b from-[#FFF3EC] to-[#FCE4EA]"
+            fallbackIcon={<OilBeakerIcon className="w-12 h-12 text-[#7D0F2E]" />}
             onClick={() => onOpenTab('analysisTab')}
           />
 
@@ -282,10 +282,12 @@ export function HomeLauncherView({
             subtitle="الفاتورة والكمية"
             imageSrc={TILE_IMAGES.dailyClosing}
             imageAlt="تقفيل اليوم والفاتورة"
-            borderStyle="border-[#E2D4C0] hover:border-[#9E3D07] dark:border-[#7C5338]"
-            titleClass="text-[#0F2942] dark:text-orange-100"
-            fallbackBg="bg-orange-50"
-            fallbackIcon={<DailyClosingIcon className="w-12 h-12 text-[#9E3D07]" />}
+            artBg="bg-[#FCF0F3] dark:bg-[#1D1518]"
+            imageFit="cover"
+            borderStyle="border-[#F0A4B8] hover:border-rose-600 dark:border-rose-800/75"
+            titleClass="text-rose-900 dark:text-rose-100"
+            fallbackBg="bg-gradient-to-b from-[#FFF2F5] to-[#FFE1E9]"
+            fallbackIcon={<DailyClosingIcon className="w-12 h-12 text-rose-600" />}
             onClick={() => onOpenTab('dailyClosingTab')}
           />
 
@@ -294,10 +296,12 @@ export function HomeLauncherView({
             subtitle="الميزان وإيصالات الطريق"
             imageSrc={TILE_IMAGES.basculeTolls}
             imageAlt="ميزان البسكول والكارتات"
-            borderStyle="border-[#BCE8D6] hover:border-[#047857] dark:border-emerald-800/75"
-            titleClass="text-[#0F2942] dark:text-emerald-100"
-            fallbackBg="bg-emerald-50"
-            fallbackIcon={<BasculeTollIcon className="w-12 h-12 text-[#047857]" />}
+            artBg="bg-[#FEF4DC] dark:bg-[#1E1912]"
+            imageFit="cover"
+            borderStyle="border-[#ECC15A] hover:border-amber-600 dark:border-amber-700/75"
+            titleClass="text-amber-950 dark:text-amber-100"
+            fallbackBg="bg-gradient-to-b from-[#FFF9E6] to-[#FDE8B4]"
+            fallbackIcon={<BasculeTollIcon className="w-12 h-12 text-amber-600" />}
             onClick={() => onOpenTab('basculeTollsTab')}
           />
 
@@ -306,10 +310,12 @@ export function HomeLauncherView({
             subtitle="الرحلات والمحافظات"
             imageSrc={TILE_IMAGES.travelTrips}
             imageAlt="رحلات بدل السفر"
-            borderStyle="border-[#BAE6FD] hover:border-[#0369A1] dark:border-sky-800/75"
-            titleClass="text-[#0F2942] dark:text-sky-100"
-            fallbackBg="bg-sky-50"
-            fallbackIcon={<RouteAllowanceIcon className="w-12 h-12 text-[#0369A1]" />}
+            artBg="bg-white dark:bg-[#151A22]"
+            imageFit="cover"
+            borderStyle="border-[#8EC0FA] hover:border-[#18529D] dark:border-sky-800/75"
+            titleClass="text-[#123D77] dark:text-sky-100"
+            fallbackBg="bg-gradient-to-b from-[#EFF7FF] to-[#DBEAFE]"
+            fallbackIcon={<RouteAllowanceIcon className="w-12 h-12 text-[#18529D]" />}
             onClick={() => onOpenTab('newTripTab')}
           />
 
@@ -318,22 +324,22 @@ export function HomeLauncherView({
             subtitle="دليل خرائط GPS"
             imageSrc={TILE_IMAGES.clientGps}
             imageAlt="خريطة مواقع العملاء GPS"
-            borderStyle="border-[#99F6E4] hover:border-[#0D9488] dark:border-teal-800/75"
-            titleClass="text-[#0F2942] dark:text-teal-100"
-            fallbackBg="bg-teal-50"
-            fallbackIcon={<ClientGpsIcon className="w-12 h-12 text-[#0D9488]" />}
+            artBg="bg-[#DCF9F4] dark:bg-[#121D1B]"
+            imageFit="cover"
+            borderStyle="border-[#7ADBCF] hover:border-teal-600 dark:border-teal-800/75"
+            titleClass="text-teal-950 dark:text-teal-100"
+            fallbackBg="bg-gradient-to-b from-[#E6FBF6] to-[#CCFBF1]"
+            fallbackIcon={<ClientGpsIcon className="w-12 h-12 text-teal-600" />}
             onClick={() => onOpenTab('locationsTab')}
           />
 
           <IllustratedServiceTile
             title="يوم عمل إضافي"
             subtitle="تسجيل ومراجعة"
-            imageSrc={TILE_IMAGES.extraDay}
-            imageAlt="يوم عمل إضافي"
-            borderStyle="border-[#FDE68A] hover:border-[#B45309] dark:border-amber-800/75"
-            titleClass="text-[#0F2942] dark:text-amber-100"
-            fallbackBg="bg-amber-50"
-            fallbackIcon={<DailyClosingIcon className="w-12 h-12 text-[#B45309]" />}
+            artBg="bg-gradient-to-b from-[#FFF7EE] to-[#FFE4C7] dark:from-[#1E1712] dark:to-[#171315]"
+            borderStyle="border-[#F6B274] hover:border-orange-600 dark:border-orange-800/75"
+            titleClass="text-orange-950 dark:text-orange-100"
+            customArtwork={<ExtraDayLightIllustration />}
             onClick={() => onOpenTab('extraDayTab')}
           />
 
@@ -344,13 +350,11 @@ export function HomeLauncherView({
                 ? `${pendingExtraCount} بانتظار المراجعة`
                 : 'سجل الرحلات الشهري'
             }
-            imageSrc={TILE_IMAGES.records}
-            imageAlt="سجل الرحلات الشهري"
-            borderStyle="border-[#C7D2FE] hover:border-[#3730A3] dark:border-indigo-800/75"
-            titleClass="text-[#0F2942] dark:text-indigo-100"
+            artBg="bg-gradient-to-b from-[#F4F6FF] to-[#DDE5FF] dark:from-[#151722] dark:to-[#171315]"
+            borderStyle="border-[#A7B6FA] hover:border-indigo-600 dark:border-indigo-800/75"
+            titleClass="text-indigo-950 dark:text-indigo-100"
             badgeCount={isAdmin ? pendingExtraCount : 0}
-            fallbackBg="bg-indigo-50"
-            fallbackIcon={<RouteAllowanceIcon className="w-12 h-12 text-[#3730A3]" />}
+            customArtwork={<RecordsLightIllustration />}
             onClick={() => onOpenTab('recordsTab')}
           />
 
@@ -359,10 +363,12 @@ export function HomeLauncherView({
             subtitle="المصروفات والإكراميات"
             imageSrc={TILE_IMAGES.settlement}
             imageAlt="تسوية العهدة والمصروفات"
-            borderStyle="border-[#A7F3D0] hover:border-[#047857] dark:border-emerald-800/75"
-            titleClass="text-[#0F2942] dark:text-emerald-100"
-            fallbackBg="bg-emerald-50"
-            fallbackIcon={<SettlementWalletIcon className="w-12 h-12 text-[#047857]" />}
+            artBg="bg-[#DDF9ED] dark:bg-[#121D18]"
+            imageFit="cover"
+            borderStyle="border-[#78DCB1] hover:border-emerald-600 dark:border-emerald-800/75"
+            titleClass="text-emerald-950 dark:text-emerald-100"
+            fallbackBg="bg-gradient-to-b from-[#E8FCF3] to-[#D1FAE5]"
+            fallbackIcon={<SettlementWalletIcon className="w-12 h-12 text-emerald-600" />}
             onClick={() => onOpenTab('settlementTab')}
           />
         </div>
@@ -417,10 +423,14 @@ function IllustratedServiceTile({
   subtitle,
   imageSrc,
   imageAlt,
+  artBg = 'bg-white dark:bg-[#171315]',
+  imageFit = 'cover',
+  imagePos = 'object-center',
   borderStyle,
   titleClass,
   fallbackBg = 'bg-slate-50',
   fallbackIcon,
+  customArtwork,
   badgeCount = 0,
   onClick,
 }: {
@@ -428,10 +438,14 @@ function IllustratedServiceTile({
   subtitle: string;
   imageSrc?: string;
   imageAlt?: string;
+  artBg?: string;
+  imageFit?: 'cover' | 'contain';
+  imagePos?: string;
   borderStyle: string;
   titleClass: string;
   fallbackBg?: string;
   fallbackIcon?: React.ReactNode;
+  customArtwork?: React.ReactNode;
   badgeCount?: number;
   onClick: () => void;
 }) {
@@ -441,8 +455,37 @@ function IllustratedServiceTile({
     <button
       type="button"
       onClick={onClick}
-      className={`group relative rounded-[20px] border-2 overflow-hidden flex flex-col justify-between text-center shadow-xs hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all bg-white dark:bg-[#171315] ${borderStyle}`}
+      className={`group relative rounded-[22px] border-2 overflow-hidden flex flex-col text-center shadow-xs hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all bg-white dark:bg-[#171315] ${borderStyle}`}
     >
+      {/* Full-Size Upper Artwork Area */}
+      <div
+        className={`relative w-full aspect-[4/3] flex items-center justify-center overflow-hidden pointer-events-none select-none ${artBg}`}
+      >
+        {imageSrc && !imgFailed ? (
+          <img
+            src={imageSrc}
+            alt={imageAlt || title}
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            className={`w-full h-full ${
+              imageFit === 'contain'
+                ? 'object-contain p-1.5'
+                : `object-cover ${imagePos}`
+            } transition-transform duration-300 group-hover:scale-105 dark:brightness-95 dark:contrast-105`}
+          />
+        ) : customArtwork ? (
+          <div className="w-full h-full flex items-center justify-center transition-transform duration-300 group-hover:scale-105 dark:brightness-95">
+            {customArtwork}
+          </div>
+        ) : (
+          <div
+            className={`w-full h-full flex items-center justify-center ${fallbackBg}`}
+          >
+            {fallbackIcon}
+          </div>
+        )}
+      </div>
+
       {/* Badge for unread admin items */}
       {badgeCount > 0 && (
         <span className="absolute top-2.5 end-2.5 z-20 px-1.5 min-w-[22px] h-5 text-[10px] font-extrabold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center shadow ring-2 ring-white dark:ring-[#171315]">
@@ -450,32 +493,124 @@ function IllustratedServiceTile({
         </span>
       )}
 
-      {/* High-resolution crisp illustration area */}
-      <div className="w-full aspect-[245/183] bg-white dark:bg-[#171315] overflow-hidden pointer-events-none select-none flex items-center justify-center">
-        {imageSrc && !imgFailed ? (
-          <img
-            src={imageSrc}
-            alt={imageAlt || title}
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="w-full h-full object-contain bg-white transition-transform duration-300 group-hover:scale-[1.03] dark:brightness-95"
-          />
-        ) : (
-          <div className={`w-full h-full flex items-center justify-center ${fallbackBg}`}>
-            {fallbackIcon}
-          </div>
-        )}
-      </div>
-
-      {/* Clean crisp footer label matching screenshot */}
-      <div className="w-full px-2.5 py-2.5 sm:py-3 border-t border-[#EFEAE3] dark:border-[#2C2428] bg-white dark:bg-[#171315]">
-        <h3 className={`text-sm sm:text-[15px] font-extrabold leading-snug ${titleClass}`}>
+      {/* Text Bar Strictly Below Image */}
+      <div className="relative z-10 w-full px-2.5 py-2.5 bg-white dark:bg-[#171315] border-t border-black/[0.06] dark:border-white/10 shrink-0">
+        <h3
+          className={`text-sm sm:text-base font-extrabold leading-snug ${titleClass}`}
+        >
           {title}
         </h3>
-        <p className="text-[11px] font-bold text-[#64748B] dark:text-[#C9BFC4] truncate mt-0.5">
+        <p className="text-[11px] font-bold text-[#4A433F] dark:text-[#C9BFC4] truncate mt-0.5">
           {subtitle}
         </p>
       </div>
     </button>
+  );
+}
+
+/** Matching light pastel 3D-style SVG artwork for "يوم عمل إضافي" */
+function ExtraDayLightIllustration() {
+  return (
+    <svg
+      viewBox="54 36 292 224"
+      className="w-full h-full"
+      preserveAspectRatio="xMidYMid meet"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="calHeader" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FB923C" />
+          <stop offset="100%" stopColor="#EA580C" />
+        </linearGradient>
+        <linearGradient id="plusBadge" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#34D399" />
+          <stop offset="100%" stopColor="#059669" />
+        </linearGradient>
+        <filter id="softShadowOrange" x="-15%" y="-15%" width="130%" height="140%">
+          <feDropShadow dx="0" dy="12" stdDeviation="10" floodColor="#C2410C" floodOpacity="0.14" />
+        </filter>
+      </defs>
+
+      <ellipse cx="200" cy="248" rx="115" ry="16" fill="#FDBA74" opacity="0.28" />
+
+      <g filter="url(#softShadowOrange)">
+        <rect x="108" y="64" width="168" height="170" rx="26" fill="#FFFFFF" />
+        <path
+          d="M108 90 C108 75.6 119.6 64 134 64 L250 64 C264.4 64 276 75.6 276 90 L276 112 L108 112 Z"
+          fill="url(#calHeader)"
+        />
+        <rect x="144" y="48" width="14" height="30" rx="7" fill="#FED7AA" />
+        <rect x="226" y="48" width="14" height="30" rx="7" fill="#FED7AA" />
+        <rect x="130" y="132" width="32" height="24" rx="7" fill="#FFF1E6" />
+        <rect x="176" y="132" width="32" height="24" rx="7" fill="#FFF1E6" />
+        <rect x="222" y="132" width="32" height="24" rx="7" fill="#FFEDD5" />
+        <rect x="130" y="168" width="32" height="24" rx="7" fill="#FFF1E6" />
+        <rect x="176" y="168" width="32" height="24" rx="7" fill="#FDBA74" opacity="0.45" />
+        <rect x="222" y="168" width="32" height="24" rx="7" fill="#FFF1E6" />
+      </g>
+
+      <g filter="url(#softShadowOrange)">
+        <circle cx="272" cy="196" r="46" fill="#FFFFFF" />
+        <circle cx="272" cy="196" r="38" fill="url(#plusBadge)" />
+        <path
+          d="M272 178 V214 M254 196 H290"
+          stroke="#FFFFFF"
+          strokeWidth="8"
+          strokeLinecap="round"
+        />
+      </g>
+    </svg>
+  );
+}
+
+/** Matching light pastel 3D-style SVG artwork for "السجلات" */
+function RecordsLightIllustration() {
+  return (
+    <svg
+      viewBox="56 50 288 214"
+      className="w-full h-full"
+      preserveAspectRatio="xMidYMid meet"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="folderBack" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#818CF8" />
+          <stop offset="100%" stopColor="#4F46E5" />
+        </linearGradient>
+        <linearGradient id="folderFront" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#6366F1" />
+          <stop offset="100%" stopColor="#4338CA" />
+        </linearGradient>
+        <filter id="softShadowIndigo" x="-15%" y="-15%" width="130%" height="140%">
+          <feDropShadow dx="0" dy="12" stdDeviation="10" floodColor="#3730A3" floodOpacity="0.16" />
+        </filter>
+      </defs>
+
+      <ellipse cx="200" cy="252" rx="122" ry="16" fill="#818CF8" opacity="0.24" />
+
+      <g filter="url(#softShadowIndigo)">
+        <path
+          d="M96 86 C96 74 106 64 118 64 L168 64 C178 64 185 70 190 80 L282 80 C294 80 304 90 304 102 L304 224 C304 236 294 246 282 246 L118 246 C106 246 96 236 96 224 Z"
+          fill="url(#folderBack)"
+        />
+        <rect x="122" y="88" width="156" height="120" rx="14" fill="#FFFFFF" />
+        <rect x="140" y="108" width="76" height="10" rx="5" fill="#C7D2FE" />
+        <rect x="140" y="128" width="116" height="8" rx="4" fill="#E0E7FF" />
+        <rect x="140" y="146" width="96" height="8" rx="4" fill="#E0E7FF" />
+        <rect x="96" y="142" width="208" height="104" rx="22" fill="url(#folderFront)" />
+        <rect x="128" y="176" width="84" height="10" rx="5" fill="#FFFFFF" opacity="0.35" />
+        <rect x="128" y="196" width="54" height="10" rx="5" fill="#FFFFFF" opacity="0.22" />
+        <circle cx="258" cy="194" r="24" fill="#FFFFFF" />
+        <circle cx="258" cy="194" r="18" fill="#10B981" />
+        <path
+          d="M250 194 L256 200 L267 188"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </g>
+    </svg>
   );
 }
