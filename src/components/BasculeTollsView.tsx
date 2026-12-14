@@ -285,6 +285,16 @@ export function BasculeTollsView({
     return [...labels, ...savedClients.map((c) => c.trim()).filter(Boolean)];
   }, [savedClients, ledger.entries]);
 
+  const visibleLedgerEntries = useMemo(
+    () => ledger.entries.slice(0, 20),
+    [ledger.entries]
+  );
+
+  const visibleCustodySettlements = useMemo(
+    () => sheetCustodySettlements.slice(0, 20),
+    [sheetCustodySettlements]
+  );
+
   const handleCustodySave = (e: React.FormEvent) => {
     e.preventDefault();
     const val = Number(custodyAmountInput);
@@ -542,7 +552,7 @@ export function BasculeTollsView({
     }
   };
 
-  const handleSaveAndDeduct = (e: React.FormEvent) => {
+  const handleSaveAndDeduct = async (e: React.FormEvent) => {
     e.preventDefault();
     const entry = buildEntryFromForm();
     if (!entry) return;
@@ -558,10 +568,11 @@ export function BasculeTollsView({
     });
     onAddEntry(entry);
     onToast(
-      `تم خصم ${formatMoney(entry.totalDeducted)} جنيه وتحديث الرصيد إلى ${formatMoney(entry.balanceAfter)} جنيه.`,
+      `تم الحفظ وخصم ${formatMoney(entry.totalDeducted)} جنيه وتحديث الرصيد إلى ${formatMoney(entry.balanceAfter)} جنيه.`,
       'success'
     );
     resetFormAfterSave();
+    await shareEntry(entry);
   };
 
   return (
@@ -943,21 +954,22 @@ export function BasculeTollsView({
             />
           </div>
 
-          {/* Save & Deduct Submit Button */}
+          {/* Save, Deduct & Share Submit Button */}
           <button
             type="submit"
-            className="w-full py-3.5 px-5 min-h-[50px] text-sm sm:text-base font-extrabold text-white bg-[#066945] hover:bg-[#055739] rounded-2xl transition-colors shadow-xs"
+            className="w-full py-3.5 px-5 min-h-[50px] text-sm sm:text-base font-extrabold text-white bg-[#066945] hover:bg-[#055739] rounded-2xl transition-colors shadow-xs inline-flex items-center justify-center gap-2"
           >
-            حفظ وخصم من العهدة
+            <Share2 className="w-4 h-4 shrink-0" />
+            <span>حفظ وخصم ومشاركة</span>
           </button>
         </form>
       </section>
 
-      {/* 3. Recorded Custody Ledger Card */}
+      {/* 3. Recorded Custody Ledger Card (Max 20 recent operations) */}
       <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-3xl p-4 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-            حركات العهدة المسجلة ({ledger.entries.length})
+            حركات العهدة المسجلة ({visibleLedgerEntries.length})
           </h3>
           {ledger.entries.length > 0 && (
             <span className="text-xs sm:text-sm font-extrabold font-mono-tabular text-[#066945] dark:text-emerald-400">
@@ -966,13 +978,13 @@ export function BasculeTollsView({
           )}
         </div>
 
-        {ledger.entries.length === 0 ? (
+        {visibleLedgerEntries.length === 0 ? (
           <p className="text-xs sm:text-sm text-[#7A6F67] dark:text-[#A89E96] py-6 text-center">
             لا توجد مصاريف بسكول أو كارتات مسجلة بعد.
           </p>
         ) : (
           <div className="space-y-3">
-            {ledger.entries.map((entry) => {
+            {visibleLedgerEntries.map((entry) => {
               const {basculeItems, tollItems} = getNormalizedItems(entry);
               const allProofs: {url: string; title: string}[] = [];
 
@@ -1121,20 +1133,20 @@ export function BasculeTollsView({
         )}
       </section>
 
-      {/* Synced Custody Settlements (shown only when records exist) */}
-      {sheetCustodySettlements.length > 0 && (
+      {/* Synced Custody Settlements (shown only when records exist, max 20) */}
+      {visibleCustodySettlements.length > 0 && (
         <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-3xl p-4 sm:p-6 shadow-xs space-y-4">
           <div>
             <h3 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-              سجل العهدة المحفوظ ({sheetCustodySettlements.length})
+              سجل العهدة المحفوظ ({visibleCustodySettlements.length})
             </h3>
             <p className="text-xs text-[#7A6F67] dark:text-[#A89E96] mt-0.5">
-              حركات البسكول والكارتات وتغذية العهدة المتزامنة
+              حركات البسكول والكارتات وتغذية العهدة المتزامنة (آخر 20 عملية)
             </p>
           </div>
 
           <div className="space-y-3">
-            {sheetCustodySettlements.map((s) => (
+            {visibleCustodySettlements.map((s) => (
               <article
                 key={s.id}
                 className="p-3.5 sm:p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#EAE2D8] dark:border-[#312A2E] space-y-3"

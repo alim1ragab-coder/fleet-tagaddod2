@@ -1,5 +1,6 @@
 import {useMemo, useState} from 'react';
 import {
+  ArrowRight,
   BookmarkPlus,
   Check,
   Copy,
@@ -206,6 +207,8 @@ export function DispatchView({
   const [repName, setRepName] = useState('');
   const [repPhone, setRepPhone] = useState('');
   const [dispatchSearch, setDispatchSearch] = useState('');
+  const [showSavedOperations, setShowSavedOperations] = useState(false);
+  const [messageFormat, setMessageFormat] = useState<'standard' | 'compact'>('standard');
   const [copied, setCopied] = useState(false);
   const [shareModalPayload, setShareModalPayload] = useState<SharePayload | null>(null);
 
@@ -360,6 +363,22 @@ export function DispatchView({
     const finalDriverPhone = formatPhoneWithLeadingZero(dPhoneOverride ?? driverPhone);
     const finalRepPhone = formatPhoneWithLeadingZero(rPhoneOverride ?? repPhone);
 
+    if (messageFormat === 'compact') {
+      const lines = [
+        `تحرك ${typePart}رقم ${platePart}`,
+        toPart,
+        `سائق ${driverName.trim() || '---'}`,
+        `هاتف ${finalDriverPhone || '---'}`,
+      ];
+
+      if (hasRep) {
+        lines.push(`مندوب ${repName.trim() || '---'}`);
+        lines.push(`هاتف ${finalRepPhone || '---'}`);
+      }
+
+      return lines.join('\n');
+    }
+
     const lines = [
       `تحرك ${typePart}رقم ${platePart} من ${fromPart} إلى ${toPart}`,
       `سائق : ${driverName.trim() || '---'}`,
@@ -376,7 +395,18 @@ export function DispatchView({
 
   const composedMessage = useMemo(
     () => buildComposedMessage(),
-    [vehicleType, vehicleNumber, routeFrom, routeTo, driverName, driverPhone, hasRep, repName, repPhone]
+    [
+      vehicleType,
+      vehicleNumber,
+      routeFrom,
+      routeTo,
+      driverName,
+      driverPhone,
+      hasRep,
+      repName,
+      repPhone,
+      messageFormat,
+    ]
   );
 
   const persistDispatchData = (finalMessage: string): {savedNew: boolean} => {
@@ -384,7 +414,7 @@ export function DispatchView({
     const plate = vehicleNumber.trim();
     const dName = driverName.trim();
     const dPhone = formatPhoneWithLeadingZero(driverPhone);
-    const from = routeFrom.trim();
+    const from = messageFormat === 'compact' ? '' : routeFrom.trim();
     const to = routeTo.trim();
     const rName = hasRep ? repName.trim() : '';
     const rPhone = hasRep ? formatPhoneWithLeadingZero(repPhone) : '';
@@ -522,8 +552,12 @@ export function DispatchView({
       onToast('اكتب رقم العربية أولاً.', 'warning');
       return false;
     }
-    if (!routeFrom.trim() || !routeTo.trim()) {
+    if (messageFormat === 'standard' && (!routeFrom.trim() || !routeTo.trim())) {
       onToast('حدد نقطة الانطلاق (من) والوجهة (إلى).', 'warning');
+      return false;
+    }
+    if (messageFormat === 'compact' && !routeTo.trim()) {
+      onToast('اكتب المكان أو الوجهة أولاً.', 'warning');
       return false;
     }
     if (!driverName.trim() || !driverPhone.trim()) {
@@ -629,13 +663,15 @@ export function DispatchView({
   const handleRefillFromHistory = (item: DispatchHistoryItem) => {
     setVehicleType(item.vehicleType || 'فنطاس');
     setVehicleNumber(item.vehicleNumber);
-    setRouteFrom(item.routeFrom);
+    setMessageFormat(item.routeFrom?.trim() ? 'standard' : 'compact');
+    setRouteFrom(item.routeFrom || '');
     setRouteTo(item.routeTo);
     setDriverName(item.driverName);
     setDriverPhone(formatPhoneWithLeadingZero(item.driverPhone));
     setHasRep(item.hasRep);
     setRepName(item.repName || '');
     setRepPhone(formatPhoneWithLeadingZero(item.repPhone || ''));
+    setShowSavedOperations(false);
     window.scrollTo({top: 0, behavior: 'smooth'});
     onToast('تم تعبئة بيانات التحرك للتعديل أو إعادة الإرسال.', 'info');
   };
@@ -666,6 +702,146 @@ export function DispatchView({
   const inputClass =
     'w-full px-4 py-3 min-h-[48px] text-base font-bold bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-[#6b102e] focus:ring-2 focus:ring-[#6b102e]/15';
 
+  if (showSavedOperations) {
+    return (
+      <div className="space-y-4">
+        <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-teal-600/80 dark:border-teal-400/70 rounded-3xl p-3 sm:p-5 space-y-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-2xl bg-teal-700 text-white flex items-center justify-center shrink-0">
+                <History className="w-5 h-5" />
+              </div>
+              <div>
+                <h1 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                  العمليات المسجلة والجاهزة للنشر (
+                  {dispatchSearch.trim()
+                    ? `${filteredHistory.length} من ${mergedHistory.length}`
+                    : mergedHistory.length}
+                  )
+                </h1>
+                <p className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+                  انشر فوراً بدون إعادة كتابة أو تكرار
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowSavedOperations(false);
+                window.scrollTo({top: 0, behavior: 'smooth'});
+              }}
+              className="px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-extrabold rounded-xl bg-[#6b102e] hover:bg-[#881337] text-white inline-flex items-center gap-1.5 shadow-xs"
+            >
+              <ArrowRight className="w-4 h-4 shrink-0" />
+              <span>العودة لتسجيل التحرك</span>
+            </button>
+          </div>
+
+          {mergedHistory.length > 0 && (
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+              <input
+                type="search"
+                value={dispatchSearch}
+                onChange={(e) => setDispatchSearch(e.target.value)}
+                placeholder="ابحث بكلمة أو أكثر في نص السجل (مثل: وحيد المنصوره)..."
+                className="w-full ps-10 pe-10 py-2.5 min-h-[44px] text-sm font-semibold bg-white dark:bg-[#161214] border-2 border-teal-500/60 dark:border-teal-600 rounded-xl text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-teal-600"
+              />
+              {dispatchSearch.trim().length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDispatchSearch('')}
+                  aria-label="مسح البحث"
+                  className="absolute top-1/2 -translate-y-1/2 end-2.5 w-7 h-7 rounded-lg text-[#857A72] hover:text-[#1E1A18] dark:hover:text-white flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {mergedHistory.length === 0 ? (
+            <div className="py-10 px-4 text-center bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#3A3035] space-y-3">
+              <p className="text-sm font-bold text-[#6B625C] dark:text-[#A89E96]">
+                لا توجد عمليات مسجلة بعد.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowSavedOperations(false)}
+                className="px-4 py-2 text-xs font-extrabold rounded-xl bg-[#6b102e] text-white"
+              >
+                تسجيل تحرك جديد
+              </button>
+            </div>
+          ) : filteredHistory.length === 0 ? (
+            <p className="py-6 text-center text-xs sm:text-sm font-bold text-[#6B625C] dark:text-[#A89E96] bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#3A3035]">
+              لا توجد سجلات مطابقة لاسم السائق أو المكان المدخل.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {filteredHistory.map((item) => (
+                <article
+                  key={item.id}
+                  className="p-3 sm:p-4 rounded-2xl border-2 border-teal-600/75 dark:border-teal-400/60 bg-white dark:bg-[#161214] space-y-3 shadow-xs"
+                >
+                  <pre className="text-xs sm:text-sm font-sans whitespace-pre-wrap leading-relaxed text-[#1E1A18] dark:text-[#F5F2F0]">
+                    {item.message}
+                  </pre>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5DDD5]/80 dark:border-[#2C2428]">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleRefillFromHistory(item)}
+                        className="px-3 py-2 text-xs font-extrabold rounded-xl bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] hover:border-[#6b102e]/50 min-h-[38px]"
+                      >
+                        تعبئة وتعديل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteHistoryItem(item.id)}
+                        aria-label="حذف العملية"
+                        className="p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl min-h-[38px]"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const payload: SharePayload = {
+                          title: `تحرك سيارة رقم ${item.vehicleNumber}`,
+                          text: item.message,
+                        };
+                        const res = await triggerUniversalShare(payload);
+                        if (res === 'shared') {
+                          onToast('تم نشر العملية بنجاح.', 'success');
+                        } else if (res === 'fallback') {
+                          setShareModalPayload(payload);
+                        }
+                      }}
+                      className="px-3.5 py-2 text-xs font-extrabold rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white inline-flex items-center gap-1.5 min-h-[38px]"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>نشر الآن</span>
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <ShareAppModal
+          payload={shareModalPayload}
+          onClose={() => setShareModalPayload(null)}
+          onToast={onToast}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/80 dark:border-[#881337] rounded-3xl overflow-hidden shadow-md">
@@ -684,22 +860,36 @@ export function DispatchView({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setVehicleNumber('');
-              setRouteFrom('');
-              setRouteTo('');
-              setDriverName('');
-              setDriverPhone('');
-              setRepName('');
-              setRepPhone('');
-            }}
-            className="px-3 py-2 text-xs font-extrabold rounded-xl border-2 border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#1E191B] hover:border-[#6b102e]/50 inline-flex items-center gap-1.5"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>تفريغ الحقول</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowSavedOperations(true);
+                window.scrollTo({top: 0, behavior: 'smooth'});
+              }}
+              className="px-3.5 py-2 min-h-[40px] text-xs font-extrabold rounded-xl bg-teal-700 hover:bg-teal-800 text-white inline-flex items-center gap-1.5 shadow-xs"
+            >
+              <History className="w-4 h-4 shrink-0" />
+              <span>العمليات المسجلة ({mergedHistory.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setVehicleNumber('');
+                setRouteFrom('');
+                setRouteTo('');
+                setDriverName('');
+                setDriverPhone('');
+                setRepName('');
+                setRepPhone('');
+              }}
+              className="px-3 py-2 min-h-[40px] text-xs font-extrabold rounded-xl border-2 border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#1E191B] hover:border-[#6b102e]/50 inline-flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>تفريغ الحقول</span>
+            </button>
+          </div>
         </div>
 
         <form
@@ -782,68 +972,116 @@ export function DispatchView({
             </div>
           </div>
 
-          {/* Step 2: Route From & To */}
-          <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 grid grid-cols-1 md:grid-cols-2 gap-4 shadow-xs">
-            <div className="space-y-2.5 min-w-0">
-              <label className="flex items-center gap-1.5 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                <MapPin className="w-4 h-4 text-[#6b102e] dark:text-amber-300 shrink-0" />
-                <span>3. اتحركت من (مكان التحرك) *</span>
-              </label>
-              <SmartSuggestionInput
-                fieldKey="dispatch:from"
-                value={routeFrom}
-                onChangeValue={setRouteFrom}
-                suggestions={fromSuggestions}
-                suggestionLabel="مكان التحرك"
-                inlineDisplay="always"
-                onDismissSuggestion={(removedFrom) => {
-                  setSavedRoutes((prev) => {
-                    const next = {
-                      ...prev,
-                      fromList: prev.fromList.filter((x) => x.trim() !== removedFrom.trim()),
-                    };
-                    try {
-                      localStorage.setItem(ROUTES_STORAGE_KEY, JSON.stringify(next));
-                    } catch {
-                      // Ignore
-                    }
-                    return next;
-                  });
-                }}
-                placeholder="مثال: مخزن الأشراف"
-                className={`${inputClass} pe-10`}
-              />
+          {/* Step 2: Route From & To (with Compact Direct Format Option) */}
+          <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-4 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                صيغة منشور التحرك
+              </span>
+              <div className="grid grid-cols-2 gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => setMessageFormat('standard')}
+                  className={`px-3 py-2 min-h-[40px] text-xs font-extrabold rounded-xl border transition-all ${
+                    messageFormat === 'standard'
+                      ? 'bg-sky-700 text-white border-sky-700 shadow-xs'
+                      : 'bg-white dark:bg-[#161214] border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0]'
+                  }`}
+                >
+                  خط سير (من / إلى)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMessageFormat('compact')}
+                  className={`px-3 py-2 min-h-[40px] text-xs font-extrabold rounded-xl border transition-all ${
+                    messageFormat === 'compact'
+                      ? 'bg-sky-700 text-white border-sky-700 shadow-xs'
+                      : 'bg-white dark:bg-[#161214] border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0]'
+                  }`}
+                >
+                  صيغة مختصرة (الوجهة فقط)
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-2.5 min-w-0">
-              <label className="flex items-center gap-1.5 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                <span>4. رايحة فين (الوجهة) *</span>
-              </label>
-              <SmartSuggestionInput
-                fieldKey="dispatch:to"
-                value={routeTo}
-                onChangeValue={setRouteTo}
-                suggestions={toSuggestions}
-                suggestionLabel="الوجهة"
-                inlineDisplay="always"
-                onDismissSuggestion={(removedTo) => {
-                  setSavedRoutes((prev) => {
-                    const next = {
-                      ...prev,
-                      toList: prev.toList.filter((x) => x.trim() !== removedTo.trim()),
-                    };
-                    try {
-                      localStorage.setItem(ROUTES_STORAGE_KEY, JSON.stringify(next));
-                    } catch {
-                      // Ignore
-                    }
-                    return next;
-                  });
-                }}
-                placeholder="مثال: طنطا والعودة"
-                className={`${inputClass} pe-10`}
-              />
+            <div
+              className={`grid grid-cols-1 ${
+                messageFormat === 'standard' ? 'md:grid-cols-2' : ''
+              } gap-4`}
+            >
+              {messageFormat === 'standard' && (
+                <div className="space-y-2.5 min-w-0">
+                  <label className="flex items-center gap-1.5 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                    <MapPin className="w-4 h-4 text-[#6b102e] dark:text-amber-300 shrink-0" />
+                    <span>3. اتحركت من (مكان التحرك) *</span>
+                  </label>
+                  <SmartSuggestionInput
+                    fieldKey="dispatch:from"
+                    value={routeFrom}
+                    onChangeValue={setRouteFrom}
+                    suggestions={fromSuggestions}
+                    suggestionLabel="مكان التحرك"
+                    inlineDisplay="always"
+                    onDismissSuggestion={(removedFrom) => {
+                      setSavedRoutes((prev) => {
+                        const next = {
+                          ...prev,
+                          fromList: prev.fromList.filter(
+                            (x) => x.trim() !== removedFrom.trim()
+                          ),
+                        };
+                        try {
+                          localStorage.setItem(ROUTES_STORAGE_KEY, JSON.stringify(next));
+                        } catch {
+                          // Ignore
+                        }
+                        return next;
+                      });
+                    }}
+                    placeholder="مثال: مخزن الأشراف"
+                    className={`${inputClass} pe-10`}
+                  />
+                </div>
+              )}
+
+              <div className="space-y-2.5 min-w-0">
+                <label className="flex items-center gap-1.5 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                  <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                  <span>
+                    {messageFormat === 'standard'
+                      ? '4. رايحة فين (الوجهة) *'
+                      : '3. المكان / العميل / الوجهة *'}
+                  </span>
+                </label>
+                <SmartSuggestionInput
+                  fieldKey="dispatch:to"
+                  value={routeTo}
+                  onChangeValue={setRouteTo}
+                  suggestions={toSuggestions}
+                  suggestionLabel="الوجهة"
+                  inlineDisplay="always"
+                  onDismissSuggestion={(removedTo) => {
+                    setSavedRoutes((prev) => {
+                      const next = {
+                        ...prev,
+                        toList: prev.toList.filter((x) => x.trim() !== removedTo.trim()),
+                      };
+                      try {
+                        localStorage.setItem(ROUTES_STORAGE_KEY, JSON.stringify(next));
+                      } catch {
+                        // Ignore
+                      }
+                      return next;
+                    });
+                  }}
+                  placeholder={
+                    messageFormat === 'standard'
+                      ? 'مثال: طنطا والعودة'
+                      : 'مثال: مطاعم النخاس'
+                  }
+                  className={`${inputClass} pe-10`}
+                />
+              </div>
             </div>
           </div>
 
@@ -1097,106 +1335,6 @@ export function DispatchView({
               </div>
             ))}
           </div>
-        </section>
-      )}
-
-      {/* Saved Dispatch Operations (Deduplicated & Ready to Publish Anytime) */}
-      {mergedHistory.length > 0 && (
-        <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-teal-600/80 dark:border-teal-400/70 rounded-3xl p-2.5 sm:p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-2">
-              <History className="w-5 h-5 text-teal-700 dark:text-teal-400" />
-              <span>
-                العمليات المسجلة والجاهزة للنشر (
-                {dispatchSearch.trim()
-                  ? `${filteredHistory.length} من ${mergedHistory.length}`
-                  : mergedHistory.length}
-                )
-              </span>
-            </h2>
-            <span className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
-              انشر فوراً بدون إعادة كتابة أو تكرار
-            </span>
-          </div>
-
-          <div className="relative">
-            <Search className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-            <input
-              type="search"
-              value={dispatchSearch}
-              onChange={(e) => setDispatchSearch(e.target.value)}
-              placeholder="ابحث بكلمة أو أكثر في نص السجل (مثل: وحيد المنصوره)..."
-              className="w-full ps-10 pe-10 py-2.5 min-h-[44px] text-sm font-semibold bg-white dark:bg-[#161214] border-2 border-teal-500/60 dark:border-teal-600 rounded-xl text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-teal-600"
-            />
-            {dispatchSearch.trim().length > 0 && (
-              <button
-                type="button"
-                onClick={() => setDispatchSearch('')}
-                aria-label="مسح البحث"
-                className="absolute top-1/2 -translate-y-1/2 end-2.5 w-7 h-7 rounded-lg text-[#857A72] hover:text-[#1E1A18] dark:hover:text-white flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          {filteredHistory.length === 0 ? (
-            <p className="py-6 text-center text-xs sm:text-sm font-bold text-[#6B625C] dark:text-[#A89E96] bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#3A3035]">
-              لا توجد سجلات مطابقة لاسم السائق أو المكان المدخل.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {filteredHistory.map((item) => (
-                <article
-                  key={item.id}
-                  className="p-3 sm:p-4 rounded-2xl border-2 border-teal-600/75 dark:border-teal-400/60 bg-white dark:bg-[#161214] space-y-3 shadow-xs"
-                >
-                  <pre className="text-xs sm:text-sm font-sans whitespace-pre-wrap leading-relaxed text-[#1E1A18] dark:text-[#F5F2F0]">
-                    {item.message}
-                  </pre>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5DDD5]/80 dark:border-[#2C2428]">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleRefillFromHistory(item)}
-                        className="px-3 py-2 text-xs font-extrabold rounded-xl bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] hover:border-[#6b102e]/50 min-h-[38px]"
-                      >
-                        تعبئة وتعديل
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteHistoryItem(item.id)}
-                        aria-label="حذف العملية"
-                        className="p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl min-h-[38px]"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const payload: SharePayload = {
-                          title: `تحرك سيارة رقم ${item.vehicleNumber}`,
-                          text: item.message,
-                        };
-                        const res = await triggerUniversalShare(payload);
-                        if (res === 'shared') {
-                          onToast('تم نشر العملية بنجاح.', 'success');
-                        } else if (res === 'fallback') {
-                          setShareModalPayload(payload);
-                        }
-                      }}
-                      className="px-3.5 py-2 text-xs font-extrabold rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white inline-flex items-center gap-1.5 min-h-[38px]"
-                    >
-                      <Share2 className="w-3.5 h-3.5" />
-                      <span>نشر الآن</span>
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
         </section>
       )}
 
