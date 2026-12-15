@@ -21,16 +21,61 @@ const EMPTY_SCALE_NOTES: ScaleNotesState = {
   sedimentWeight: '',
 };
 
+const EASTERN_DIGIT_MAP: Record<string, string> = {
+  '٠': '0',
+  '١': '1',
+  '٢': '2',
+  '٣': '3',
+  '٤': '4',
+  '٥': '5',
+  '٦': '6',
+  '٧': '7',
+  '٨': '8',
+  '٩': '9',
+  '۰': '0',
+  '۱': '1',
+  '۲': '2',
+  '۳': '3',
+  '۴': '4',
+  '۵': '5',
+  '۶': '6',
+  '۷': '7',
+  '۸': '8',
+  '۹': '9',
+};
+
+function toEnglishDecimalString(raw: unknown): string {
+  const mapped = String(raw ?? '')
+    .replace(/[٠-٩۰-۹]/g, (ch) => EASTERN_DIGIT_MAP[ch] || ch)
+    .replace(/[٫،,]/g, '.')
+    .replace(/[^\d.]/g, '');
+  const firstDot = mapped.indexOf('.');
+  if (firstDot === -1) return mapped;
+  return `${mapped.slice(0, firstDot + 1)}${mapped.slice(firstDot + 1).replace(/\./g, '')}`;
+}
+
 function readSavedScaleNotes(): ScaleNotesState {
   try {
     const raw = localStorage.getItem(SCALE_NOTES_STORAGE_KEY);
     if (!raw) return EMPTY_SCALE_NOTES;
     const parsed = JSON.parse(raw);
     return {
-      emptyWeight: typeof parsed?.emptyWeight === 'string' ? parsed.emptyWeight : '',
-      beforeBoil: typeof parsed?.beforeBoil === 'string' ? parsed.beforeBoil : '',
-      afterBoil: typeof parsed?.afterBoil === 'string' ? parsed.afterBoil : '',
-      sedimentWeight: typeof parsed?.sedimentWeight === 'string' ? parsed.sedimentWeight : '',
+      emptyWeight:
+        typeof parsed?.emptyWeight === 'string'
+          ? toEnglishDecimalString(parsed.emptyWeight)
+          : '',
+      beforeBoil:
+        typeof parsed?.beforeBoil === 'string'
+          ? toEnglishDecimalString(parsed.beforeBoil)
+          : '',
+      afterBoil:
+        typeof parsed?.afterBoil === 'string'
+          ? toEnglishDecimalString(parsed.afterBoil)
+          : '',
+      sedimentWeight:
+        typeof parsed?.sedimentWeight === 'string'
+          ? toEnglishDecimalString(parsed.sedimentWeight)
+          : '',
     };
   } catch {
     return EMPTY_SCALE_NOTES;
@@ -91,8 +136,9 @@ export function AnalysisView({
   const weightsPanelRef = useRef<HTMLDivElement | null>(null);
 
   const updateScaleNote = (field: keyof ScaleNotesState, value: string) => {
+    const normalized = toEnglishDecimalString(value);
     setScaleNotes((prev) => {
-      const next = {...prev, [field]: value};
+      const next = {...prev, [field]: normalized};
       persistScaleNotes(next);
       return next;
     });
@@ -109,10 +155,10 @@ export function AnalysisView({
       onToast('النوتة فارغة، أدخل أرقام الميزان أولًا.', 'warning');
       return;
     }
-    setEmptyWeight(scaleNotes.emptyWeight);
-    setBeforeBoil(scaleNotes.beforeBoil);
-    setAfterBoil(scaleNotes.afterBoil);
-    setSedimentWeight(scaleNotes.sedimentWeight);
+    setEmptyWeight(toEnglishDecimalString(scaleNotes.emptyWeight));
+    setBeforeBoil(toEnglishDecimalString(scaleNotes.beforeBoil));
+    setAfterBoil(toEnglishDecimalString(scaleNotes.afterBoil));
+    setSedimentWeight(toEnglishDecimalString(scaleNotes.sedimentWeight));
     setCalculatedResult(null);
     setValidationError('');
     onToast('تم نقل الأرقام إلى خانات التحليل فقط دون حساب.', 'success');
@@ -127,7 +173,7 @@ export function AnalysisView({
   };
 
   const toNum = (raw: string) => {
-    const v = Number(raw);
+    const v = Number(toEnglishDecimalString(raw));
     return Number.isFinite(v) ? v : 0;
   };
 
@@ -421,32 +467,35 @@ export function AnalysisView({
           </div>
           <input
             id="analysisAcidsInput"
-            type="number"
+            type="text"
             inputMode="decimal"
-            min="0"
-            step="any"
+            lang="en"
             required
             dir="ltr"
             value={acids}
             onChange={(e) => {
-              setAcids(e.target.value);
+              setAcids(toEnglishDecimalString(e.target.value));
               setCalculatedResult(null);
               setValidationError('');
             }}
-            placeholder={acidInputMode === 'syringe' ? 'مثال: 5' : 'مثال: 2.5'}
+            placeholder={acidInputMode === 'syringe' ? 'مثال: 5 سم على السرنجة' : 'مثال: 5'}
             className="w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-left text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
           />
           <p className="text-[11px] sm:text-xs font-bold text-[#5E554F] dark:text-[#B9ADA6]">
             {acids.trim() !== '' && Number.isFinite(Number(acids)) && Number(acids) >= 0 ? (
               <>
                 نتيجة الأحماض المحسوبة:{' '}
-                <span dir="ltr" className="font-mono-tabular text-[#7D0F2E] dark:text-amber-400">
+                <span
+                  dir="ltr"
+                  lang="en"
+                  className="font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
+                >
                   {(acidInputMode === 'syringe' ? toNum(acids) / 2 : toNum(acids)).toFixed(2)}%
                 </span>
                 {acidInputMode === 'syringe' ? ' (قراءة السرنجة ÷ 2)' : ''}
               </>
             ) : acidInputMode === 'syringe' ? (
-              'تُحسب نسبة الأحماض بقسمة رقم السرنجة على 2 (مثال: 5 ← 2.50%).'
+              'تُحسب نسبة الأحماض بقسمة رقم السرنجة على 2 (مثال: 5 سم على السرنجة ← 2.50%).'
             ) : (
               'أدخل النسبة المئوية للأحماض مباشرة (مثال: 5 ← 5.00%).'
             )}
@@ -474,14 +523,13 @@ export function AnalysisView({
                 {field.label}
               </span>
               <input
-                type="number"
+                type="text"
                 inputMode="decimal"
-                min="0"
-                step="any"
+                lang="en"
                 dir="ltr"
                 value={field.val}
                 onChange={(e) => {
-                  field.setter(e.target.value);
+                  field.setter(toEnglishDecimalString(e.target.value));
                   setCalculatedResult(null);
                   setValidationError('');
                 }}
@@ -522,6 +570,7 @@ export function AnalysisView({
           </span>
           <b
             dir="ltr"
+            lang="en"
             className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
           >
             {result ? `${result.waterPct.toFixed(2)}%` : '0.00%'}
@@ -533,6 +582,7 @@ export function AnalysisView({
           </span>
           <b
             dir="ltr"
+            lang="en"
             className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
           >
             {result ? `${result.sedimentPct.toFixed(2)}%` : '0.00%'}
@@ -544,6 +594,7 @@ export function AnalysisView({
           </span>
           <b
             dir="ltr"
+            lang="en"
             className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
           >
             {result ? `${result.acidPct.toFixed(2)}%` : '0.00%'}
@@ -557,31 +608,36 @@ export function AnalysisView({
           <span className="block text-xs font-bold text-white/95">
             الخصم بالطن (كجم/طن)
           </span>
-          <b className="block text-2xl sm:text-3xl font-extrabold font-mono-tabular">
+          <b
+            dir="ltr"
+            lang="en"
+            className="block text-2xl sm:text-3xl font-extrabold font-mono-tabular"
+          >
             {result ? result.deductionPerTon : 0}
           </b>
         </div>
       </div>
 
-      {/* Save Client Location Prompt (Harmonious Palette) */}
+      {/* Save Client Location Prompt (Green Centered Button) */}
       {showSaveLocationPrompt && (
-        <div className="p-3.5 rounded-2xl bg-[#E2D9DE] dark:bg-[#231B1F] border border-[#CBBBC4] dark:border-[#4D1E2F] space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <span className="text-xs font-bold text-[#4D1022] dark:text-amber-200 flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-[#7D0F2E] dark:text-amber-400 shrink-0" />
+        <div className="p-4 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300 dark:border-emerald-700/70 space-y-3 text-center">
+          <div className="flex flex-col items-center justify-center gap-3">
+            <span className="text-xs sm:text-sm font-extrabold text-emerald-950 dark:text-emerald-200 inline-flex items-center justify-center gap-1.5">
+              <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
               <span>العميل غير مسجل في دليل المواقع. سجّل موقعه الآن؟</span>
             </span>
             <button
               type="button"
               disabled={locBusy}
               onClick={handleSaveClientLocation}
-              className="px-3.5 py-2 text-xs font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] disabled:opacity-50 rounded-xl whitespace-nowrap shrink-0"
+              className="px-6 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-2xl shadow-xs inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
             >
-              {locBusy ? 'جاري الحفظ...' : 'تسجيل موقع العميل'}
+              <MapPin className="w-4 h-4 shrink-0" />
+              <span>{locBusy ? 'جاري الحفظ...' : 'تسجيل موقع العميل'}</span>
             </button>
           </div>
           {gpsWarning && (
-            <p className="text-[11px] font-bold text-[#7D0F2E] dark:text-amber-300 bg-white/75 dark:bg-[#191417] px-3 py-2 rounded-xl border border-[#7D0F2E]/30">
+            <p className="text-[11px] font-bold text-[#7D0F2E] dark:text-amber-300 bg-white/80 dark:bg-[#191417] px-3 py-2 rounded-xl border border-[#7D0F2E]/30">
               {gpsWarning}
             </p>
           )}
@@ -654,10 +710,9 @@ export function AnalysisView({
                   {field.label}
                 </span>
                 <input
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min="0"
-                  step="any"
+                  lang="en"
                   dir="ltr"
                   value={scaleNotes[field.key]}
                   onChange={(e) => updateScaleNote(field.key, e.target.value)}
