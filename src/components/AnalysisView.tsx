@@ -1,9 +1,49 @@
-import {useState} from 'react';
-import {AlertCircle, MapPin, Share2} from 'lucide-react';
+import {useRef, useState} from 'react';
+import {AlertCircle, ArrowUp, MapPin, NotebookPen, Share2, Trash2, X} from 'lucide-react';
 import {LabSampleResult} from '../types';
 import {generateAndShareAnalysisImage} from '../utils/canvasShare';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
 import {SmartSuggestionInput} from './FormAssist';
+
+const SCALE_NOTES_STORAGE_KEY = 'tagaddod_analysis_scale_notes_v1';
+
+interface ScaleNotesState {
+  emptyWeight: string;
+  beforeBoil: string;
+  afterBoil: string;
+  sedimentWeight: string;
+}
+
+const EMPTY_SCALE_NOTES: ScaleNotesState = {
+  emptyWeight: '',
+  beforeBoil: '',
+  afterBoil: '',
+  sedimentWeight: '',
+};
+
+function readSavedScaleNotes(): ScaleNotesState {
+  try {
+    const raw = localStorage.getItem(SCALE_NOTES_STORAGE_KEY);
+    if (!raw) return EMPTY_SCALE_NOTES;
+    const parsed = JSON.parse(raw);
+    return {
+      emptyWeight: typeof parsed?.emptyWeight === 'string' ? parsed.emptyWeight : '',
+      beforeBoil: typeof parsed?.beforeBoil === 'string' ? parsed.beforeBoil : '',
+      afterBoil: typeof parsed?.afterBoil === 'string' ? parsed.afterBoil : '',
+      sedimentWeight: typeof parsed?.sedimentWeight === 'string' ? parsed.sedimentWeight : '',
+    };
+  } catch {
+    return EMPTY_SCALE_NOTES;
+  }
+}
+
+function persistScaleNotes(notes: ScaleNotesState): void {
+  try {
+    localStorage.setItem(SCALE_NOTES_STORAGE_KEY, JSON.stringify(notes));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 interface AnalysisViewProps {
   repName: string;
@@ -45,6 +85,46 @@ export function AnalysisView({
   const [shareBusy, setShareBusy] = useState(false);
   const [locBusy, setLocBusy] = useState(false);
   const [gpsWarning, setGpsWarning] = useState('');
+
+  const [scaleNotes, setScaleNotes] = useState<ScaleNotesState>(readSavedScaleNotes);
+  const [confirmClearNotesOpen, setConfirmClearNotesOpen] = useState(false);
+  const weightsPanelRef = useRef<HTMLDivElement | null>(null);
+
+  const updateScaleNote = (field: keyof ScaleNotesState, value: string) => {
+    setScaleNotes((prev) => {
+      const next = {...prev, [field]: value};
+      persistScaleNotes(next);
+      return next;
+    });
+  };
+
+  const hasAnyScaleNote =
+    scaleNotes.emptyWeight.trim() !== '' ||
+    scaleNotes.beforeBoil.trim() !== '' ||
+    scaleNotes.afterBoil.trim() !== '' ||
+    scaleNotes.sedimentWeight.trim() !== '';
+
+  const handleTransferNotesToAnalysis = () => {
+    if (!hasAnyScaleNote) {
+      onToast('النوتة فارغة، أدخل أرقام الميزان أولًا.', 'warning');
+      return;
+    }
+    setEmptyWeight(scaleNotes.emptyWeight);
+    setBeforeBoil(scaleNotes.beforeBoil);
+    setAfterBoil(scaleNotes.afterBoil);
+    setSedimentWeight(scaleNotes.sedimentWeight);
+    setCalculatedResult(null);
+    setValidationError('');
+    onToast('تم نقل الأرقام إلى خانات التحليل فقط دون حساب.', 'success');
+    weightsPanelRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+  };
+
+  const handleConfirmClearScaleNotes = () => {
+    setScaleNotes(EMPTY_SCALE_NOTES);
+    persistScaleNotes(EMPTY_SCALE_NOTES);
+    setConfirmClearNotesOpen(false);
+    onToast('تم تفريغ حقول نوتة الميزان.', 'success');
+  };
 
   const toNum = (raw: string) => {
     const v = Number(raw);
@@ -244,7 +324,8 @@ export function AnalysisView({
     !hasSavedClientLocation(clientName.trim());
 
   return (
-    <section className="max-w-[560px] mx-auto bg-[#ECEAEF] dark:bg-[#191417] border-[1.5px] border-[#7D0F2E] dark:border-[#9B1D42] rounded-[26px] p-5 sm:p-7 shadow-md space-y-4">
+    <div className="max-w-[560px] mx-auto space-y-5">
+      <section className="bg-[#ECEAEF] dark:bg-[#191417] border-[1.5px] border-[#7D0F2E] dark:border-[#9B1D42] rounded-[26px] p-5 sm:p-7 shadow-md space-y-4">
       {/* Header Title + Subtle Divider */}
       <div className="text-center pb-1">
         <h2 className="text-2xl font-extrabold text-[#7D0F2E] dark:text-amber-400">
@@ -374,7 +455,10 @@ export function AnalysisView({
       </div>
 
       {/* 2x2 Beaker Weights Panel */}
-      <div className="bg-[#E2D9DE] dark:bg-[#231B1F] rounded-2xl p-3 sm:p-3.5">
+      <div
+        ref={weightsPanelRef}
+        className="bg-[#E2D9DE] dark:bg-[#231B1F] rounded-2xl p-3 sm:p-3.5"
+      >
         <div className="grid grid-cols-2 gap-3">
           {[
             {label: 'وزن البيكر فارغ', val: emptyWeight, setter: setEmptyWeight},
@@ -537,6 +621,127 @@ export function AnalysisView({
       <p className="text-center text-[11px] text-[#5E554F] dark:text-[#A89E96] leading-relaxed pt-1">
         السماح للأحماض 3%، والسماح للمياه والرواسب معًا 2%. كل زيادة 1% تُحسب 10 كجم لكل طن.
       </p>
-    </section>
+      </section>
+
+      {/* Scale Weights Scratchpad Note (Auto-saved in localStorage) */}
+      <section className="bg-[#ECEAEF] dark:bg-[#191417] border-[1.5px] border-[#7D0F2E] dark:border-[#9B1D42] rounded-[26px] p-5 sm:p-7 shadow-md space-y-4">
+        <div className="text-center space-y-1">
+          <h3 className="text-lg sm:text-xl font-extrabold text-[#7D0F2E] dark:text-amber-400 inline-flex items-center justify-center gap-2">
+            <NotebookPen className="w-5 h-5 shrink-0" />
+            <span>نوتة وزنات الميزان</span>
+          </h3>
+          <p className="text-[11px] sm:text-xs font-bold text-[#5E554F] dark:text-[#B9ADA6]">
+            تُحفظ الأرقام تلقائياً لحظة كتابتها حتى بعد إغلاق التطبيق أو تحديث الصفحة.
+          </p>
+          <div className="mx-auto w-3/4 h-px bg-[#DFC7CF] dark:bg-[#3D252D] mt-2" />
+        </div>
+
+        <div className="bg-[#E2D9DE] dark:bg-[#231B1F] rounded-2xl p-3 sm:p-3.5">
+          <div className="grid grid-cols-2 gap-3">
+            {(
+              [
+                {key: 'emptyWeight', label: 'الوزن فارغ'},
+                {key: 'beforeBoil', label: 'الوزن مليان'},
+                {key: 'afterBoil', label: 'الوزن بعد الغليان'},
+                {key: 'sedimentWeight', label: 'وزن الرواسب'},
+              ] as const
+            ).map((field) => (
+              <label
+                key={field.key}
+                className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl p-3 sm:p-3.5 flex flex-col items-center justify-between gap-2.5 text-center"
+              >
+                <span className="text-xs sm:text-[13px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] leading-snug">
+                  {field.label}
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  dir="ltr"
+                  value={scaleNotes[field.key]}
+                  onChange={(e) => updateScaleNote(field.key, e.target.value)}
+                  placeholder="0"
+                  className="w-full py-2 px-3 text-center text-sm sm:text-base font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#1E191B] border border-[#DED9DF] dark:border-[#342A2E] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={handleTransferNotesToAnalysis}
+            className="px-6 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] rounded-2xl inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
+          >
+            <ArrowUp className="w-4 h-4 shrink-0" />
+            <span>نقل إلى خانات التحليل</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setConfirmClearNotesOpen(true)}
+            className="px-6 py-2.5 text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] bg-[#F6F5F8] dark:bg-[#261F23] hover:bg-[#EAE8EE] dark:hover:bg-[#32292E] border border-[#DEDAE0] dark:border-[#3A3035] rounded-2xl inline-flex items-center justify-center gap-2 transition-colors"
+          >
+            <Trash2 className="w-4 h-4 text-[#7D0F2E] dark:text-amber-400 shrink-0" />
+            <span>تفريغ الحقول</span>
+          </button>
+        </div>
+      </section>
+
+      {confirmClearNotesOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="clearScaleNotesTitle"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+          onClick={() => setConfirmClearNotesOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-[24px] bg-[#ECEAEF] dark:bg-[#191417] border-2 border-[#7D0F2E] dark:border-[#9B1D42] p-5 shadow-xl space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h4
+                id="clearScaleNotesTitle"
+                className="text-base sm:text-lg font-extrabold text-[#7D0F2E] dark:text-amber-400"
+              >
+                تأكيد تفريغ الحقول
+              </h4>
+              <button
+                type="button"
+                onClick={() => setConfirmClearNotesOpen(false)}
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-xl bg-white/80 dark:bg-[#261F23] text-[#1E1A18] dark:text-[#F5F2F0] flex items-center justify-center border border-[#DEDAE0] dark:border-[#3A3035]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5] leading-relaxed">
+              هل أنت متأكد من مسح جميع الأرقام المسجلة في نوتة وزنات الميزان؟
+            </p>
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmClearNotesOpen(false)}
+                className="px-4 py-2 text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] bg-[#F6F5F8] dark:bg-[#261F23] hover:bg-[#EAE8EE] dark:hover:bg-[#32292E] border border-[#DEDAE0] dark:border-[#3A3035] rounded-xl transition-colors"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmClearScaleNotes}
+                className="px-4 py-2 text-xs sm:text-sm font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] rounded-xl shadow-xs transition-colors"
+              >
+                نعم، تفريغ الحقول
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

@@ -267,6 +267,40 @@ function AppContent() {
   const [dismissedOfflineSig, setDismissedOfflineSig] = useState('');
   const [dismissedTripReminderKey, setDismissedTripReminderKey] = useState('');
 
+  const TRIP_REMINDER_SEEN_KEY = 'tagaddod_trip_reminder_seen_v1';
+
+  const hasSeenTripReminderToday = (key: string): boolean => {
+    if (!key) return false;
+    try {
+      const raw = localStorage.getItem(TRIP_REMINDER_SEEN_KEY);
+      if (!raw) return false;
+      const map = JSON.parse(raw);
+      return Boolean(map && typeof map === 'object' && map[key] === true);
+    } catch {
+      return false;
+    }
+  };
+
+  const markTripReminderSeenToday = (key: string): void => {
+    if (!key) return;
+    try {
+      const raw = localStorage.getItem(TRIP_REMINDER_SEEN_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      const prev = parsed && typeof parsed === 'object' ? parsed : {};
+      const todayPrefix = `${key.split(':')[0]}:`;
+      const next: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (k.startsWith(todayPrefix) && v === true) {
+          next[k] = true;
+        }
+      }
+      next[key] = true;
+      localStorage.setItem(TRIP_REMINDER_SEEN_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   useEffect(() => {
     stateRef.current = state;
     saveCachedStateSafe(state);
@@ -2052,12 +2086,14 @@ function AppContent() {
       ) ||
         queuedTrips.some((q) => q.date === todayStr))
   );
-  const currentTripReminderKey = state.user ? `${todayStr}:${myPhoneNormalized}` : '';
+  const currentTripReminderKey = state.user && myPhoneNormalized ? `${todayStr}:${myPhoneNormalized}` : '';
   const showTripReminder = Boolean(
     state.user &&
+      currentTripReminderKey &&
       !recordsSyncBusy &&
       !hasTripToday &&
       dismissedTripReminderKey !== currentTripReminderKey &&
+      !hasSeenTripReminderToday(currentTripReminderKey) &&
       view === 'app' &&
       activeTab !== 'newTripTab'
   );
@@ -2466,9 +2502,14 @@ function AppContent() {
             todayDate={todayStr}
             lastTripInfo={lastRecordedTripInfo}
             onDismissTripReminder={() => {
+              markTripReminderSeenToday(currentTripReminderKey);
               setDismissedTripReminderKey(currentTripReminderKey);
             }}
-            onOpenNewTrip={() => handleOpenTab('newTripTab')}
+            onOpenNewTrip={() => {
+              markTripReminderSeenToday(currentTripReminderKey);
+              setDismissedTripReminderKey(currentTripReminderKey);
+              handleOpenTab('newTripTab');
+            }}
           />
 
           {(view !== 'app' || activeTab !== 'homeTab') && (
@@ -2608,26 +2649,6 @@ function AppContent() {
                         repName: state.user.name,
                         receivedToday: amount,
                         priorBalance: 0,
-                        expenses: [],
-                        isCustody: true,
-                      });
-                    }
-                  }}
-                  onTopUpCustody={(amount) => {
-                    const prevBal = basculeLedger.currentBalance;
-                    const effectiveBase = Math.max(0, prevBal);
-                    updateBasculeLedger((prev) => ({
-                      ...prev,
-                      fixedCustody: Math.max(0, prev.fixedCustody) + amount,
-                      currentBalance: Math.max(0, prev.currentBalance) + amount,
-                    }));
-                    if (state.user) {
-                      enqueueMutation('add_settlement', {
-                        date: getTodayDateString(),
-                        repPhone: state.user.phone,
-                        repName: state.user.name,
-                        receivedToday: amount,
-                        priorBalance: effectiveBase,
                         expenses: [],
                         isCustody: true,
                       });

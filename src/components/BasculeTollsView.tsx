@@ -42,7 +42,6 @@ interface BasculeTollsViewProps {
   ledger: BasculeTollLedger;
   sheetCustodySettlements?: Settlement[];
   onSetFixedCustody: (amount: number) => void;
-  onTopUpCustody: (amount: number) => void;
   onAddEntry: (entry: BasculeTollEntry) => void;
   onDeleteEntry: (id: string) => void;
   onToast: (
@@ -219,7 +218,6 @@ export function BasculeTollsView({
   ledger,
   sheetCustodySettlements = [],
   onSetFixedCustody,
-  onTopUpCustody,
   onAddEntry,
   onDeleteEntry,
   onToast,
@@ -232,7 +230,6 @@ export function BasculeTollsView({
   const [notes, setNotes] = useState('');
 
   const [custodyEditOpen, setCustodyEditOpen] = useState(false);
-  const [custodyMode, setCustodyMode] = useState<'set' | 'topup'>('set');
   const [custodyAmountInput, setCustodyAmountInput] = useState(
     ledger.currentBalance > 0 ? String(ledger.currentBalance) : ''
   );
@@ -345,22 +342,8 @@ export function BasculeTollsView({
       onToast('أدخل مبلغاً صحيحاً.', 'warning');
       return;
     }
-    if (custodyMode === 'topup') {
-      if (val <= 0) {
-        onToast('أدخل مبلغ استعاضة أكبر من صفر.', 'warning');
-        return;
-      }
-      onTopUpCustody(val);
-      onToast(
-        currentBalance < 0
-          ? `تم تسجيل عهدة جديدة بمبلغ ${formatMoney(val)} جنيه كرصيد أساسي.`
-          : `تمت استعاضة العهدة بمبلغ ${formatMoney(val)} جنيه.`,
-        'success'
-      );
-    } else {
-      onSetFixedCustody(val);
-      onToast(`تم ضبط رصيد العهدة إلى ${formatMoney(val)} جنيه.`, 'success');
-    }
+    onSetFixedCustody(val);
+    onToast(`تم ضبط رصيد العهدة إلى ${formatMoney(val)} جنيه.`, 'success');
     setCustodyEditOpen(false);
   };
 
@@ -669,14 +652,13 @@ export function BasculeTollsView({
             type="button"
             onClick={() => {
               setCustodyEditOpen((prev) => !prev);
-              setCustodyMode('set');
               setCustodyAmountInput(
                 currentBalance > 0 ? String(currentBalance) : ''
               );
             }}
             className="px-4 py-2.5 min-h-[42px] rounded-xl bg-[#F4B400] hover:bg-[#e5a800] text-[#1E1A18] text-xs sm:text-sm font-extrabold transition-colors shadow-xs whitespace-nowrap shrink-0"
           >
-            ضبط / استعاضة العهدة
+            ضبط العهدة
           </button>
         </div>
 
@@ -687,48 +669,23 @@ export function BasculeTollsView({
             onFocusCapture={handleFormFocusCapture}
             className="p-3 rounded-2xl bg-black/25 border border-white/15 space-y-2.5"
           >
-            {currentBalance < 0 && (
-              <p className="text-[11px] sm:text-xs font-extrabold text-amber-200">
-                الرصيد الحالي{' '}
-                <span dir="ltr" className="inline-block">
-                  {formatMoney(currentBalance)}
-                </span>{' '}
-                جنيه — أي مبلغ تضيفه سيُحتسب رصيداً أساسياً جديداً معك.
-              </p>
-            )}
+            <p className="text-[11px] sm:text-xs font-extrabold text-amber-200">
+              {currentBalance < 0 ? (
+                <>
+                  الرصيد الحالي{' '}
+                  <span dir="ltr" className="inline-block">
+                    {formatMoney(currentBalance)}
+                  </span>{' '}
+                  جنيه — القيمة المدخلة ستُعتمد كرصيد عهدة جديد مباشرة.
+                </>
+              ) : (
+                'أدخل مبلغ العهدة الجديد ليُعتمد مباشرة بدلاً من الرصيد السابق.'
+              )}
+            </p>
             <div className="flex flex-wrap items-center gap-2.5">
-              <div className="inline-flex items-center p-1 rounded-xl bg-black/25 border border-white/10">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustodyMode('set');
-                    setCustodyAmountInput(
-                      currentBalance > 0 ? String(currentBalance) : ''
-                    );
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors whitespace-nowrap ${
-                    custodyMode === 'set'
-                      ? 'bg-[#F4B400] text-[#1E1A18]'
-                      : 'text-emerald-100 hover:text-white'
-                  }`}
-                >
-                  ضبط الرصيد
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustodyMode('topup');
-                    setCustodyAmountInput('');
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors whitespace-nowrap ${
-                    custodyMode === 'topup'
-                      ? 'bg-[#F4B400] text-[#1E1A18]'
-                      : 'text-emerald-100 hover:text-white'
-                  }`}
-                >
-                  استعاضة (+ إضافة)
-                </button>
-              </div>
+              <span className="px-3 py-2 min-h-[40px] inline-flex items-center rounded-xl bg-[#F4B400] text-[#1E1A18] text-xs font-extrabold whitespace-nowrap">
+                ضبط الرصيد
+              </span>
 
               <input
                 type="number"
@@ -738,7 +695,7 @@ export function BasculeTollsView({
                 required
                 value={custodyAmountInput}
                 onChange={(e) => setCustodyAmountInput(e.target.value)}
-                placeholder={custodyMode === 'topup' ? 'مبلغ الإضافة' : '2000'}
+                placeholder="2000"
                 className="w-32 sm:w-36 px-3.5 py-2 min-h-[40px] text-sm font-bold font-mono-tabular bg-white text-[#1E1A18] rounded-xl focus:outline-none"
               />
 
@@ -746,7 +703,7 @@ export function BasculeTollsView({
                 type="submit"
                 className="px-4 py-2 min-h-[40px] text-xs font-extrabold bg-[#F4B400] hover:bg-[#e5a800] text-[#1E1A18] rounded-xl whitespace-nowrap shrink-0"
               >
-                {custodyMode === 'topup' ? 'إضافة للعهدة' : 'حفظ الرصيد'}
+                حفظ الرصيد
               </button>
               <button
                 type="button"
