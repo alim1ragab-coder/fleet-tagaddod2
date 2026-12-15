@@ -33,6 +33,7 @@ export function AnalysisView({
 }: AnalysisViewProps) {
   const [clientName, setClientName] = useState('');
   const [vehicleType, setVehicleType] = useState('');
+  const [acidInputMode, setAcidInputMode] = useState<'syringe' | 'percent'>('syringe');
   const [acids, setAcids] = useState('');
   const [emptyWeight, setEmptyWeight] = useState('');
   const [beforeBoil, setBeforeBoil] = useState('');
@@ -61,13 +62,16 @@ export function AnalysisView({
     const sedimentRaw = sedimentWeight.trim();
 
     if (!acidsRaw) {
-      return 'من فضلك أدخل نسبة الأحماض أولًا (حقل إجباري).';
+      return acidInputMode === 'syringe'
+        ? 'من فضلك أدخل قراءة الأحماض بالسرنجة أولًا (حقل إجباري).'
+        : 'من فضلك أدخل نسبة الأحماض أولًا (حقل إجباري).';
     }
     if (!Number.isFinite(Number(acidsRaw))) {
       return 'من فضلك أدخل رقمًا صحيحًا في خانة الأحماض.';
     }
 
     const acidsVal = toNum(acids);
+    const effectiveAcidPct = acidInputMode === 'syringe' ? cleanFloat(acidsVal / 2) : acidsVal;
     const emptyVal = toNum(emptyWeight);
     const beforeVal = toNum(beforeBoil);
     const afterVal = toNum(afterBoil);
@@ -76,7 +80,7 @@ export function AnalysisView({
     if ([acidsVal, emptyVal, beforeVal, afterVal, sedimentVal].some((v) => v < 0)) {
       return 'لا يمكن إدخال قيم سالبة في الأوزان أو الأحماض.';
     }
-    if (acidsVal > 100) {
+    if (effectiveAcidPct > 100) {
       return 'نسبة الأحماض غير منطقية (يجب أن تكون بين 0% و 100%).';
     }
     if (!emptyRaw || !beforeRaw) {
@@ -119,7 +123,10 @@ export function AnalysisView({
       sampleDenom !== 0 ? Math.max(0, cleanFloat((waterDiff / sampleDenom) * 100)) : 0;
     const sedimentPct =
       sampleDenom !== 0 ? Math.max(0, cleanFloat((sedimentDiff / sampleDenom) * 100)) : 0;
-    const acidPct = Math.max(0, cleanFloat(acidsInput));
+    const acidPct =
+      acidInputMode === 'syringe'
+        ? Math.max(0, cleanFloat(acidsInput / 2))
+        : Math.max(0, cleanFloat(acidsInput));
 
     const acidPenalty = acidPct > 3 ? cleanFloat((acidPct - 3) * 10) : 0;
     const wsSum = cleanFloat(waterPct + sedimentPct);
@@ -220,6 +227,7 @@ export function AnalysisView({
   const handleClear = () => {
     setClientName('');
     setVehicleType('');
+    setAcidInputMode('syringe');
     setAcids('');
     setEmptyWeight('');
     setBeforeBoil('');
@@ -285,11 +293,53 @@ export function AnalysisView({
           />
         </div>
 
-        <label className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
-          <span className="block">
-            الأحماض (%) <span className="text-red-600 dark:text-red-400">*</span>
-          </span>
+        <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="analysisAcidsInput" className="block">
+              الأحماض ({acidInputMode === 'syringe' ? 'بالسرنجة' : 'نسبة مئوية %'}){' '}
+              <span className="text-red-600 dark:text-red-400">*</span>
+            </label>
+            <div
+              role="group"
+              aria-label="طريقة إدخال الأحماض"
+              className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#E2D9DE] dark:bg-[#231B1F] border border-[#D4C5CD] dark:border-[#3A2B32]"
+            >
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setAcidInputMode('syringe');
+                  setCalculatedResult(null);
+                  setValidationError('');
+                }}
+                className={`px-3 py-1 rounded-lg text-[11px] sm:text-xs font-extrabold transition-colors ${
+                  acidInputMode === 'syringe'
+                    ? 'bg-[#7D0F2E] text-white shadow-xs'
+                    : 'text-[#3D3631] dark:text-[#C5BBB4] hover:text-[#1E1A18] dark:hover:text-white'
+                }`}
+              >
+                بالسرنجة
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setAcidInputMode('percent');
+                  setCalculatedResult(null);
+                  setValidationError('');
+                }}
+                className={`px-3 py-1 rounded-lg text-[11px] sm:text-xs font-extrabold transition-colors ${
+                  acidInputMode === 'percent'
+                    ? 'bg-[#7D0F2E] text-white shadow-xs'
+                    : 'text-[#3D3631] dark:text-[#C5BBB4] hover:text-[#1E1A18] dark:hover:text-white'
+                }`}
+              >
+                نسبة مئوية %
+              </button>
+            </div>
+          </div>
           <input
+            id="analysisAcidsInput"
             type="number"
             inputMode="decimal"
             min="0"
@@ -302,10 +352,25 @@ export function AnalysisView({
               setCalculatedResult(null);
               setValidationError('');
             }}
-            placeholder="0"
-            className="w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-left text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+            placeholder={acidInputMode === 'syringe' ? 'مثال: 5' : 'مثال: 2.5'}
+            className="w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-left text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
           />
-        </label>
+          <p className="text-[11px] sm:text-xs font-bold text-[#5E554F] dark:text-[#B9ADA6]">
+            {acids.trim() !== '' && Number.isFinite(Number(acids)) && Number(acids) >= 0 ? (
+              <>
+                نتيجة الأحماض المحسوبة:{' '}
+                <span dir="ltr" className="font-mono-tabular text-[#7D0F2E] dark:text-amber-400">
+                  {(acidInputMode === 'syringe' ? toNum(acids) / 2 : toNum(acids)).toFixed(2)}%
+                </span>
+                {acidInputMode === 'syringe' ? ' (قراءة السرنجة ÷ 2)' : ''}
+              </>
+            ) : acidInputMode === 'syringe' ? (
+              'تُحسب نسبة الأحماض بقسمة رقم السرنجة على 2 (مثال: 5 ← 2.50%).'
+            ) : (
+              'أدخل النسبة المئوية للأحماض مباشرة (مثال: 5 ← 5.00%).'
+            )}
+          </p>
+        </div>
       </div>
 
       {/* 2x2 Beaker Weights Panel */}
