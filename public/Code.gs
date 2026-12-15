@@ -293,13 +293,14 @@ function handleAction_(request) {
       const date = String(payload.date || '');
       const client = String(payload.client || '').trim();
       const vehicle = String(payload.vehicle || '').trim();
+      const roundQty = function(val) { return Math.round((val + Number.EPSILON) * 1000) / 1000; };
       const receivedQty = Number(payload.receivedQty);
       const orderQty = Number(payload.orderQty);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !client || client.length > 150 || !vehicle || vehicle.length > 100) {
         throw new Error('بيانات تقفيل اليوم غير مكتملة أو غير صحيحة.');
       }
-      if (!Number.isInteger(receivedQty) || receivedQty < 0 || !Number.isInteger(orderQty) || orderQty < 0) {
-        throw new Error('أدخل كميتي المستلم والأوردر كأرقام صحيحة غير سالبة.');
+      if (!Number.isFinite(receivedQty) || receivedQty <= 0 || !Number.isFinite(orderQty) || orderQty <= 0) {
+        throw new Error('أدخل كميتي المستلم والأوردر كأرقام صحيحة أو عشرية أكبر من صفر.');
       }
       const id = safeId_(payload.id || (request.requestId ? 'close_' + request.requestId : 'close_' + Utilities.getUuid()));
       const existing = getCloseDays_().find(item => item.id === id);
@@ -311,8 +312,8 @@ function handleAction_(request) {
         timestamp:Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyy-MM-dd HH:mm:ss'),
         date,
         client,
-        receivedQty,
-        orderQty,
+        receivedQty:roundQty(receivedQty),
+        orderQty:roundQty(orderQty),
         vehicle,
         createdAt:new Date().toISOString()
       };
@@ -328,7 +329,7 @@ function handleAction_(request) {
       const priorBalance = Number(payload.priorBalance);
       const rawExpenses = Array.isArray(payload.expenses) ? payload.expenses : [];
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('تاريخ التسوية غير صحيح.');
-      if (!Number.isFinite(receivedToday) || receivedToday < 0 || !Number.isFinite(priorBalance) || priorBalance < 0) throw new Error('راجع المبلغ المستلم والرصيد السابق.');
+      if (!Number.isFinite(receivedToday) || receivedToday < 0 || !Number.isFinite(priorBalance)) throw new Error('راجع المبلغ المستلم والرصيد السابق.');
       if (rawExpenses.length > 100) throw new Error('لا يمكن إضافة أكثر من 100 بند في التسوية.');
       const settlementId = 'settlement_' + safeId_(request.requestId || Utilities.getUuid());
       const existing = getSettlements_().find(item => item.id === settlementId);

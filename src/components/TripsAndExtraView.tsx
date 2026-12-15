@@ -163,14 +163,14 @@ export function TripFormView({
         onFocusCapture={handleFormFocusCapture}
         className="p-2.5 sm:p-5 space-y-3.5 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-2 shadow-xs">
+        <div className="grid grid-cols-2 gap-2 sm:gap-4">
+          <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-1.5 sm:space-y-2 shadow-xs">
             <label
               htmlFor="tripDateInput"
-              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200"
+              className="flex items-center gap-1.5 text-xs sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200"
             >
-              <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              <span>1. تاريخ الرحلة</span>
+              <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span className="truncate">1. تاريخ الرحلة</span>
             </label>
             <input
               id="tripDateInput"
@@ -178,17 +178,17 @@ export function TripFormView({
               required
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
+              className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
             />
           </div>
 
-          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">
+          <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-1.5 sm:space-y-2 shadow-xs">
             <label
               htmlFor="tripRepSelect"
-              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
+              className="flex items-center gap-1.5 text-xs sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
             >
-              <UserCheck className="w-5 h-5 text-sky-700 dark:text-sky-400 shrink-0" />
-              <span>2. المندوب</span>
+              <UserCheck className="w-4 h-4 sm:w-5 sm:h-5 text-sky-700 dark:text-sky-400 shrink-0" />
+              <span className="truncate">2. المندوب</span>
             </label>
             <select
               id="tripRepSelect"
@@ -196,7 +196,7 @@ export function TripFormView({
               disabled={!isAdmin}
               value={isAdmin ? repPhone : user.phone}
               onChange={(e) => setRepPhone(e.target.value)}
-              className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-sky-600"
+              className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-sky-600"
             >
               {reps.map((acc) => (
                 <option key={acc.phone} value={acc.phone}>
@@ -207,13 +207,13 @@ export function TripFormView({
             </select>
           </div>
 
-          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-teal-600 dark:border-teal-400 space-y-2 shadow-xs">
+          <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#141918] border-2 border-teal-600 dark:border-teal-400 space-y-1.5 sm:space-y-2 shadow-xs">
             <label
               htmlFor="tripPlaceInput"
-              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-teal-900 dark:text-teal-200"
+              className="flex items-center gap-1.5 text-xs sm:text-[17px] font-extrabold text-teal-900 dark:text-teal-200"
             >
-              <MapPin className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0" />
-              <span>3. المكان / المحافظة</span>
+              <MapPin className="w-4 h-4 sm:w-5 sm:h-5 text-teal-700 dark:text-teal-400 shrink-0" />
+              <span className="truncate">3. المكان</span>
             </label>
             <SmartSuggestionInput
               id="tripPlaceInput"
@@ -224,18 +224,20 @@ export function TripFormView({
               onChangeValue={setPlace}
               suggestions={[...trips.map((t) => t.place), ...savedPlaces]}
               suggestionLabel="اختر المكان"
-              placeholder="اضغط لاختيار المكان أو اكتبه"
-              className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-teal-600"
+              maxInlineChips={4}
+              compactChips
+              placeholder="اكتب أو اختر المكان"
+              className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-teal-600"
             />
           </div>
 
-          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-2 shadow-xs">
+          <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-1.5 sm:space-y-2 shadow-xs">
             <label
               htmlFor="tripClientInput"
-              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-emerald-900 dark:text-emerald-200"
+              className="flex items-center gap-1.5 text-xs sm:text-[17px] font-extrabold text-emerald-900 dark:text-emerald-200"
             >
-              <Building2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-              <span>4. اسم العميل</span>
+              <Building2 className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+              <span className="truncate">4. اسم العميل</span>
             </label>
             <SmartSuggestionInput
               id="tripClientInput"
@@ -246,8 +248,10 @@ export function TripFormView({
               onChangeValue={handleClientChange}
               suggestions={[...trips.map((t) => t.client), ...savedClients]}
               suggestionLabel="اختر العميل"
-              placeholder="اضغط لاختيار العميل أو اكتبه"
-              className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
+              maxInlineChips={4}
+              compactChips
+              placeholder="اكتب أو اختر العميل"
+              className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
             />
           </div>
         </div>
@@ -447,14 +451,14 @@ export function ExtraDayFormView({
         onFocusCapture={handleFormFocusCapture}
         className="p-2.5 sm:p-5 space-y-3.5 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-2 shadow-xs">
+        <div className="grid grid-cols-2 gap-2 sm:gap-4">
+          <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-1.5 sm:space-y-2 shadow-xs">
             <label
               htmlFor="extraDateInput"
-              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200"
+              className="flex items-center gap-1.5 text-xs sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200"
             >
-              <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              <span>1. تاريخ اليوم الإضافي</span>
+              <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span className="truncate">1. التاريخ</span>
             </label>
             <input
               id="extraDateInput"
@@ -462,7 +466,7 @@ export function ExtraDayFormView({
               required
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
+              className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
             />
             {hasDuplicateExtraForDate && (
               <p className="p-2 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-[11px] font-extrabold text-red-700 dark:text-red-300 flex items-center gap-1.5">
@@ -474,13 +478,13 @@ export function ExtraDayFormView({
             )}
           </div>
 
-          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">
+          <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-1.5 sm:space-y-2 shadow-xs">
             <label
               htmlFor="extraRepSelect"
-              className="flex items-center gap-2 text-base sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
+              className="flex items-center gap-1.5 text-xs sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
             >
-              <UserCheck className="w-5 h-5 text-sky-700 dark:text-sky-400 shrink-0" />
-              <span>2. المندوب</span>
+              <UserCheck className="w-4 h-4 sm:w-5 sm:h-5 text-sky-700 dark:text-sky-400 shrink-0" />
+              <span className="truncate">2. المندوب</span>
             </label>
             <select
               id="extraRepSelect"
@@ -488,7 +492,7 @@ export function ExtraDayFormView({
               disabled={!isAdmin}
               value={isAdmin ? repPhone : user.phone}
               onChange={(e) => setRepPhone(e.target.value)}
-              className="w-full px-4 py-3 min-h-[48px] text-base font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-sky-600"
+              className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-sky-600"
             >
               {reps.map((acc) => (
                 <option key={acc.phone} value={acc.phone}>

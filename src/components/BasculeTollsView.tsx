@@ -182,15 +182,16 @@ export function buildBasculeShareText(entry: {
   notes?: string;
 }): string {
   const {basculeItems, tollItems} = getNormalizedItems(entry);
+  const ltrNum = (v: number) => `\u200E${formatMoney(v)}`;
   const lines = [
     `التاريخ : ${formatShareDate(entry.date)}`,
-    `الباقي من اخر اوردر : ${formatMoney(entry.balanceBefore)} جنيه`,
+    `الباقي من اخر اوردر : ${ltrNum(entry.balanceBefore)} جنيه`,
   ];
 
   basculeItems.forEach((item) => {
     if (item.amount > 0) {
       const name = item.clientName.trim() || 'غير محدد';
-      lines.push(`بسكول ${name} : ${formatMoney(item.amount)} جنيه`);
+      lines.push(`بسكول ${name} : ${ltrNum(item.amount)} جنيه`);
     }
   });
 
@@ -199,13 +200,13 @@ export function buildBasculeShareText(entry: {
       const label = item.label.trim();
       lines.push(
         label
-          ? `كارتات ${label} : ${formatMoney(item.amount)} جنيه`
-          : `كارتات : ${formatMoney(item.amount)} جنيه`
+          ? `كارتات ${label} : ${ltrNum(item.amount)} جنيه`
+          : `كارتات : ${ltrNum(item.amount)} جنيه`
       );
     }
   });
 
-  lines.push(`باقي : ${formatMoney(entry.balanceAfter)} جنيه`);
+  lines.push(`باقي : ${ltrNum(entry.balanceAfter)} جنيه`);
 
   if (entry.notes && entry.notes.trim()) {
     lines.push(`ملاحظات: ${entry.notes.trim()}`);
@@ -264,6 +265,48 @@ export function BasculeTollsView({
   const totalDeducted = basculeVal + tollVal;
   const projectedRemaining = currentBalance - totalDeducted;
 
+  const liveSharePreviewText = useMemo(() => {
+    const ltrNum = (v: number) => `\u200E${formatMoney(v)}`;
+    const lines = [
+      `التاريخ : ${formatShareDate(date)}`,
+      `الباقي من اخر اوردر : ${ltrNum(currentBalance)} جنيه`,
+    ];
+
+    let hasAnyItemLine = false;
+    basculeRows.forEach((row) => {
+      const amt = Math.max(0, Number(row.amountStr) || 0);
+      const name = row.clientName.trim();
+      if (amt > 0 || name) {
+        hasAnyItemLine = true;
+        lines.push(`بسكول ${name || '---'} : ${ltrNum(amt)} جنيه`);
+      }
+    });
+
+    tollRows.forEach((row) => {
+      const amt = Math.max(0, Number(row.amountStr) || 0);
+      const label = row.label.trim();
+      if (amt > 0 || label) {
+        hasAnyItemLine = true;
+        lines.push(
+          label
+            ? `كارتات ${label} : ${ltrNum(amt)} جنيه`
+            : `كارتات : ${ltrNum(amt)} جنيه`
+        );
+      }
+    });
+
+    if (!hasAnyItemLine) {
+      lines.push('بسكول ... : لم يُدخل مبلغ بعد');
+    }
+
+    lines.push(`باقي : ${ltrNum(projectedRemaining)} جنيه`);
+
+    if (notes.trim()) {
+      lines.push(`ملاحظات: ${notes.trim()}`);
+    }
+    return lines.join('\n');
+  }, [date, currentBalance, basculeRows, tollRows, projectedRemaining, notes]);
+
   const clientSuggestions = useMemo(() => {
     const historyNames: string[] = [];
     ledger.entries.forEach((e) => {
@@ -308,7 +351,12 @@ export function BasculeTollsView({
         return;
       }
       onTopUpCustody(val);
-      onToast(`تمت استعاضة العهدة بمبلغ ${formatMoney(val)} جنيه.`, 'success');
+      onToast(
+        currentBalance < 0
+          ? `تم تسجيل عهدة جديدة بمبلغ ${formatMoney(val)} جنيه كرصيد أساسي.`
+          : `تمت استعاضة العهدة بمبلغ ${formatMoney(val)} جنيه.`,
+        'success'
+      );
     } else {
       onSetFixedCustody(val);
       onToast(`تم ضبط رصيد العهدة إلى ${formatMoney(val)} جنيه.`, 'success');
@@ -446,12 +494,28 @@ export function BasculeTollsView({
         );
         return null;
       }
+      if (row.proofs.length === 0) {
+        onToast(
+          `يجب إرفاق صورة إيصال البسكول للعميل ${row.clientName.trim()} قبل الحفظ.`,
+          'warning',
+          4500
+        );
+        return null;
+      }
     }
 
     for (let i = 0; i < activeTollRows.length; i++) {
       const row = activeTollRows[i];
       if ((Number(row.amountStr) || 0) <= 0) {
         onToast('أدخل مبلغ الكارتة في خانة الكارتات.', 'warning');
+        return null;
+      }
+      if (row.proofs.length === 0) {
+        onToast(
+          `يجب إرفاق صورة إيصال الكارتة${row.label.trim() ? ` (${row.label.trim()})` : ''} قبل الحفظ.`,
+          'warning',
+          4500
+        );
         return null;
       }
     }
@@ -593,7 +657,10 @@ export function BasculeTollsView({
                   currentBalance < 0 ? 'text-red-200' : 'text-white'
                 }`}
               >
-                {formatMoney(currentBalance)} جنيه
+                <span dir="ltr" className="inline-block">
+                  {formatMoney(currentBalance)}
+                </span>{' '}
+                جنيه
               </strong>
             </div>
           </div>
@@ -618,123 +685,170 @@ export function BasculeTollsView({
             onSubmit={handleCustodySave}
             onKeyDown={handleFormEnterAsNext}
             onFocusCapture={handleFormFocusCapture}
-            className="p-3 rounded-2xl bg-black/25 border border-white/15 flex flex-wrap items-center gap-2.5"
+            className="p-3 rounded-2xl bg-black/25 border border-white/15 space-y-2.5"
           >
-            <div className="inline-flex items-center p-1 rounded-xl bg-black/25 border border-white/10">
+            {currentBalance < 0 && (
+              <p className="text-[11px] sm:text-xs font-extrabold text-amber-200">
+                الرصيد الحالي{' '}
+                <span dir="ltr" className="inline-block">
+                  {formatMoney(currentBalance)}
+                </span>{' '}
+                جنيه — أي مبلغ تضيفه سيُحتسب رصيداً أساسياً جديداً معك.
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="inline-flex items-center p-1 rounded-xl bg-black/25 border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustodyMode('set');
+                    setCustodyAmountInput(
+                      currentBalance > 0 ? String(currentBalance) : ''
+                    );
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors whitespace-nowrap ${
+                    custodyMode === 'set'
+                      ? 'bg-[#F4B400] text-[#1E1A18]'
+                      : 'text-emerald-100 hover:text-white'
+                  }`}
+                >
+                  ضبط الرصيد
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustodyMode('topup');
+                    setCustodyAmountInput('');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors whitespace-nowrap ${
+                    custodyMode === 'topup'
+                      ? 'bg-[#F4B400] text-[#1E1A18]'
+                      : 'text-emerald-100 hover:text-white'
+                  }`}
+                >
+                  استعاضة (+ إضافة)
+                </button>
+              </div>
+
+              <input
+                type="number"
+                min="0"
+                step="any"
+                dir="ltr"
+                required
+                value={custodyAmountInput}
+                onChange={(e) => setCustodyAmountInput(e.target.value)}
+                placeholder={custodyMode === 'topup' ? 'مبلغ الإضافة' : '2000'}
+                className="w-32 sm:w-36 px-3.5 py-2 min-h-[40px] text-sm font-bold font-mono-tabular bg-white text-[#1E1A18] rounded-xl focus:outline-none"
+              />
+
               <button
-                type="button"
-                onClick={() => {
-                  setCustodyMode('set');
-                  setCustodyAmountInput(
-                    currentBalance > 0 ? String(currentBalance) : ''
-                  );
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors whitespace-nowrap ${
-                  custodyMode === 'set'
-                    ? 'bg-[#F4B400] text-[#1E1A18]'
-                    : 'text-emerald-100 hover:text-white'
-                }`}
+                type="submit"
+                className="px-4 py-2 min-h-[40px] text-xs font-extrabold bg-[#F4B400] hover:bg-[#e5a800] text-[#1E1A18] rounded-xl whitespace-nowrap shrink-0"
               >
-                ضبط الرصيد
+                {custodyMode === 'topup' ? 'إضافة للعهدة' : 'حفظ الرصيد'}
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setCustodyMode('topup');
-                  setCustodyAmountInput('');
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors whitespace-nowrap ${
-                  custodyMode === 'topup'
-                    ? 'bg-[#F4B400] text-[#1E1A18]'
-                    : 'text-emerald-100 hover:text-white'
-                }`}
+                onClick={() => setCustodyEditOpen(false)}
+                className="px-3.5 py-2 min-h-[40px] text-xs font-bold bg-white/15 hover:bg-white/25 text-white rounded-xl whitespace-nowrap shrink-0"
               >
-                استعاضة (+ إضافة)
+                إلغاء
               </button>
             </div>
-
-            <input
-              type="number"
-              min="0"
-              step="any"
-              dir="ltr"
-              required
-              value={custodyAmountInput}
-              onChange={(e) => setCustodyAmountInput(e.target.value)}
-              placeholder={custodyMode === 'topup' ? 'مبلغ الإضافة' : '2000'}
-              className="w-32 sm:w-36 px-3.5 py-2 min-h-[40px] text-sm font-bold font-mono-tabular bg-white text-[#1E1A18] rounded-xl focus:outline-none"
-            />
-
-            <button
-              type="submit"
-              className="px-4 py-2 min-h-[40px] text-xs font-extrabold bg-[#F4B400] hover:bg-[#e5a800] text-[#1E1A18] rounded-xl whitespace-nowrap shrink-0"
-            >
-              {custodyMode === 'topup' ? 'إضافة للعهدة' : 'حفظ الرصيد'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setCustodyEditOpen(false)}
-              className="px-3.5 py-2 min-h-[40px] text-xs font-bold bg-white/15 hover:bg-white/25 text-white rounded-xl whitespace-nowrap shrink-0"
-            >
-              إلغاء
-            </button>
           </form>
         )}
       </section>
 
       {/* 2. Main Bascule & Tolls Entry Card */}
-      <section className="bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] rounded-3xl p-4 sm:p-6 shadow-xs">
+      <section className="bg-white dark:bg-[#161214] border-2 border-[#066945]/75 dark:border-emerald-500/60 rounded-3xl overflow-hidden shadow-md">
         <form
           onSubmit={handleSaveAndDeduct}
           onKeyDown={handleFormEnterAsNext}
           onFocusCapture={handleFormFocusCapture}
-          className="space-y-5"
+          className="p-3 sm:p-5 space-y-5 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
         >
           {/* Card Header + Date Picker */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-2">
-              <Scale className="w-5 h-5 text-[#066945] dark:text-emerald-400 shrink-0" />
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <h2 className="text-lg sm:text-xl font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-2">
+              <Scale className="w-6 h-6 text-[#066945] dark:text-emerald-400 shrink-0" />
               <span>تسجيل بسكول وكارتات</span>
             </h2>
 
-            <div className="inline-flex items-center px-3 py-1.5 min-h-[40px] rounded-xl border border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#1E191B]">
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="basculeDateInput"
+                className="text-sm font-extrabold text-indigo-900 dark:text-indigo-200"
+              >
+                التاريخ:
+              </label>
               <input
+                id="basculeDateInput"
                 type="date"
                 required
                 dir="ltr"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 aria-label="تاريخ العملية"
-                className="bg-transparent text-xs sm:text-sm font-bold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none"
+                className="px-3 py-2 min-h-[44px] rounded-xl border-2 border-indigo-300 dark:border-indigo-700 bg-[#FAF8F5] dark:bg-[#141012] text-sm sm:text-base font-bold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-indigo-600"
               />
             </div>
           </div>
 
           {/* Bascule Section */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-extrabold text-[#066945] dark:text-emerald-400">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-base sm:text-lg font-extrabold text-[#066945] dark:text-emerald-400">
                 وزنات البسكول
               </span>
               <button
                 type="button"
                 onClick={addBasculeRow}
-                className="px-3 py-1.5 min-h-[36px] rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#066945] dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 dark:text-emerald-300 text-xs font-extrabold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4" />
                 <span>إضافة بسكول</span>
               </button>
             </div>
 
-            <div className="space-y-3">
-              {basculeRows.map((row) => (
+            <div className="space-y-3.5">
+              {basculeRows.map((row, rowIdx) => (
                 <div
                   key={row.id}
-                  className="p-3 sm:p-4 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#EAE2D8] dark:border-[#312A2E] space-y-2.5"
+                  className="p-3 sm:p-4 rounded-2xl bg-emerald-50/70 dark:bg-[#101C17] border-2 border-emerald-600/80 dark:border-emerald-500/75 space-y-3 shadow-xs"
                 >
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-start">
-                    <div className="sm:col-span-8">
+                  {(basculeRows.length > 1) && (
+                    <div className="flex items-center justify-between gap-2 pb-1 border-b border-emerald-200 dark:border-emerald-800/60">
+                      <span className="text-sm font-extrabold text-emerald-900 dark:text-emerald-200">
+                        وزنة بسكول #{rowIdx + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBasculeRows((prev) =>
+                            prev.filter((r) => r.id !== row.id)
+                          )
+                        }
+                        aria-label="حذف وزنة البسكول"
+                        className="px-2.5 py-1.5 rounded-xl text-xs font-extrabold text-red-700 bg-red-100 hover:bg-red-200 dark:bg-red-950/60 dark:text-red-300 inline-flex items-center gap-1 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>حذف</span>
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                    {/* Box 1: اسم العميل / الميزان */}
+                    <div className="sm:col-span-7 p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-2 shadow-xs">
+                      <label
+                        htmlFor={`basculeClient_${row.id}`}
+                        className="block text-sm sm:text-[17px] font-extrabold text-emerald-900 dark:text-emerald-200"
+                      >
+                        اسم العميل / الميزان *
+                      </label>
                       <SmartSuggestionInput
+                        id={`basculeClient_${row.id}`}
                         type="text"
                         fieldKey="bascule:client"
                         value={row.clientName}
@@ -743,14 +857,23 @@ export function BasculeTollsView({
                         }
                         suggestions={clientSuggestions}
                         suggestionLabel="اختر العميل"
-                        inlineDisplay="onFocus"
-                        placeholder="اسم العميل / الميزان"
-                        className="w-full px-3.5 py-2.5 pe-9 min-h-[44px] text-sm font-semibold bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#066945]"
+                        inlineDisplay="always"
+                        maxInlineChips={4}
+                        placeholder="مثال: النخاس / ميزان طنطا"
+                        className="w-full px-3.5 py-3 pe-10 min-h-[48px] text-base sm:text-lg font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
                       />
                     </div>
 
-                    <div className="sm:col-span-4 flex items-center gap-2">
+                    {/* Box 2: المبلغ */}
+                    <div className="sm:col-span-5 p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-2 shadow-xs">
+                      <label
+                        htmlFor={`basculeAmount_${row.id}`}
+                        className="block text-sm sm:text-[17px] font-extrabold text-amber-900 dark:text-amber-200"
+                      >
+                        المبلغ (جنيه) *
+                      </label>
                       <input
+                        id={`basculeAmount_${row.id}`}
                         type="number"
                         min="0"
                         step="any"
@@ -760,100 +883,138 @@ export function BasculeTollsView({
                         onChange={(e) =>
                           updateBasculeRow(row.id, {amountStr: e.target.value})
                         }
-                        placeholder="المبلغ"
-                        className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-bold font-mono-tabular bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#066945]"
+                        placeholder="0.00"
+                        className="w-full px-3.5 py-3 min-h-[48px] text-base sm:text-lg font-extrabold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-600"
                       />
-                      {basculeRows.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setBasculeRows((prev) =>
-                              prev.filter((r) => r.id !== row.id)
-                            )
-                          }
-                          aria-label="حذف وزنة البسكول"
-                          className="min-h-[44px] min-w-[40px] rounded-xl text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300 flex items-center justify-center shrink-0 transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {row.proofs.map((photo, idx) => (
-                        <div key={photo.id} className="relative shrink-0">
-                          <img
-                            src={photo.dataUrl}
-                            alt={`إيصال بسكول ${idx + 1}`}
-                            onClick={() => setLightboxImg(photo.dataUrl)}
-                            className="w-10 h-10 rounded-xl object-cover border border-[#DDD4CA] dark:border-[#3A3035] cursor-zoom-in"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              removeRowProof('bascule', row.id, photo.id)
-                            }
-                            aria-label="إزالة الصورة"
-                            className="absolute -top-1.5 -end-1.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow"
-                          >
-                            <X className="w-2.5 h-2.5" />
-                          </button>
-                        </div>
-                      ))}
+                  {/* Box 3: صورة إيصال البسكول (إجباري) */}
+                  <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#16141A] border-2 border-violet-600 dark:border-violet-400 space-y-2.5 shadow-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm sm:text-[17px] font-extrabold text-violet-900 dark:text-violet-200 inline-flex items-center gap-1.5">
+                        <Camera className="w-5 h-5 text-violet-700 dark:text-violet-400 shrink-0" />
+                        <span>صورة إيصال البسكول *</span>
+                      </span>
+                      <span
+                        className={`text-xs font-extrabold ${
+                          row.proofs.length > 0
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-[#6b102e] dark:text-amber-400'
+                        }`}
+                      >
+                        {row.proofs.length > 0
+                          ? `مرفق (${row.proofs.length})`
+                          : 'إجباري'}
+                      </span>
                     </div>
 
-                    <label className="cursor-pointer px-3.5 py-2 min-h-[38px] rounded-xl bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] hover:border-[#066945]/60 text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-1.5 transition-colors ms-auto">
-                      <Camera className="w-4 h-4 text-[#066945] dark:text-emerald-400 shrink-0" />
-                      <span>إرفاق صورة الإيصال ({row.proofs.length})</span>
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/*"
-                        multiple
-                        onChange={async (e) => {
-                          const files = e.target.files;
-                          await handleRowProofsAppend('bascule', row.id, files);
-                          e.target.value = '';
-                        }}
-                        className="hidden"
-                      />
-                    </label>
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <label className="cursor-pointer px-4 py-2.5 min-h-[44px] rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-xs">
+                        <Camera className="w-4 h-4 shrink-0" />
+                        <span>
+                          {row.proofs.length > 0
+                            ? `إضافة صورة أخرى (${row.proofs.length})`
+                            : 'التقاط / إرفاق صورة الإيصال *'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/*"
+                          multiple
+                          onChange={async (e) => {
+                            const files = e.target.files;
+                            await handleRowProofsAppend('bascule', row.id, files);
+                            e.target.value = '';
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+
+                      {row.proofs.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {row.proofs.map((photo, idx) => (
+                            <div key={photo.id} className="relative shrink-0">
+                              <img
+                                src={photo.dataUrl}
+                                alt={`إيصال بسكول ${idx + 1}`}
+                                onClick={() => setLightboxImg(photo.dataUrl)}
+                                className="w-12 h-12 rounded-xl object-cover border-2 border-violet-300 dark:border-violet-600 cursor-zoom-in"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  removeRowProof('bascule', row.id, photo.id)
+                                }
+                                aria-label="إزالة الصورة"
+                                className="absolute -top-1.5 -end-1.5 w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center shadow"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="border-t border-[#EAE2D8] dark:border-[#2C2428]" />
-
           {/* Road Tolls Section (Optional, 0 rows initially) */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-extrabold text-sky-700 dark:text-sky-400 inline-flex items-center gap-1.5">
-                <Ticket className="w-4 h-4 shrink-0" />
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-base sm:text-lg font-extrabold text-sky-800 dark:text-sky-300 inline-flex items-center gap-1.5">
+                <Ticket className="w-5 h-5 shrink-0" />
                 <span>كارتات الطريق (اختياري)</span>
               </span>
               <button
                 type="button"
                 onClick={addTollRow}
-                className="px-3 py-1.5 min-h-[36px] rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:hover:bg-sky-900/50 dark:text-sky-300 text-xs font-extrabold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4" />
                 <span>إضافة كارتة</span>
               </button>
             </div>
 
             {tollRows.length > 0 && (
-              <div className="space-y-3">
-                {tollRows.map((row) => (
+              <div className="space-y-3.5">
+                {tollRows.map((row, rowIdx) => (
                   <div
                     key={row.id}
-                    className="p-3 sm:p-4 rounded-2xl bg-[#F5F9FC] dark:bg-[#171C22] border border-sky-200/80 dark:border-sky-800/50 space-y-2.5"
+                    className="p-3 sm:p-4 rounded-2xl bg-sky-50/75 dark:bg-[#111922] border-2 border-sky-600/80 dark:border-sky-400/75 space-y-3 shadow-xs"
                   >
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-start">
-                      <div className="sm:col-span-8">
+                    <div className="flex items-center justify-between gap-2 pb-1 border-b border-sky-200 dark:border-sky-800/60">
+                      <span className="text-sm font-extrabold text-sky-900 dark:text-sky-200">
+                        كارتة طريق #{rowIdx + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTollRows((prev) =>
+                            prev.filter((r) => r.id !== row.id)
+                          )
+                        }
+                        aria-label="حذف الكارتة"
+                        className="px-2.5 py-1.5 rounded-xl text-xs font-extrabold text-red-700 bg-red-100 hover:bg-red-200 dark:bg-red-950/60 dark:text-red-300 inline-flex items-center gap-1 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>حذف</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                      {/* Box 1: اسم الكارتة / البوابة */}
+                      <div className="sm:col-span-7 p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">
+                        <label
+                          htmlFor={`tollLabel_${row.id}`}
+                          className="block text-sm sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
+                        >
+                          اسم الكارتة / البوابة
+                        </label>
                         <SmartSuggestionInput
+                          id={`tollLabel_${row.id}`}
                           type="text"
                           fieldKey="bascule:tollLabel"
                           value={row.label}
@@ -862,14 +1023,23 @@ export function BasculeTollsView({
                           }
                           suggestions={tollLabelSuggestions}
                           suggestionLabel="الكارتة أو البوابة"
-                          inlineDisplay="onFocus"
-                          placeholder="اسم الكارتة / البوابة (اختياري)"
-                          className="w-full px-3.5 py-2.5 pe-9 min-h-[44px] text-sm font-semibold bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-sky-600"
+                          inlineDisplay="always"
+                          maxInlineChips={4}
+                          placeholder="مثال: كارتة الدائري (اختياري)"
+                          className="w-full px-3.5 py-3 pe-10 min-h-[48px] text-base sm:text-lg font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-sky-600"
                         />
                       </div>
 
-                      <div className="sm:col-span-4 flex items-center gap-2">
+                      {/* Box 2: مبلغ الكارتة */}
+                      <div className="sm:col-span-5 p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-2 shadow-xs">
+                        <label
+                          htmlFor={`tollAmount_${row.id}`}
+                          className="block text-sm sm:text-[17px] font-extrabold text-amber-900 dark:text-amber-200"
+                        >
+                          المبلغ (جنيه) *
+                        </label>
                         <input
+                          id={`tollAmount_${row.id}`}
                           type="number"
                           min="0"
                           step="any"
@@ -879,63 +1049,78 @@ export function BasculeTollsView({
                           onChange={(e) =>
                             updateTollRow(row.id, {amountStr: e.target.value})
                           }
-                          placeholder="المبلغ"
-                          className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-bold font-mono-tabular bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-sky-600"
+                          placeholder="0.00"
+                          className="w-full px-3.5 py-3 min-h-[48px] text-base sm:text-lg font-extrabold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-600"
                         />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setTollRows((prev) =>
-                              prev.filter((r) => r.id !== row.id)
-                            )
-                          }
-                          aria-label="حذف الكارتة"
-                          className="min-h-[44px] min-w-[40px] rounded-xl text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300 flex items-center justify-center shrink-0 transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {row.proofs.map((photo, idx) => (
-                          <div key={photo.id} className="relative shrink-0">
-                            <img
-                              src={photo.dataUrl}
-                              alt={`إيصال كارتة ${idx + 1}`}
-                              onClick={() => setLightboxImg(photo.dataUrl)}
-                              className="w-10 h-10 rounded-xl object-cover border border-[#DDD4CA] dark:border-[#3A3035] cursor-zoom-in"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                removeRowProof('toll', row.id, photo.id)
-                              }
-                              aria-label="إزالة الصورة"
-                              className="absolute -top-1.5 -end-1.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow"
-                            >
-                              <X className="w-2.5 h-2.5" />
-                            </button>
-                          </div>
-                        ))}
+                    {/* Box 3: صورة إيصال الكارتة (إجباري) */}
+                    <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#16141A] border-2 border-violet-600 dark:border-violet-400 space-y-2.5 shadow-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm sm:text-[17px] font-extrabold text-violet-900 dark:text-violet-200 inline-flex items-center gap-1.5">
+                          <Camera className="w-5 h-5 text-violet-700 dark:text-violet-400 shrink-0" />
+                          <span>صورة إيصال الكارتة *</span>
+                        </span>
+                        <span
+                          className={`text-xs font-extrabold ${
+                            row.proofs.length > 0
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-[#6b102e] dark:text-amber-400'
+                          }`}
+                        >
+                          {row.proofs.length > 0
+                            ? `مرفق (${row.proofs.length})`
+                            : 'إجباري'}
+                        </span>
                       </div>
 
-                      <label className="cursor-pointer px-3.5 py-2 min-h-[38px] rounded-xl bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] hover:border-sky-600/60 text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-1.5 transition-colors ms-auto">
-                        <Camera className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                        <span>إرفاق صورة الإيصال ({row.proofs.length})</span>
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp,image/*"
-                          multiple
-                          onChange={async (e) => {
-                            const files = e.target.files;
-                            await handleRowProofsAppend('toll', row.id, files);
-                            e.target.value = '';
-                          }}
-                          className="hidden"
-                        />
-                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <label className="cursor-pointer px-4 py-2.5 min-h-[44px] rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-xs">
+                          <Camera className="w-4 h-4 shrink-0" />
+                          <span>
+                            {row.proofs.length > 0
+                              ? `إضافة صورة أخرى (${row.proofs.length})`
+                              : 'التقاط / إرفاق صورة الكارتة *'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/*"
+                            multiple
+                            onChange={async (e) => {
+                              const files = e.target.files;
+                              await handleRowProofsAppend('toll', row.id, files);
+                              e.target.value = '';
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+
+                        {row.proofs.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {row.proofs.map((photo, idx) => (
+                              <div key={photo.id} className="relative shrink-0">
+                                <img
+                                  src={photo.dataUrl}
+                                  alt={`إيصال كارتة ${idx + 1}`}
+                                  onClick={() => setLightboxImg(photo.dataUrl)}
+                                  className="w-12 h-12 rounded-xl object-cover border-2 border-violet-300 dark:border-violet-600 cursor-zoom-in"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    removeRowProof('toll', row.id, photo.id)
+                                  }
+                                  aria-label="إزالة الصورة"
+                                  className="absolute -top-1.5 -end-1.5 w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center shadow"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -944,24 +1129,65 @@ export function BasculeTollsView({
           </div>
 
           {/* General Notes Input */}
-          <div>
+          <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#17161B] border-2 border-teal-600/80 dark:border-teal-400/75 space-y-2 shadow-xs">
+            <label
+              htmlFor="basculeGeneralNotes"
+              className="block text-sm sm:text-[17px] font-extrabold text-teal-900 dark:text-teal-200"
+            >
+              ملاحظات عامة (اختياري)
+            </label>
             <input
+              id="basculeGeneralNotes"
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="ملاحظات عامة (اختياري)"
-              className="w-full px-4 py-3 min-h-[46px] text-sm font-semibold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-2xl focus:outline-none focus:border-[#066945]"
+              placeholder="اكتب أي ملاحظات إضافية هنا..."
+              className="w-full px-3.5 py-3 min-h-[48px] text-base sm:text-lg font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-teal-600"
             />
           </div>
 
-          {/* Save, Deduct & Share Submit Button */}
-          <button
-            type="submit"
-            className="w-full py-3.5 px-5 min-h-[50px] text-sm sm:text-base font-extrabold text-white bg-[#066945] hover:bg-[#055739] rounded-2xl transition-colors shadow-xs inline-flex items-center justify-center gap-2"
-          >
-            <Share2 className="w-4 h-4 shrink-0" />
-            <span>حفظ وخصم ومشاركة</span>
-          </button>
+          {/* Live Message Preview + Save, Deduct & Share Submit Button */}
+          <div className="p-3.5 sm:p-5 rounded-2xl bg-gradient-to-l from-[#04452D] to-[#066945] text-white space-y-3 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs sm:text-sm font-extrabold text-[#F4B400]">
+                معاينة الرسالة قبل الحفظ والمشاركة
+              </span>
+              {totalDeducted > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-extrabold">
+                  <span className="px-2.5 py-1 rounded-lg bg-black/25 border border-white/15">
+                    الخصم:{' '}
+                    <span dir="ltr" className="font-mono-tabular inline-block">
+                      {formatMoney(totalDeducted)}
+                    </span>
+                  </span>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg border ${
+                      projectedRemaining < 0
+                        ? 'bg-rose-900/70 border-rose-300/60 text-rose-100'
+                        : 'bg-black/25 border-white/15 text-emerald-100'
+                    }`}
+                  >
+                    الباقي:{' '}
+                    <span dir="ltr" className="font-mono-tabular inline-block">
+                      {formatMoney(projectedRemaining)}
+                    </span>
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <pre className="p-3 sm:p-3.5 rounded-xl bg-black/25 border border-white/15 text-xs sm:text-sm font-sans whitespace-pre-wrap leading-relaxed text-white">
+              {liveSharePreviewText}
+            </pre>
+
+            <button
+              type="submit"
+              className="w-full py-3.5 px-5 min-h-[50px] text-sm sm:text-base font-extrabold text-[#1E1A18] bg-[#F4B400] hover:bg-[#e5a800] rounded-xl transition-colors shadow-sm inline-flex items-center justify-center gap-2"
+            >
+              <Share2 className="w-4 h-4 shrink-0" />
+              <span>حفظ وخصم ومشاركة</span>
+            </button>
+          </div>
         </form>
       </section>
 
@@ -972,8 +1198,18 @@ export function BasculeTollsView({
             حركات العهدة المسجلة ({visibleLedgerEntries.length})
           </h3>
           {ledger.entries.length > 0 && (
-            <span className="text-xs sm:text-sm font-extrabold font-mono-tabular text-[#066945] dark:text-emerald-400">
-              المتبقي الآن: {formatMoney(currentBalance)} جنيه
+            <span
+              className={`text-xs sm:text-sm font-extrabold font-mono-tabular ${
+                currentBalance < 0
+                  ? 'text-rose-700 dark:text-rose-400'
+                  : 'text-[#066945] dark:text-emerald-400'
+              }`}
+            >
+              المتبقي الآن:{' '}
+              <span dir="ltr" className="inline-block">
+                {formatMoney(currentBalance)}
+              </span>{' '}
+              جنيه
             </span>
           )}
         </div>
@@ -1021,8 +1257,18 @@ export function BasculeTollsView({
                         خصم: {formatMoney(entry.totalDeducted)} جنيه
                       </span>
                     </div>
-                    <span className="text-xs font-extrabold font-mono-tabular text-[#066945] dark:text-emerald-400">
-                      الباقي: {formatMoney(entry.balanceAfter)} جنيه
+                    <span
+                      className={`text-xs font-extrabold font-mono-tabular ${
+                        entry.balanceAfter < 0
+                          ? 'text-rose-700 dark:text-rose-400'
+                          : 'text-[#066945] dark:text-emerald-400'
+                      }`}
+                    >
+                      الباقي:{' '}
+                      <span dir="ltr" className="inline-block">
+                        {formatMoney(entry.balanceAfter)}
+                      </span>{' '}
+                      جنيه
                     </span>
                   </div>
 
@@ -1165,8 +1411,17 @@ export function BasculeTollsView({
                     <span className="block text-[11px] font-bold text-[#7A6F67] dark:text-[#A89E96]">
                       الرصيد المتبقي
                     </span>
-                    <strong className="text-base font-mono-tabular font-extrabold text-[#066945] dark:text-emerald-400">
-                      {formatMoney(s.remaining)} ج
+                    <strong
+                      className={`text-base font-mono-tabular font-extrabold ${
+                        s.remaining < 0
+                          ? 'text-rose-700 dark:text-rose-400'
+                          : 'text-[#066945] dark:text-emerald-400'
+                      }`}
+                    >
+                      <span dir="ltr" className="inline-block">
+                        {formatMoney(s.remaining)}
+                      </span>{' '}
+                      ج
                     </strong>
                   </div>
                 </div>

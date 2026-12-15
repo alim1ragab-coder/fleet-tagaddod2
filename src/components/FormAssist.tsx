@@ -45,31 +45,33 @@ export function scrollFieldAboveKeyboard(el: HTMLElement | null) {
   if (!el || typeof window === 'undefined') return;
   const runScroll = () => {
     try {
+      if (document.activeElement !== el) return;
       const vv = window.visualViewport;
       const viewportHeight = vv ? vv.height : window.innerHeight;
       const headerAllowance = 78;
       const barAllowance = 66;
-      const targetBandTop = headerAllowance + 12;
+      const targetBandTop = headerAllowance + 10;
       const targetBandBottom = Math.max(targetBandTop + 60, viewportHeight - barAllowance);
       const rect = el.getBoundingClientRect();
 
       if (rect.bottom > targetBandBottom || rect.top < targetBandTop) {
         const desiredTopInViewport =
-          targetBandTop + Math.max(24, (targetBandBottom - targetBandTop) * 0.32);
+          targetBandTop + Math.max(20, (targetBandBottom - targetBandTop) * 0.28);
         const deltaY = rect.top - desiredTopInViewport;
-        window.scrollBy({top: deltaY, behavior: 'smooth'});
+        if (Math.abs(deltaY) > 12) {
+          window.scrollBy({top: deltaY, behavior: 'smooth'});
+        }
       }
     } catch {
       try {
-        el.scrollIntoView({behavior: 'smooth', block: 'center'});
+        el.scrollIntoView({behavior: 'smooth', block: 'nearest'});
       } catch {
         // Ignore
       }
     }
   };
 
-  window.setTimeout(runScroll, 70);
-  window.setTimeout(runScroll, 230);
+  window.setTimeout(runScroll, 150);
 }
 
 /**
@@ -145,6 +147,8 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
   const [keyboardBottomOffset, setKeyboardBottomOffset] = useState(0);
   const [keyboardShrunk, setKeyboardShrunk] = useState(false);
   const clearTimerRef = useRef<number | null>(null);
+  const focusOutTimerRef = useRef<number | null>(null);
+  const pointerDownUntilRef = useRef<number>(0);
   const focusedRef = useRef(false);
   const baselineHeightRef = useRef<number>(
     typeof window !== 'undefined' ? window.visualViewport?.height || window.innerHeight : 800
@@ -175,6 +179,14 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
       setKeyboardShrunk(shrunk);
     };
 
+    const onPointerDown = (ev: PointerEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (target && target.closest('button, a, label, input, select, textarea, [role="button"]')) {
+        // Hold off blur-driven layout/nav shifts briefly so touch tap/click completes cleanly
+        pointerDownUntilRef.current = Date.now() + 340;
+      }
+    };
+
     const onFocusIn = (ev: FocusEvent) => {
       const el = ev.target as HTMLElement | null;
       if (!el) return;
@@ -182,6 +194,10 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
         const type = tag === 'INPUT' ? (el as HTMLInputElement).type : '';
         if (!['file', 'checkbox', 'radio', 'submit', 'button'].includes(type)) {
+          if (focusOutTimerRef.current !== null) {
+            window.clearTimeout(focusOutTimerRef.current);
+            focusOutTimerRef.current = null;
+          }
           focusedRef.current = true;
           setFocusedFieldActive(true);
           updateViewportMetrics();
@@ -190,28 +206,45 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
     };
 
     const onFocusOut = () => {
-      window.setTimeout(() => {
+      if (focusOutTimerRef.current !== null) {
+        window.clearTimeout(focusOutTimerRef.current);
+      }
+      const settleCheck = () => {
         const active = document.activeElement as HTMLElement | null;
         const tag = active?.tagName || '';
-        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
-          focusedRef.current = false;
-          setFocusedFieldActive(false);
-          updateViewportMetrics();
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+          focusOutTimerRef.current = null;
+          return;
         }
-      }, 90);
+        const remainingPointerHold = pointerDownUntilRef.current - Date.now();
+        if (remainingPointerHold > 0) {
+          focusOutTimerRef.current = window.setTimeout(settleCheck, remainingPointerHold + 20);
+          return;
+        }
+        focusedRef.current = false;
+        setFocusedFieldActive(false);
+        updateViewportMetrics();
+        focusOutTimerRef.current = null;
+      };
+      focusOutTimerRef.current = window.setTimeout(settleCheck, 220);
     };
 
     updateViewportMetrics();
     window.visualViewport?.addEventListener('resize', updateViewportMetrics);
     window.visualViewport?.addEventListener('scroll', updateViewportMetrics);
     window.addEventListener('resize', updateViewportMetrics);
+    document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
 
     return () => {
+      if (focusOutTimerRef.current !== null) {
+        window.clearTimeout(focusOutTimerRef.current);
+      }
       window.visualViewport?.removeEventListener('resize', updateViewportMetrics);
       window.visualViewport?.removeEventListener('scroll', updateViewportMetrics);
       window.removeEventListener('resize', updateViewportMetrics);
+      document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
     };
@@ -236,10 +269,16 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
     if (clearTimerRef.current !== null) {
       window.clearTimeout(clearTimerRef.current);
     }
-    clearTimerRef.current = window.setTimeout(() => {
+    const runClear = () => {
+      const remainingPointerHold = pointerDownUntilRef.current - Date.now();
+      if (remainingPointerHold > 0) {
+        clearTimerRef.current = window.setTimeout(runClear, remainingPointerHold + 20);
+        return;
+      }
       setActiveSession((prev) => (prev?.id === id ? null : prev));
       clearTimerRef.current = null;
-    }, 150);
+    };
+    clearTimerRef.current = window.setTimeout(runClear, 220);
   }, []);
 
   const dismissKeyboardBar = useCallback(() => {
@@ -317,8 +356,17 @@ export function KeyboardSuggestionDock() {
   const filtered = filterRankedItems(activeSession.items, activeSession.value);
   if (filtered.length === 0) return null;
 
+  // On desktop (keyboardOpen === false), sit just above the bottom nav if needed;
+  // on mobile with keyboard open, pin smoothly right above the virtual keyboard without jumping mid-blur.
+  const isTouchDevice =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
   const bottomPx =
-    keyboardBottomOffset > 0 ? keyboardBottomOffset : keyboardOpen ? 0 : 64;
+    keyboardBottomOffset > 0
+      ? keyboardBottomOffset
+      : keyboardOpen || isTouchDevice
+        ? 0
+        : 64;
 
   return (
     <div
@@ -406,6 +454,7 @@ interface SmartSuggestionInputProps
    */
   inlineDisplay?: 'always' | 'onFocus';
   maxInlineChips?: number;
+  compactChips?: boolean;
   renderChipLabel?: (item: string) => string;
   onDismissSuggestion?: (label: string) => void;
 }
@@ -417,7 +466,8 @@ export function SmartSuggestionInput({
   suggestions,
   suggestionLabel,
   inlineDisplay = 'always',
-  maxInlineChips = 6,
+  maxInlineChips = 4,
+  compactChips = false,
   renderChipLabel,
   onDismissSuggestion,
   className = '',
@@ -486,7 +536,7 @@ export function SmartSuggestionInput({
               if (document.activeElement !== currentTarget) {
                 setFocused(false);
               }
-            }, 140);
+            }, 220);
             ctx?.clearFocus(id);
             onBlur?.(e);
           }}
@@ -499,7 +549,7 @@ export function SmartSuggestionInput({
             onPointerDown={(e) => e.preventDefault()}
             onClick={() => onChangeValue('')}
             aria-label="مسح النص"
-            className="absolute top-1/2 -translate-y-1/2 end-2.5 w-7 h-7 rounded-lg text-[#857A72] hover:text-[#6b102e] dark:text-[#A89E96] dark:hover:text-amber-300 flex items-center justify-center transition-colors"
+            className="absolute top-1/2 -translate-y-1/2 end-2 w-7 h-7 rounded-lg text-[#857A72] hover:text-[#6b102e] dark:text-[#A89E96] dark:hover:text-amber-300 flex items-center justify-center transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -507,7 +557,13 @@ export function SmartSuggestionInput({
       </div>
 
       {showInline && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap items-stretch gap-1.5 pt-0.5">
+        <div
+          className={`grid ${
+            compactChips
+              ? 'grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap'
+              : 'grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap'
+          } items-stretch gap-1.5 pt-0.5`}
+        >
           {displayedChips.map((item) => {
             const selected =
               normalizeSuggestionTerm(value) === item.norm && item.norm.length > 0;
@@ -554,7 +610,9 @@ export function SmartSuggestionInput({
               type="button"
               onPointerDown={(e) => e.preventDefault()}
               onClick={() => setExpandedAll((prev) => !prev)}
-              className="col-span-2 sm:col-span-3 lg:col-auto px-3 py-1.5 min-h-[34px] text-xs font-extrabold rounded-xl border border-[#C98EA2] dark:border-[#6A283F] bg-[#FDF2F6] dark:bg-[#2A141D] text-[#6b102e] dark:text-amber-300 hover:bg-[#FCE7EE] dark:hover:bg-[#3A1B28] inline-flex items-center justify-center gap-1"
+              className={`${
+                compactChips ? 'col-span-1 sm:col-span-2' : 'col-span-2 sm:col-span-3'
+              } lg:col-auto px-3 py-1.5 min-h-[34px] text-xs font-extrabold rounded-xl border border-[#C98EA2] dark:border-[#6A283F] bg-[#FDF2F6] dark:bg-[#2A141D] text-[#6b102e] dark:text-amber-300 hover:bg-[#FCE7EE] dark:hover:bg-[#3A1B28] inline-flex items-center justify-center gap-1`}
             >
               {expandedAll ? (
                 <>
@@ -564,7 +622,7 @@ export function SmartSuggestionInput({
               ) : (
                 <>
                   <ChevronDown className="w-3.5 h-3.5" />
-                  <span>عرض الكل ({visibleItems.length})</span>
+                  <span>عرض المزيد ({visibleItems.length})</span>
                 </>
               )}
             </button>
@@ -587,6 +645,7 @@ interface CompactPhotoPickerProps {
   onRemovePhoto: (photoId: string) => void;
   onPreviewPhoto?: (dataUrl: string) => void;
   accent?: 'burgundy' | 'amber';
+  compact?: boolean;
 }
 
 /**
@@ -601,6 +660,7 @@ export function CompactPhotoPicker({
   onRemovePhoto,
   onPreviewPhoto,
   accent = 'burgundy',
+  compact = false,
 }: CompactPhotoPickerProps) {
   const btnStyle =
     accent === 'amber'
@@ -611,21 +671,29 @@ export function CompactPhotoPicker({
   const cleanLabel = label.replace(/\s*\*$/, '').trim();
   const actionLabel =
     photos.length > 0
-      ? `التقاط أو اختيار صورة أخرى (${photos.length})`
-      : `التقاط أو اختيار ${cleanLabel}${hasRequiredStar ? ' *' : ''}`;
+      ? compact
+        ? `إضافة صورة (${photos.length})`
+        : `التقاط أو اختيار صورة أخرى (${photos.length})`
+      : compact
+        ? `التقاط / اختيار${hasRequiredStar ? ' *' : ''}`
+        : `التقاط أو اختيار ${cleanLabel}${hasRequiredStar ? ' *' : ''}`;
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className={compact ? 'space-y-2' : 'flex flex-wrap items-center justify-between gap-2'}>
         <label
-          className={`cursor-pointer px-3.5 py-2.5 min-h-[44px] text-xs sm:text-sm font-extrabold rounded-xl border inline-flex items-center gap-2 shadow-2xs transition-colors active:scale-[0.98] ${btnStyle}`}
+          className={`cursor-pointer font-extrabold rounded-xl border inline-flex items-center shadow-2xs transition-colors active:scale-[0.98] ${
+            compact
+              ? 'w-full justify-center px-2.5 sm:px-3.5 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-[11px] sm:text-sm gap-1.5 text-center'
+              : 'px-3.5 py-2.5 min-h-[44px] text-xs sm:text-sm gap-2'
+          } ${btnStyle}`}
         >
           {photos.length > 0 ? (
             <Plus className="w-4 h-4 shrink-0" />
           ) : (
             <Camera className="w-4 h-4 shrink-0" />
           )}
-          <span>{actionLabel}</span>
+          <span className="truncate">{actionLabel}</span>
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp,image/*"

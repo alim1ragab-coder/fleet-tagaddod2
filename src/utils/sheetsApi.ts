@@ -5,7 +5,7 @@ export const APP_CONFIG = {
   justUpdatedKey: 'tagaddod_just_updated_version_v1',
   sheetUrlVersionKey: 'tagaddod_sheet_url_v1',
   sheetUrl:
-    'https://script.google.com/macros/s/AKfycbwSDs-1oNvKzfPCQqH0pHBi0gO6y1DAH0cqxsOTnsln0ocbiF3pUPinkX3VTGRbJF-J6Q/exec',
+    'https://script.google.com/macros/s/AKfycbwk4umaDomd2Krr-u3tdeCBYHTRLY8MM9o-wsiwurgwiTbQiqh-ABIsMqBkeqFdT5D1Yw/exec',
   xlsxUrl: 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js',
   sessionKey: 'delta_session_token_v5',
   cacheKey: 'delta_state_cache_v5',
@@ -242,7 +242,13 @@ export async function apiPost<T = any>(
           if (ct.includes('application/json')) {
             const json = await proxyRes.json();
             if (!proxyRes.ok || json.ok === false) {
-              throw new Error(json.error || 'تعذر الإرسال إلى Google Sheets.');
+              const err: Error & {isBusinessError?: boolean} = new Error(
+                json.error || 'تعذر الإرسال إلى Google Sheets.'
+              );
+              if (proxyRes.status < 500 && json.ok === false) {
+                err.isBusinessError = true;
+              }
+              throw err;
             }
             proxyAvailable = true;
             sentViaProxy = true;
@@ -266,12 +272,14 @@ export async function apiPost<T = any>(
       });
     }
   } catch (err: any) {
+    if (err?.isBusinessError) {
+      throw err;
+    }
     if (!navigator.onLine) {
       throw new Error('الإنترنت فاصل. افتح الإنترنت الأول وبعد كده سجل.');
     }
     throw new Error(
-      err?.message ||
-        'تعذر تأكيد الاتصال بخدمة التسجيل. راجع سجل الرحلات قبل إعادة المحاولة حتى لا يتكرر التسجيل.'
+      'تعذر تأكيد الاتصال بخدمة التسجيل. راجع سجل الرحلات قبل إعادة المحاولة حتى لا يتكرر التسجيل.'
     );
   } finally {
     clearTimeout(sendTimer);

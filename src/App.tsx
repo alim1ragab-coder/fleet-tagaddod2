@@ -720,10 +720,12 @@ function AppContent() {
             break;
           }
           const isTransient =
-            !navigator.onLine ||
-            /تعذر تأكيد|انتهت مهلة|انقطع الإنترنت|تعذر الاتصال|لم يصل تأكيد|راجع السجل|راجع سجل/.test(
-              msg
-            );
+            !error?.isBusinessError &&
+            (!navigator.onLine ||
+              !error?.code ||
+              /تعذر تأكيد|انتهت مهلة|انقطع الإنترنت|تعذر الاتصال|لم يصل تأكيد|راجع السجل|راجع سجل|failed to fetch|network|abort|timeout|load failed/i.test(
+                msg
+              ));
           if (item.action === 'add_trip' && !isTransient) {
             setMutationQueue((prev) =>
               prev.filter((q) => q.requestId !== item.requestId)
@@ -906,14 +908,21 @@ function AppContent() {
         7000
       );
     };
+    const onVisibilitySync = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        syncMutationQueue();
+      }
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisibilitySync);
     const interval = window.setInterval(() => {
       if (navigator.onLine) syncMutationQueue();
     }, 15000);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisibilitySync);
       window.clearInterval(interval);
     };
   }, [pullState, syncMutationQueue, showToast]);
@@ -2288,11 +2297,7 @@ function AppContent() {
       {/* Main Content Shell */}
       <div
         className={`flex-1 min-w-0 flex flex-col ${
-          !showMobileBottomNav
-            ? 'pb-6 lg:pb-8'
-            : keyboardOpen
-              ? 'pb-24 lg:pb-8'
-              : 'pb-20 lg:pb-8'
+          !showMobileBottomNav ? 'pb-6 lg:pb-8' : 'pb-24 lg:pb-8'
         }`}
       >
         {/* Compact Top Bar with Enlarged Colorful Tile Icons */}
@@ -2565,8 +2570,13 @@ function AppContent() {
                         repPhone: state.user.phone,
                         date: record.date,
                         client: record.clientName || '',
-                        receivedQty: Math.round(Number(record.quantity) || 0),
-                        orderQty: Math.round(Number(record.orderedQuantity) || 0),
+                        receivedQty:
+                          Math.round(((Number(record.quantity) || 0) + Number.EPSILON) * 1000) /
+                          1000,
+                        orderQty:
+                          Math.round(
+                            ((Number(record.orderedQuantity) || 0) + Number.EPSILON) * 1000
+                          ) / 1000,
                         vehicle: record.truckOwner,
                       });
                     }
@@ -2605,10 +2615,11 @@ function AppContent() {
                   }}
                   onTopUpCustody={(amount) => {
                     const prevBal = basculeLedger.currentBalance;
+                    const effectiveBase = Math.max(0, prevBal);
                     updateBasculeLedger((prev) => ({
                       ...prev,
-                      fixedCustody: prev.fixedCustody + amount,
-                      currentBalance: prev.currentBalance + amount,
+                      fixedCustody: Math.max(0, prev.fixedCustody) + amount,
+                      currentBalance: Math.max(0, prev.currentBalance) + amount,
                     }));
                     if (state.user) {
                       enqueueMutation('add_settlement', {
@@ -2616,7 +2627,7 @@ function AppContent() {
                         repPhone: state.user.phone,
                         repName: state.user.name,
                         receivedToday: amount,
-                        priorBalance: prevBal,
+                        priorBalance: effectiveBase,
                         expenses: [],
                         isCustody: true,
                       });

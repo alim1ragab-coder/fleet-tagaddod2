@@ -28,6 +28,7 @@ import {
 import {ShareAppModal} from './ShareAppModal';
 
 const VEHICLES_STORAGE_KEY = 'tagaddod_dispatch_vehicles_v1';
+const DISMISSED_VEHICLES_KEY = 'tagaddod_dismissed_dispatch_vehicles_v1';
 const DRIVERS_STORAGE_KEY = 'tagaddod_dispatch_drivers_v1';
 const ROUTES_STORAGE_KEY = 'tagaddod_dispatch_routes_v1';
 const HISTORY_STORAGE_KEY = 'tagaddod_dispatch_history_v1';
@@ -118,6 +119,15 @@ function loadSavedVehicles(): DispatchVehicleMapping[] {
   }
 }
 
+function loadDismissedVehicleKeys(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DISMISSED_VEHICLES_KEY) || '[]');
+    return Array.isArray(raw) ? raw.map((x) => normalizeVehicleKey(String(x))).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
 function loadSavedDrivers(): Record<string, SavedDriverMapping> {
   try {
     const raw = JSON.parse(localStorage.getItem(DRIVERS_STORAGE_KEY) || '{}');
@@ -191,6 +201,7 @@ export function DispatchView({
   onToast,
 }: DispatchViewProps) {
   const [savedVehicles, setSavedVehicles] = useState<DispatchVehicleMapping[]>(loadSavedVehicles);
+  const [dismissedVehicleKeys, setDismissedVehicleKeys] = useState<string[]>(loadDismissedVehicleKeys);
   const [savedDrivers, setSavedDrivers] = useState<Record<string, SavedDriverMapping>>(loadSavedDrivers);
   const [savedRoutes, setSavedRoutes] = useState<{fromList: string[]; toList: string[]}>(
     loadSavedRoutes
@@ -247,13 +258,43 @@ export function DispatchView({
     [accounts]
   );
 
+  const linkedVehicles = useMemo(() => {
+    const dismissedSet = new Set(dismissedVehicleKeys.map((k) => normalizeVehicleKey(k)));
+    const seen = new Set<string>();
+    const list: DispatchVehicleMapping[] = [];
+
+    for (const v of savedVehicles) {
+      const key = normalizeVehicleKey(v.vehicleNumber);
+      if (!key || dismissedSet.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      list.push(v);
+    }
+
+    for (const item of mergedHistory) {
+      const plate = String(item.vehicleNumber || '').trim();
+      const dName = String(item.driverName || '').trim();
+      const key = normalizeVehicleKey(plate);
+      if (!key || !dName || dismissedSet.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      list.push({
+        vehicleNumber: plate,
+        vehicleType: String(item.vehicleType || '').trim(),
+        driverName: dName,
+        driverPhone: formatPhoneWithLeadingZero(item.driverPhone || ''),
+        updatedAt: item.createdAt || '',
+      });
+    }
+
+    return list;
+  }, [savedVehicles, mergedHistory, dismissedVehicleKeys]);
+
   const vehicleNumbersList = useMemo(
     () =>
       [
+        ...linkedVehicles.map((v) => v.vehicleNumber),
         ...mergedHistory.map((h) => h.vehicleNumber),
-        ...savedVehicles.map((v) => v.vehicleNumber),
       ].filter(Boolean),
-    [mergedHistory, savedVehicles]
+    [linkedVehicles, mergedHistory]
   );
 
   const fromSuggestions = useMemo(
@@ -307,26 +348,14 @@ export function DispatchView({
   const matchedVehicle = useMemo(() => {
     const key = normalizeVehicleKey(vehicleNumber);
     if (!key) return null;
-    const localFound = savedVehicles.find((v) => normalizeVehicleKey(v.vehicleNumber) === key);
-    if (localFound) return localFound;
-    const histFound = mergedHistory.find((h) => normalizeVehicleKey(h.vehicleNumber) === key);
-    if (!histFound) return null;
-    return {
-      vehicleNumber: histFound.vehicleNumber,
-      vehicleType: histFound.vehicleType,
-      driverName: histFound.driverName,
-      driverPhone: formatPhoneWithLeadingZero(histFound.driverPhone),
-      updatedAt: histFound.createdAt,
-    };
-  }, [vehicleNumber, savedVehicles, mergedHistory]);
+    return linkedVehicles.find((v) => normalizeVehicleKey(v.vehicleNumber) === key) || null;
+  }, [vehicleNumber, linkedVehicles]);
 
   const handleVehicleNumberChange = (nextVal: string) => {
     setVehicleNumber(nextVal);
     const key = normalizeVehicleKey(nextVal);
     if (!key) return;
-    const found =
-      savedVehicles.find((v) => normalizeVehicleKey(v.vehicleNumber) === key) ||
-      mergedHistory.find((h) => normalizeVehicleKey(h.vehicleNumber) === key);
+    const found = linkedVehicles.find((v) => normalizeVehicleKey(v.vehicleNumber) === key);
     if (found) {
       if (found.vehicleType) setVehicleType(found.vehicleType);
       setDriverName(found.driverName);
@@ -444,6 +473,17 @@ export function DispatchView({
 
     if (plate) {
       recordFieldSuggestion('dispatch:vehicle', plate);
+      const plateKey = normalizeVehicleKey(plate);
+      setDismissedVehicleKeys((prev) => {
+        if (!prev.includes(plateKey)) return prev;
+        const next = prev.filter((k) => k !== plateKey);
+        try {
+          localStorage.setItem(DISMISSED_VEHICLES_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore quota
+        }
+        return next;
+      });
       const mapping: DispatchVehicleMapping = {
         vehicleNumber: plate,
         vehicleType: vType,
@@ -648,6 +688,16 @@ export function DispatchView({
 
   const handleRemoveSavedVehicle = (plate: string) => {
     const key = normalizeVehicleKey(plate);
+    setDismissedVehicleKeys((prev) => {
+      if (prev.includes(key)) return prev;
+      const next = [key, ...prev].slice(0, 120);
+      try {
+        localStorage.setItem(DISMISSED_VEHICLES_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota
+      }
+      return next;
+    });
     setSavedVehicles((prev) => {
       const next = prev.filter((item) => normalizeVehicleKey(item.vehicleNumber) !== key);
       try {
@@ -876,6 +926,19 @@ export function DispatchView({
             <button
               type="button"
               onClick={() => {
+                document
+                  .getElementById('linkedVehiclesSection')
+                  ?.scrollIntoView({behavior: 'smooth', block: 'start'});
+              }}
+              className="px-3.5 py-2 min-h-[40px] text-xs font-extrabold rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white inline-flex items-center gap-1.5 shadow-xs"
+            >
+              <Truck className="w-4 h-4 shrink-0" />
+              <span>العربيات المرتبطة ({linkedVehicles.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 setVehicleNumber('');
                 setRouteFrom('');
                 setRouteTo('');
@@ -939,7 +1002,10 @@ export function DispatchView({
 
             <div className="space-y-2 pt-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                <label
+                  htmlFor="dispatchVehicleNumberInput"
+                  className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                >
                   2. رقم العربية *
                 </label>
                 {matchedVehicle && (
@@ -951,12 +1017,14 @@ export function DispatchView({
               </div>
 
               <SmartSuggestionInput
+                id="dispatchVehicleNumberInput"
                 fieldKey="dispatch:vehicle"
                 value={vehicleNumber}
                 onChangeValue={handleVehicleNumberChange}
                 suggestions={vehicleNumbersList}
                 suggestionLabel="أرقام العربيات المحفوظة"
                 inlineDisplay="always"
+                maxInlineChips={4}
                 onDismissSuggestion={(removedPlate) => {
                   handleRemoveSavedVehicle(removedPlate);
                 }}
@@ -1005,23 +1073,29 @@ export function DispatchView({
             </div>
 
             <div
-              className={`grid grid-cols-1 ${
-                messageFormat === 'standard' ? 'md:grid-cols-2' : ''
-              } gap-4`}
+              className={`grid ${
+                messageFormat === 'standard' ? 'grid-cols-2 gap-2 sm:gap-4' : 'grid-cols-1 gap-4'
+              }`}
             >
               {messageFormat === 'standard' && (
-                <div className="space-y-2.5 min-w-0">
-                  <label className="flex items-center gap-1.5 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                    <MapPin className="w-4 h-4 text-[#6b102e] dark:text-amber-300 shrink-0" />
-                    <span>3. اتحركت من (مكان التحرك) *</span>
+                <div className="space-y-1.5 sm:space-y-2.5 min-w-0">
+                  <label
+                    htmlFor="dispatchRouteFromInput"
+                    className="flex items-center gap-1 text-xs sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                  >
+                    <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#6b102e] dark:text-amber-300 shrink-0" />
+                    <span className="truncate">3. اتحركت من *</span>
                   </label>
                   <SmartSuggestionInput
+                    id="dispatchRouteFromInput"
                     fieldKey="dispatch:from"
                     value={routeFrom}
                     onChangeValue={setRouteFrom}
                     suggestions={fromSuggestions}
                     suggestionLabel="مكان التحرك"
                     inlineDisplay="always"
+                    maxInlineChips={4}
+                    compactChips
                     onDismissSuggestion={(removedFrom) => {
                       setSavedRoutes((prev) => {
                         const next = {
@@ -1039,27 +1113,35 @@ export function DispatchView({
                       });
                     }}
                     placeholder="مثال: مخزن الأشراف"
-                    className={`${inputClass} pe-10`}
+                    className={`${inputClass} px-2.5 sm:px-4 text-xs sm:text-base pe-8 sm:pe-10 min-w-0`}
                   />
                 </div>
               )}
 
-              <div className="space-y-2.5 min-w-0">
-                <label className="flex items-center gap-1.5 text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                  <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                  <span>
+              <div className="space-y-1.5 sm:space-y-2.5 min-w-0">
+                <label
+                  htmlFor="dispatchRouteToInput"
+                  className={`flex items-center gap-1 ${
+                    messageFormat === 'standard' ? 'text-xs sm:text-[17px]' : 'text-base sm:text-[17px]'
+                  } font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]`}
+                >
+                  <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">
                     {messageFormat === 'standard'
-                      ? '4. رايحة فين (الوجهة) *'
+                      ? '4. رايحة فين *'
                       : '3. المكان / العميل / الوجهة *'}
                   </span>
                 </label>
                 <SmartSuggestionInput
+                  id="dispatchRouteToInput"
                   fieldKey="dispatch:to"
                   value={routeTo}
                   onChangeValue={setRouteTo}
                   suggestions={toSuggestions}
                   suggestionLabel="الوجهة"
                   inlineDisplay="always"
+                  maxInlineChips={4}
+                  compactChips={messageFormat === 'standard'}
                   onDismissSuggestion={(removedTo) => {
                     setSavedRoutes((prev) => {
                       const next = {
@@ -1079,7 +1161,9 @@ export function DispatchView({
                       ? 'مثال: طنطا والعودة'
                       : 'مثال: مطاعم النخاس'
                   }
-                  className={`${inputClass} pe-10`}
+                  className={`${inputClass} ${
+                    messageFormat === 'standard' ? 'px-2.5 sm:px-4 text-xs sm:text-base pe-8 sm:pe-10 min-w-0' : 'pe-10'
+                  }`}
                 />
               </div>
             </div>
@@ -1093,30 +1177,40 @@ export function DispatchView({
               </h2>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+            <div className="grid grid-cols-2 gap-2 sm:gap-4">
+              <div className="space-y-1.5 sm:space-y-2 min-w-0">
+                <label
+                  htmlFor="dispatchDriverNameInput"
+                  className="block text-xs sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate"
+                >
                   اسم السائق *
                 </label>
                 <SmartSuggestionInput
+                  id="dispatchDriverNameInput"
                   fieldKey="dispatch:driver"
                   value={driverName}
                   onChangeValue={handleDriverNameChange}
                   suggestions={driverNameSuggestions}
                   suggestionLabel="السائقين"
                   inlineDisplay="always"
+                  maxInlineChips={4}
+                  compactChips
                   placeholder="مثال: محمد نبيل"
-                  className={`${inputClass} pe-10`}
+                  className={`${inputClass} px-2.5 sm:px-4 text-xs sm:text-base pe-8 sm:pe-10 min-w-0`}
                 />
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+              <div className="space-y-1.5 sm:space-y-2 min-w-0">
+                <label
+                  htmlFor="dispatchDriverPhoneInput"
+                  className="block text-xs sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate"
+                >
                   رقم هاتف السائق *
                 </label>
                 <div className="relative">
-                  <Phone className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                  <Phone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-2.5 sm:start-3.5 pointer-events-none" />
                   <input
+                    id="dispatchDriverPhoneInput"
                     type="tel"
                     inputMode="numeric"
                     dir="ltr"
@@ -1126,7 +1220,7 @@ export function DispatchView({
                       setDriverPhone((prev) => formatPhoneWithLeadingZero(prev))
                     }
                     placeholder="01000000000"
-                    className={`${inputClass} ps-10 text-start font-mono-tabular`}
+                    className={`${inputClass} px-2.5 sm:px-4 ps-8 sm:ps-10 text-xs sm:text-base text-start font-mono-tabular min-w-0`}
                   />
                 </div>
               </div>
@@ -1200,27 +1294,35 @@ export function DispatchView({
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <label className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                <div className="grid grid-cols-2 gap-2 sm:gap-4">
+                  <div className="space-y-1.5 sm:space-y-2 min-w-0">
+                    <label
+                      htmlFor="dispatchRepNameInput"
+                      className="block text-xs sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate"
+                    >
                       اسم المندوب *
                     </label>
                     <input
+                      id="dispatchRepNameInput"
                       type="text"
                       value={repName}
                       onChange={(e) => handleRepNameChange(e.target.value)}
-                      placeholder="اختر من الأزرار بالأعلى أو اكتب الاسم"
-                      className={inputClass}
+                      placeholder="اسم المندوب"
+                      className={`${inputClass} px-2.5 sm:px-4 text-xs sm:text-base min-w-0`}
                     />
                   </div>
 
-                  <div className="space-y-2">
-                    <label className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                  <div className="space-y-1.5 sm:space-y-2 min-w-0">
+                    <label
+                      htmlFor="dispatchRepPhoneInput"
+                      className="block text-xs sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate"
+                    >
                       رقم هاتف المندوب *
                     </label>
                     <div className="relative">
-                      <Phone className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                      <Phone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-2.5 sm:start-3.5 pointer-events-none" />
                       <input
+                        id="dispatchRepPhoneInput"
                         type="tel"
                         inputMode="numeric"
                         dir="ltr"
@@ -1230,7 +1332,7 @@ export function DispatchView({
                           setRepPhone((prev) => formatPhoneWithLeadingZero(prev))
                         }
                         placeholder="01200000000"
-                        className={`${inputClass} ps-10 text-start font-mono-tabular`}
+                        className={`${inputClass} px-2.5 sm:px-4 ps-8 sm:ps-10 text-xs sm:text-base text-start font-mono-tabular min-w-0`}
                       />
                     </div>
                   </div>
@@ -1287,23 +1389,30 @@ export function DispatchView({
       </section>
 
       {/* Saved Vehicles <-> Drivers List */}
-      {savedVehicles.length > 0 && (
-        <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-indigo-500/80 dark:border-indigo-400/70 rounded-3xl p-2.5 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-2">
-              <Truck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <span>العربيات المرتبطة بالسائقين ({savedVehicles.length})</span>
-            </h2>
-            <span className="text-xs text-[#6B625C] dark:text-[#A89E96]">
-              اضغط للاختيار التلقائي
-            </span>
-          </div>
+      <section
+        id="linkedVehiclesSection"
+        className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-indigo-500/80 dark:border-indigo-400/70 rounded-3xl p-2.5 sm:p-5 space-y-3 scroll-mt-20"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-2">
+            <Truck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+            <span>العربيات المرتبطة بالسائقين ({linkedVehicles.length})</span>
+          </h2>
+          <span className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+            اضغط على أي عربية للتعبئة التلقائية
+          </span>
+        </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {savedVehicles.map((v) => (
+        {linkedVehicles.length === 0 ? (
+          <p className="p-4 text-center text-xs font-bold text-[#6B625C] dark:text-[#A89E96] bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#3A3035]">
+            تظهر هنا تلقائياً كل عربية ارتبطت بسائق بمجرد حفظ أو نشر أول تحرك، لاختيارها لاحقاً بضغطة واحدة.
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+            {linkedVehicles.map((v) => (
               <div
                 key={v.vehicleNumber}
-                className="p-3 rounded-2xl border-2 border-indigo-500/75 dark:border-indigo-400/60 bg-white dark:bg-[#161214] flex items-center justify-between gap-2 shadow-xs"
+                className="min-w-0 p-2 sm:p-3 rounded-xl sm:rounded-2xl border-2 border-indigo-500/75 dark:border-indigo-400/60 bg-white dark:bg-[#161214] flex items-start justify-between gap-1 sm:gap-2 shadow-xs"
               >
                 <button
                   type="button"
@@ -1313,14 +1422,14 @@ export function DispatchView({
                   }}
                   className="text-start flex-1 min-w-0 space-y-0.5"
                 >
-                  <strong className="block text-sm font-extrabold text-[#6b102e] dark:text-amber-300 truncate">
+                  <strong className="block text-xs sm:text-sm font-extrabold text-[#6b102e] dark:text-amber-300 truncate">
                     {v.vehicleType ? `${v.vehicleType} ` : ''}
                     {v.vehicleNumber}
                   </strong>
-                  <span className="block text-xs font-bold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+                  <span className="block text-[11px] sm:text-xs font-bold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
                     سائق: {v.driverName}
                   </span>
-                  <span className="block text-[11px] font-mono-tabular text-[#6B625C] dark:text-[#A89E96]">
+                  <span className="block text-[10px] sm:text-[11px] font-mono-tabular text-[#6B625C] dark:text-[#A89E96] truncate">
                     {v.driverPhone}
                   </span>
                 </button>
@@ -1328,15 +1437,15 @@ export function DispatchView({
                   type="button"
                   onClick={() => handleRemoveSavedVehicle(v.vehicleNumber)}
                   aria-label="حذف السيارة"
-                  className="p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl shrink-0"
+                  className="p-1.5 sm:p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg sm:rounded-xl shrink-0"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </button>
               </div>
             ))}
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
       <ShareAppModal
         payload={shareModalPayload}

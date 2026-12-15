@@ -235,7 +235,7 @@ export function LocationsView({
               حفظ موقع عميل جديد
             </h2>
             <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
-              اكتب اسم العميل واضغط «حفظ موقع العميل» وسيتم تحديد موقعك GPS وحفظه تلقائياً فوراً
+              اكتب اسم العميل واضغط «تحديد الموقع وحفظ العميل» وسيتم التقاط موقعك GPS وحفظه تلقائياً فوراً
             </p>
           </div>
         </div>
@@ -266,11 +266,11 @@ export function LocationsView({
           onFocusCapture={handleFormFocusCapture}
           className="p-2.5 sm:p-5 space-y-3.5 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-            <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-2 shadow-xs">
+          <div className="grid grid-cols-2 gap-2 sm:gap-4">
+            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-1.5 sm:space-y-2 shadow-xs">
               <label
                 htmlFor="locClientInput"
-                className="block text-base sm:text-[17px] font-extrabold text-emerald-900 dark:text-emerald-200"
+                className="block text-xs sm:text-[17px] font-extrabold text-emerald-900 dark:text-emerald-200 truncate"
               >
                 1. اسم العميل
               </label>
@@ -284,15 +284,17 @@ export function LocationsView({
                 onChangeValue={setClientName}
                 suggestions={[...clientLocations.map((l) => l.clientName), ...savedClients]}
                 suggestionLabel="اختر العميل"
-                placeholder="اضغط لاختيار العميل أو اكتب اسمه"
-                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
+                maxInlineChips={4}
+                compactChips
+                placeholder="اسم العميل"
+                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
               />
             </div>
 
-            <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">
+            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-1.5 sm:space-y-2 shadow-xs">
               <label
                 htmlFor="locPlaceInput"
-                className="block text-base sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
+                className="block text-xs sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200 truncate"
               >
                 2. المنطقة / المحافظة
               </label>
@@ -305,17 +307,19 @@ export function LocationsView({
                 onChangeValue={setPlace}
                 suggestions={[...clientLocations.map((l) => l.place), ...savedPlaces]}
                 suggestionLabel="اختر المنطقة"
-                placeholder="مثال: طنطا / كفر الشيخ"
-                className="w-full px-4 py-3 pe-10 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-sky-600"
+                maxInlineChips={4}
+                compactChips
+                placeholder="طنطا / كفر الشيخ"
+                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-sky-600"
               />
             </div>
 
-            <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-2 shadow-xs">
+            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-1.5 sm:space-y-2 shadow-xs">
               <label
                 htmlFor="locMapsUrlInput"
-                className="block text-base sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200"
+                className="block text-xs sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200 truncate"
               >
-                3. رابط خرائط جوجل (يُملأ تلقائياً)
+                3. رابط الخريطة (تلقائي GPS)
               </label>
               <input
                 id="locMapsUrlInput"
@@ -323,15 +327,15 @@ export function LocationsView({
                 dir="ltr"
                 value={mapsUrl}
                 onChange={(e) => setMapsUrl(e.target.value)}
-                placeholder="يُلتقط تلقائياً من GPS أو الصق الرابط"
-                className="w-full px-4 py-3 min-h-[48px] text-base font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
+                placeholder="تلقائي أو الصق"
+                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
               />
             </div>
 
-            <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-2 shadow-xs">
+            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-1.5 sm:space-y-2 shadow-xs">
               <label
                 htmlFor="locNotesInput"
-                className="block text-base sm:text-[17px] font-extrabold text-amber-900 dark:text-amber-200"
+                className="block text-xs sm:text-[17px] font-extrabold text-amber-900 dark:text-amber-200 truncate"
               >
                 4. ملاحظات الوصول (اختياري)
               </label>
@@ -341,29 +345,24 @@ export function LocationsView({
                 maxLength={250}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="مثال: بجوار كوبري ... / مدخل الشحن"
-                className="w-full px-4 py-3 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-600"
+                placeholder="بجوار / مدخل..."
+                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-600"
               />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <button
-              type="button"
-              disabled={gpsBusy || saveBusy}
-              onClick={handleCaptureGps}
-              className="px-4 py-3 text-sm font-extrabold border-2 border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#1E191B] hover:bg-[#EFEAE1] dark:hover:bg-[#2A2226] rounded-xl inline-flex items-center gap-2 min-h-[50px]"
-            >
-              <MapPin className="w-5 h-5 text-teal-700 dark:text-teal-400" />
-              <span>{gpsBusy ? 'جاري تحديد الموقع...' : 'تحديد موقعي الحالي (GPS)'}</span>
-            </button>
-
+          <div className="pt-1">
             <button
               type="submit"
               disabled={saveBusy || gpsBusy}
-              className="flex-1 sm:flex-initial px-6 py-3 text-base font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl min-h-[50px]"
+              className="w-full px-6 py-3.5 text-sm sm:text-base font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-2 min-h-[52px] shadow-sm transition-colors"
             >
-              {saveBusy ? 'جاري تحديد الموقع وحفظ العميل...' : 'حفظ موقع العميل'}
+              <MapPin className="w-5 h-5 text-amber-300 shrink-0" />
+              <span>
+                {saveBusy || gpsBusy
+                  ? 'جاري تحديد الموقع وحفظ العميل...'
+                  : 'تحديد الموقع وحفظ العميل'}
+              </span>
             </button>
           </div>
         </form>
