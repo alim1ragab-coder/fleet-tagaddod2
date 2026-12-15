@@ -5,13 +5,15 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const buildId = String(Date.now());
   return {
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Copies src/assets into dist/ and stamps build-id.json + sw.js cache version
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -24,6 +26,25 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.join(distDir, 'build-id.json'),
+              JSON.stringify({buildId}),
+              'utf8'
+            );
+            const distSw = path.join(distDir, 'sw.js');
+            if (fs.existsSync(distSw)) {
+              const swCode = fs.readFileSync(distSw, 'utf8');
+              fs.writeFileSync(
+                distSw,
+                swCode.replace(
+                  /const CACHE_NAME = ["'][^"']+["'];/,
+                  `const CACHE_NAME = "tagaddod-cache-${buildId}";`
+                ),
+                'utf8'
+              );
+            }
           }
         },
       },

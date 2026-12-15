@@ -39,6 +39,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/api/") ||
     url.pathname.endsWith("/version.json") ||
     url.pathname.endsWith("/app-update.json") ||
+    url.pathname.endsWith("/build-id.json") ||
     url.pathname.includes("/@") ||
     url.pathname.startsWith("/src/")
   ) {

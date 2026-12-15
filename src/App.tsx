@@ -1835,6 +1835,33 @@ function AppContent() {
   const checkLiveBundleAndAutoRefresh = useCallback(async () => {
     if (!import.meta.env.PROD || !navigator.onLine || autoRefreshingRef.current) return;
     try {
+      const currentBuildId =
+        typeof __APP_BUILD_ID__ !== 'undefined' ? String(__APP_BUILD_ID__) : '';
+      if (currentBuildId) {
+        try {
+          const metaRes = await fetch(`./build-id.json?t=${Date.now()}`, {cache: 'no-store'});
+          if (metaRes.ok) {
+            const meta = await metaRes.json();
+            const remoteBuildId = String(meta?.buildId || '').trim();
+            if (remoteBuildId && remoteBuildId !== currentBuildId) {
+              let alreadyRefreshedBuild = '';
+              try {
+                alreadyRefreshedBuild =
+                  sessionStorage.getItem('tagaddod_auto_refreshed_build') || '';
+              } catch {
+                // Ignore
+              }
+              if (alreadyRefreshedBuild !== remoteBuildId) {
+                await performSilentHardReload('tagaddod_auto_refreshed_build', remoteBuildId);
+                return;
+              }
+            }
+          }
+        } catch {
+          // Fallback to index.html script fingerprint check below
+        }
+      }
+
       const res = await fetch(`./index.html?t=${Date.now()}`, {cache: 'no-store'});
       if (!res.ok) return;
       const html = await res.text();
@@ -1882,10 +1909,23 @@ function AppContent() {
     }
   }, [performSilentHardReload]);
 
-  // فحص التحديث التلقائي (كأنه F5) عند فتح التطبيق أو العودة من الخلفية + تفعيل النسخة الجديدة فوراً
+  // فحص التحديث التلقائي (كأنه F5) عند فتح التطبيق أو العودة من الخلفية + إظهار رسالة التحديث للمندوب
   useEffect(() => {
     try {
+      const currentBuildId =
+        typeof __APP_BUILD_ID__ !== 'undefined' ? String(__APP_BUILD_ID__) : '';
+      const lastBuildKey = 'tagaddod_last_build_id_v1';
+      const prevBuildId = localStorage.getItem(lastBuildKey) || '';
+      if (currentBuildId) {
+        localStorage.setItem(lastBuildKey, currentBuildId);
+      }
+
       const justUpdated = localStorage.getItem(APP_CONFIG.justUpdatedKey);
+      const hasAutoToastFlag = sessionStorage.getItem('tagaddod_auto_updated_toast') === '1';
+      if (hasAutoToastFlag) {
+        sessionStorage.removeItem('tagaddod_auto_updated_toast');
+      }
+
       if (justUpdated) {
         localStorage.removeItem(APP_CONFIG.justUpdatedKey);
         setUpdateState({
@@ -1893,10 +1933,11 @@ function AppContent() {
           stage: 'completed',
           progress: 100,
         });
-      }
-      if (sessionStorage.getItem('tagaddod_auto_updated_toast') === '1') {
-        sessionStorage.removeItem('tagaddod_auto_updated_toast');
-        showToast('تم تحديث التطبيق تلقائياً لأحدث نسخة.', 'success', 3500);
+      } else if (
+        hasAutoToastFlag ||
+        (currentBuildId && prevBuildId && prevBuildId !== currentBuildId)
+      ) {
+        showToast('تم تحديث التطبيق بنجاح لأحدث نسخة.', 'success', 4500);
       }
     } catch {
       // Ignore storage errors
