@@ -1,20 +1,26 @@
-import {useRef, useState} from 'react';
-import {AlertCircle, ArrowUp, MapPin, NotebookPen, Share2, Trash2, X} from 'lucide-react';
+import {useEffect, useState} from 'react';
+import {AlertCircle, MapPin, Share2, X} from 'lucide-react';
 import {LabSampleResult} from '../types';
 import {generateAndShareAnalysisImage} from '../utils/canvasShare';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
 import {SmartSuggestionInput} from './FormAssist';
 
-const SCALE_NOTES_STORAGE_KEY = 'tagaddod_analysis_scale_notes_v1';
+const ANALYSIS_DRAFT_STORAGE_KEY = 'tagaddod_analysis_draft_v1';
 
-interface ScaleNotesState {
+interface AnalysisDraftState {
+  clientName: string;
+  vehicleType: string;
+  acids: string;
   emptyWeight: string;
   beforeBoil: string;
   afterBoil: string;
   sedimentWeight: string;
 }
 
-const EMPTY_SCALE_NOTES: ScaleNotesState = {
+const EMPTY_ANALYSIS_DRAFT: AnalysisDraftState = {
+  clientName: '',
+  vehicleType: '',
+  acids: '',
   emptyWeight: '',
   beforeBoil: '',
   afterBoil: '',
@@ -54,12 +60,15 @@ function toEnglishDecimalString(raw: unknown): string {
   return `${mapped.slice(0, firstDot + 1)}${mapped.slice(firstDot + 1).replace(/\./g, '')}`;
 }
 
-function readSavedScaleNotes(): ScaleNotesState {
+function readSavedAnalysisDraft(): AnalysisDraftState {
   try {
-    const raw = localStorage.getItem(SCALE_NOTES_STORAGE_KEY);
-    if (!raw) return EMPTY_SCALE_NOTES;
+    const raw = localStorage.getItem(ANALYSIS_DRAFT_STORAGE_KEY);
+    if (!raw) return EMPTY_ANALYSIS_DRAFT;
     const parsed = JSON.parse(raw);
     return {
+      clientName: typeof parsed?.clientName === 'string' ? parsed.clientName : '',
+      vehicleType: typeof parsed?.vehicleType === 'string' ? parsed.vehicleType : '',
+      acids: typeof parsed?.acids === 'string' ? toEnglishDecimalString(parsed.acids) : '',
       emptyWeight:
         typeof parsed?.emptyWeight === 'string'
           ? toEnglishDecimalString(parsed.emptyWeight)
@@ -78,13 +87,13 @@ function readSavedScaleNotes(): ScaleNotesState {
           : '',
     };
   } catch {
-    return EMPTY_SCALE_NOTES;
+    return EMPTY_ANALYSIS_DRAFT;
   }
 }
 
-function persistScaleNotes(notes: ScaleNotesState): void {
+function persistAnalysisDraft(draft: AnalysisDraftState): void {
   try {
-    localStorage.setItem(SCALE_NOTES_STORAGE_KEY, JSON.stringify(notes));
+    localStorage.setItem(ANALYSIS_DRAFT_STORAGE_KEY, JSON.stringify(draft));
   } catch {
     // Ignore storage errors
   }
@@ -116,60 +125,40 @@ export function AnalysisView({
   onRegisterClientLocation,
   onToast,
 }: AnalysisViewProps) {
-  const [clientName, setClientName] = useState('');
-  const [vehicleType, setVehicleType] = useState('');
-  const [acidInputMode, setAcidInputMode] = useState<'syringe' | 'percent'>('syringe');
-  const [acids, setAcids] = useState('');
-  const [emptyWeight, setEmptyWeight] = useState('');
-  const [beforeBoil, setBeforeBoil] = useState('');
-  const [afterBoil, setAfterBoil] = useState('');
-  const [sedimentWeight, setSedimentWeight] = useState('');
+  const [draft, setDraft] = useState<AnalysisDraftState>(readSavedAnalysisDraft);
+  const {clientName, vehicleType, acids, emptyWeight, beforeBoil, afterBoil, sedimentWeight} =
+    draft;
 
   const [calculatedResult, setCalculatedResult] = useState<LabSampleResult | null>(null);
   const [validationError, setValidationError] = useState('');
   const [shareBusy, setShareBusy] = useState(false);
-  const [locBusy, setLocBusy] = useState(false);
   const [gpsWarning, setGpsWarning] = useState('');
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [missingLocationClient, setMissingLocationClient] = useState('');
+  const [bgRegisteringClient, setBgRegisteringClient] = useState('');
 
-  const [scaleNotes, setScaleNotes] = useState<ScaleNotesState>(readSavedScaleNotes);
-  const [confirmClearNotesOpen, setConfirmClearNotesOpen] = useState(false);
-  const weightsPanelRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!missingLocationClient) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [missingLocationClient]);
 
-  const updateScaleNote = (field: keyof ScaleNotesState, value: string) => {
-    const normalized = toEnglishDecimalString(value);
-    setScaleNotes((prev) => {
-      const next = {...prev, [field]: normalized};
-      persistScaleNotes(next);
+  const updateDraftField = (
+    field: keyof AnalysisDraftState,
+    rawValue: string,
+    isNumeric = false
+  ) => {
+    const value = isNumeric ? toEnglishDecimalString(rawValue) : rawValue;
+    setDraft((prev) => {
+      const next = {...prev, [field]: value};
+      persistAnalysisDraft(next);
       return next;
     });
-  };
-
-  const hasAnyScaleNote =
-    scaleNotes.emptyWeight.trim() !== '' ||
-    scaleNotes.beforeBoil.trim() !== '' ||
-    scaleNotes.afterBoil.trim() !== '' ||
-    scaleNotes.sedimentWeight.trim() !== '';
-
-  const handleTransferNotesToAnalysis = () => {
-    if (!hasAnyScaleNote) {
-      onToast('النوتة فارغة، أدخل أرقام الميزان أولًا.', 'warning');
-      return;
-    }
-    setEmptyWeight(toEnglishDecimalString(scaleNotes.emptyWeight));
-    setBeforeBoil(toEnglishDecimalString(scaleNotes.beforeBoil));
-    setAfterBoil(toEnglishDecimalString(scaleNotes.afterBoil));
-    setSedimentWeight(toEnglishDecimalString(scaleNotes.sedimentWeight));
     setCalculatedResult(null);
     setValidationError('');
-    onToast('تم نقل الأرقام إلى خانات التحليل فقط دون حساب.', 'success');
-    weightsPanelRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
-  };
-
-  const handleConfirmClearScaleNotes = () => {
-    setScaleNotes(EMPTY_SCALE_NOTES);
-    persistScaleNotes(EMPTY_SCALE_NOTES);
-    setConfirmClearNotesOpen(false);
-    onToast('تم تفريغ حقول نوتة الميزان.', 'success');
   };
 
   const toNum = (raw: string) => {
@@ -188,16 +177,13 @@ export function AnalysisView({
     const sedimentRaw = sedimentWeight.trim();
 
     if (!acidsRaw) {
-      return acidInputMode === 'syringe'
-        ? 'من فضلك أدخل قراءة الأحماض بالسرنجة أولًا (حقل إجباري).'
-        : 'من فضلك أدخل نسبة الأحماض أولًا (حقل إجباري).';
+      return 'من فضلك أدخل نسبة الأحماض أولًا (حقل إجباري).';
     }
     if (!Number.isFinite(Number(acidsRaw))) {
       return 'من فضلك أدخل رقمًا صحيحًا في خانة الأحماض.';
     }
 
     const acidsVal = toNum(acids);
-    const effectiveAcidPct = acidInputMode === 'syringe' ? cleanFloat(acidsVal / 2) : acidsVal;
     const emptyVal = toNum(emptyWeight);
     const beforeVal = toNum(beforeBoil);
     const afterVal = toNum(afterBoil);
@@ -206,7 +192,7 @@ export function AnalysisView({
     if ([acidsVal, emptyVal, beforeVal, afterVal, sedimentVal].some((v) => v < 0)) {
       return 'لا يمكن إدخال قيم سالبة في الأوزان أو الأحماض.';
     }
-    if (effectiveAcidPct > 100) {
+    if (acidsVal > 100) {
       return 'نسبة الأحماض غير منطقية (يجب أن تكون بين 0% و 100%).';
     }
     if (!emptyRaw || !beforeRaw) {
@@ -249,10 +235,7 @@ export function AnalysisView({
       sampleDenom !== 0 ? Math.max(0, cleanFloat((waterDiff / sampleDenom) * 100)) : 0;
     const sedimentPct =
       sampleDenom !== 0 ? Math.max(0, cleanFloat((sedimentDiff / sampleDenom) * 100)) : 0;
-    const acidPct =
-      acidInputMode === 'syringe'
-        ? Math.max(0, cleanFloat(acidsInput / 2))
-        : Math.max(0, cleanFloat(acidsInput));
+    const acidPct = Math.max(0, cleanFloat(acidsInput));
 
     const acidPenalty = acidPct > 3 ? cleanFloat((acidPct - 3) * 10) : 0;
     const wsSum = cleanFloat(waterPct + sedimentPct);
@@ -287,6 +270,18 @@ export function AnalysisView({
     setValidationError('');
     setCalculatedResult(computeAnalysis());
     onToast('تم حساب نتائج التحليل.', 'success');
+
+    const trimmedClient = clientName.trim();
+    if (
+      trimmedClient &&
+      !hasSavedClientLocation(trimmedClient) &&
+      bgRegisteringClient !== trimmedClient
+    ) {
+      setGpsWarning('');
+      setMissingLocationClient(trimmedClient);
+    } else {
+      setMissingLocationClient('');
+    }
   };
 
   const handleShare = async () => {
@@ -321,385 +316,133 @@ export function AnalysisView({
     }
   };
 
-  const handleSaveClientLocation = async () => {
-    const trimmed = clientName.trim();
-    if (!calculatedResult) {
-      onToast('احسب التحليل أولًا.', 'warning');
+  const handleRegisterLocationFromModal = () => {
+    const targetClient = missingLocationClient.trim();
+    if (!targetClient) return;
+
+    // Close modal immediately so the user can continue working right away
+    setMissingLocationClient('');
+
+    if (hasSavedClientLocation(targetClient)) {
+      onToast('هذا العميل مسجل بالفعل في دليل المواقع.', 'success');
       return;
     }
-    if (!trimmed) {
-      onToast('اكتب اسم العميل أولًا.', 'warning');
-      return;
-    }
-    if (hasSavedClientLocation(trimmed)) {
-      onToast('هذا العميل مسجل بالفعل في دليل المواقع.', 'warning');
-      return;
-    }
-    setLocBusy(true);
+
     setGpsWarning('');
-    try {
-      await onRegisterClientLocation(trimmed);
-    } catch (error: any) {
-      const msg =
-        error?.message ||
-        'افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات أو فعّل أذونات الموقع للتطبيق.';
-      setGpsWarning(msg);
-      onToast(msg, 'warning', 7000);
-    } finally {
-      setLocBusy(false);
-    }
+    setBgRegisteringClient(targetClient);
+    onToast(`جاري تسجيل موقع العميل «${targetClient}» في الخلفية...`, 'info', 3000);
+
+    void (async () => {
+      try {
+        await onRegisterClientLocation(targetClient);
+      } catch (error: any) {
+        const msg =
+          error?.message ||
+          'افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات أو فعّل أذونات الموقع للتطبيق.';
+        setGpsWarning(msg);
+        onToast(msg, 'warning', 7000);
+        if (!hasSavedClientLocation(targetClient)) {
+          setMissingLocationClient(targetClient);
+        }
+      } finally {
+        setBgRegisteringClient((prev) => (prev === targetClient ? '' : prev));
+      }
+    })();
   };
 
-  const handleClear = () => {
-    setClientName('');
-    setVehicleType('');
-    setAcidInputMode('syringe');
-    setAcids('');
-    setEmptyWeight('');
-    setBeforeBoil('');
-    setAfterBoil('');
-    setSedimentWeight('');
+  const handleConfirmClear = () => {
+    setDraft(EMPTY_ANALYSIS_DRAFT);
+    persistAnalysisDraft(EMPTY_ANALYSIS_DRAFT);
+    try {
+      localStorage.removeItem('tagaddod_analysis_scale_notes_v1');
+    } catch {
+      // Ignore storage errors
+    }
     setCalculatedResult(null);
     setValidationError('');
+    setMissingLocationClient('');
+    setGpsWarning('');
+    setConfirmClearOpen(false);
     onToast('تم تفريغ حقول التحليل.', 'success');
   };
 
-  const showSaveLocationPrompt =
-    Boolean(calculatedResult) &&
-    Boolean(clientName.trim()) &&
-    !hasSavedClientLocation(clientName.trim());
+  const showBgLocationRegistering =
+    Boolean(bgRegisteringClient) &&
+    bgRegisteringClient === clientName.trim() &&
+    !hasSavedClientLocation(bgRegisteringClient);
 
   return (
-    <div className="max-w-[560px] mx-auto space-y-5">
-      <section className="bg-[#ECEAEF] dark:bg-[#191417] border-[1.5px] border-[#7D0F2E] dark:border-[#9B1D42] rounded-[26px] p-5 sm:p-7 shadow-md space-y-4">
-      {/* Header Title + Subtle Divider */}
-      <div className="text-center pb-1">
-        <h2 className="text-2xl font-extrabold text-[#7D0F2E] dark:text-amber-400">
-          تحليل عينة
-        </h2>
-        <div className="mx-auto w-3/4 h-px bg-[#DFC7CF] dark:bg-[#3D252D] mt-2.5" />
-      </div>
-
-      {/* Stacked Top Fields: اسم العميل + الأحماض (%) */}
-      <div className="space-y-3">
-        <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
-          <label htmlFor="analysisClientInput" className="block">
-            اسم العميل
-          </label>
-          <input
-            id="analysisClientInput"
-            type="text"
-            autoComplete="off"
-            value={clientName}
-            onChange={(e) => {
-              setClientName(e.target.value);
-              setCalculatedResult(null);
-            }}
-            placeholder="اسم العميل"
-            className="w-full px-4 py-3 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
-          />
+    <>
+      <section className="max-w-[560px] mx-auto bg-[#ECEAEF] dark:bg-[#191417] border-[1.5px] border-[#7D0F2E] dark:border-[#9B1D42] rounded-[26px] p-5 sm:p-7 shadow-md space-y-4">
+        {/* Header Title + Subtle Divider */}
+        <div className="text-center pb-1">
+          <h2 className="text-2xl font-extrabold text-[#7D0F2E] dark:text-amber-400">
+            تحليل عينة
+          </h2>
+          <div className="mx-auto w-3/4 h-px bg-[#DFC7CF] dark:bg-[#3D252D] mt-2.5" />
         </div>
 
-        <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
-          <label htmlFor="analysisVehicleInput" className="block">
-            نوع العربية <span className="text-red-600 dark:text-red-400">*</span>
-          </label>
-          <SmartSuggestionInput
-            id="analysisVehicleInput"
-            fieldKey="analysis:vehicleType"
-            value={vehicleType}
-            onChangeValue={(v) => {
-              setVehicleType(v);
-              setCalculatedResult(null);
-              setValidationError('');
-            }}
-            suggestions={DEFAULT_VEHICLE_TYPES}
-            suggestionLabel="نوع العربية"
-            placeholder="اختر نوع العربية أو اكتب نوعًا جديدًا"
-            className="w-full px-4 py-3 pe-10 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
-          />
-        </div>
-
-        <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="analysisAcidsInput" className="block">
-              الأحماض ({acidInputMode === 'syringe' ? 'بالسرنجة' : 'نسبة مئوية %'}){' '}
-              <span className="text-red-600 dark:text-red-400">*</span>
+        {/* Stacked Top Fields: اسم العميل + نوع العربية + الأحماض (%) */}
+        <div className="space-y-3">
+          <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
+            <label htmlFor="analysisClientInput" className="block">
+              اسم العميل
             </label>
-            <div
-              role="group"
-              aria-label="طريقة إدخال الأحماض"
-              className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#E2D9DE] dark:bg-[#231B1F] border border-[#D4C5CD] dark:border-[#3A2B32]"
-            >
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setAcidInputMode('syringe');
-                  setCalculatedResult(null);
-                  setValidationError('');
-                }}
-                className={`px-3 py-1 rounded-lg text-[11px] sm:text-xs font-extrabold transition-colors ${
-                  acidInputMode === 'syringe'
-                    ? 'bg-[#7D0F2E] text-white shadow-xs'
-                    : 'text-[#3D3631] dark:text-[#C5BBB4] hover:text-[#1E1A18] dark:hover:text-white'
-                }`}
-              >
-                بالسرنجة
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setAcidInputMode('percent');
-                  setCalculatedResult(null);
-                  setValidationError('');
-                }}
-                className={`px-3 py-1 rounded-lg text-[11px] sm:text-xs font-extrabold transition-colors ${
-                  acidInputMode === 'percent'
-                    ? 'bg-[#7D0F2E] text-white shadow-xs'
-                    : 'text-[#3D3631] dark:text-[#C5BBB4] hover:text-[#1E1A18] dark:hover:text-white'
-                }`}
-              >
-                نسبة مئوية %
-              </button>
-            </div>
+            <input
+              id="analysisClientInput"
+              type="text"
+              autoComplete="off"
+              value={clientName}
+              onChange={(e) => updateDraftField('clientName', e.target.value)}
+              placeholder="اسم العميل"
+              className="w-full px-4 py-3 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+            />
           </div>
-          <input
-            id="analysisAcidsInput"
-            type="text"
-            inputMode="decimal"
-            lang="en"
-            required
-            dir="ltr"
-            value={acids}
-            onChange={(e) => {
-              setAcids(toEnglishDecimalString(e.target.value));
-              setCalculatedResult(null);
-              setValidationError('');
-            }}
-            placeholder={acidInputMode === 'syringe' ? 'مثال: 5 سم على السرنجة' : 'مثال: 5'}
-            className="w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-left text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
-          />
-          <p className="text-[11px] sm:text-xs font-bold text-[#5E554F] dark:text-[#B9ADA6]">
-            {acids.trim() !== '' && Number.isFinite(Number(acids)) && Number(acids) >= 0 ? (
-              <>
-                نتيجة الأحماض المحسوبة:{' '}
-                <span
-                  dir="ltr"
-                  lang="en"
-                  className="font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
-                >
-                  {(acidInputMode === 'syringe' ? toNum(acids) / 2 : toNum(acids)).toFixed(2)}%
-                </span>
-                {acidInputMode === 'syringe' ? ' (قراءة السرنجة ÷ 2)' : ''}
-              </>
-            ) : acidInputMode === 'syringe' ? (
-              'تُحسب نسبة الأحماض بقسمة رقم السرنجة على 2 (مثال: 5 سم على السرنجة ← 2.50%).'
-            ) : (
-              'أدخل النسبة المئوية للأحماض مباشرة (مثال: 5 ← 5.00%).'
-            )}
-          </p>
-        </div>
-      </div>
 
-      {/* 2x2 Beaker Weights Panel */}
-      <div
-        ref={weightsPanelRef}
-        className="bg-[#E2D9DE] dark:bg-[#231B1F] rounded-2xl p-3 sm:p-3.5"
-      >
-        <div className="grid grid-cols-2 gap-3">
-          {[
-            {label: 'وزن البيكر فارغ', val: emptyWeight, setter: setEmptyWeight},
-            {label: 'وزن البيكر مليان', val: beforeBoil, setter: setBeforeBoil},
-            {label: 'وزن البيكر بعد الغليان', val: afterBoil, setter: setAfterBoil},
-            {label: 'وزن الرواسب في البيكر', val: sedimentWeight, setter: setSedimentWeight},
-          ].map((field) => (
-            <label
-              key={field.label}
-              className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl p-3 sm:p-3.5 flex flex-col items-center justify-between gap-2.5 text-center"
-            >
-              <span className="text-xs sm:text-[13px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] leading-snug">
-                {field.label}
-              </span>
-              <input
-                type="text"
-                inputMode="decimal"
-                lang="en"
-                dir="ltr"
-                value={field.val}
-                onChange={(e) => {
-                  field.setter(toEnglishDecimalString(e.target.value));
-                  setCalculatedResult(null);
-                  setValidationError('');
-                }}
-                placeholder="0"
-                className="w-full py-2 px-3 text-center text-sm sm:text-base font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#1E191B] border border-[#DED9DF] dark:border-[#342A2E] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
-              />
+          <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
+            <label htmlFor="analysisVehicleInput" className="block">
+              نوع العربية <span className="text-red-600 dark:text-red-400">*</span>
             </label>
-          ))}
-        </div>
-      </div>
+            <SmartSuggestionInput
+              id="analysisVehicleInput"
+              fieldKey="analysis:vehicleType"
+              value={vehicleType}
+              onChangeValue={(v) => updateDraftField('vehicleType', v)}
+              suggestions={DEFAULT_VEHICLE_TYPES}
+              suggestionLabel="نوع العربية"
+              placeholder="اختر نوع العربية أو اكتب نوعًا جديدًا"
+              className="w-full px-4 py-3 pe-10 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+            />
+          </div>
 
-      {validationError && (
-        <div
-          role="alert"
-          className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-bold text-red-700 dark:text-red-300 flex items-center gap-2"
-        >
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{validationError}</span>
-        </div>
-      )}
-
-      {/* Centered Calculate Button */}
-      <div className="flex justify-center pt-0.5">
-        <button
-          type="button"
-          onClick={handleCalculate}
-          className="px-10 py-2.5 text-sm sm:text-base font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] rounded-2xl shadow-sm transition-colors"
-        >
-          احسب التحليل
-        </button>
-      </div>
-
-      {/* 3-Column Results Panel */}
-      <div className="bg-[#E2D9DE] dark:bg-[#231B1F] rounded-2xl p-3 grid grid-cols-3 gap-2.5 text-center">
-        <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
-          <span className="block text-[11px] sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
-            نسبة المياه
-          </span>
-          <b
-            dir="ltr"
-            lang="en"
-            className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
-          >
-            {result ? `${result.waterPct.toFixed(2)}%` : '0.00%'}
-          </b>
-        </div>
-        <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
-          <span className="block text-[11px] sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
-            نسبة الرواسب
-          </span>
-          <b
-            dir="ltr"
-            lang="en"
-            className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
-          >
-            {result ? `${result.sedimentPct.toFixed(2)}%` : '0.00%'}
-          </b>
-        </div>
-        <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
-          <span className="block text-[11px] sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
-            نسبة الأحماض
-          </span>
-          <b
-            dir="ltr"
-            lang="en"
-            className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
-          >
-            {result ? `${result.acidPct.toFixed(2)}%` : '0.00%'}
-          </b>
-        </div>
-      </div>
-
-      {/* Centered Burgundy Deduction Card */}
-      <div className="flex justify-center">
-        <div className="bg-[#7D0F2E] text-white rounded-2xl px-8 py-3.5 min-w-[220px] text-center shadow-md space-y-1">
-          <span className="block text-xs font-bold text-white/95">
-            الخصم بالطن (كجم/طن)
-          </span>
-          <b
-            dir="ltr"
-            lang="en"
-            className="block text-2xl sm:text-3xl font-extrabold font-mono-tabular"
-          >
-            {result ? result.deductionPerTon : 0}
-          </b>
-        </div>
-      </div>
-
-      {/* Save Client Location Prompt (Green Centered Button) */}
-      {showSaveLocationPrompt && (
-        <div className="p-4 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300 dark:border-emerald-700/70 space-y-3 text-center">
-          <div className="flex flex-col items-center justify-center gap-3">
-            <span className="text-xs sm:text-sm font-extrabold text-emerald-950 dark:text-emerald-200 inline-flex items-center justify-center gap-1.5">
-              <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-              <span>العميل غير مسجل في دليل المواقع. سجّل موقعه الآن؟</span>
+          <label className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
+            <span className="block">
+              الأحماض (%) <span className="text-red-600 dark:text-red-400">*</span>
             </span>
-            <button
-              type="button"
-              disabled={locBusy}
-              onClick={handleSaveClientLocation}
-              className="px-6 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-2xl shadow-xs inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
-            >
-              <MapPin className="w-4 h-4 shrink-0" />
-              <span>{locBusy ? 'جاري الحفظ...' : 'تسجيل موقع العميل'}</span>
-            </button>
-          </div>
-          {gpsWarning && (
-            <p className="text-[11px] font-bold text-[#7D0F2E] dark:text-amber-300 bg-white/80 dark:bg-[#191417] px-3 py-2 rounded-xl border border-[#7D0F2E]/30">
-              {gpsWarning}
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* Signature */}
-      <p
-        className="text-center text-[11px] font-bold text-[#4A433E] dark:text-[#A89E96]"
-        dir="ltr"
-      >
-        Programmed by .Ali Ragab - TAGADDOD
-      </p>
-
-      {/* Bottom Action Buttons Row */}
-      <div className="flex flex-wrap items-center justify-center gap-3">
-        <button
-          type="button"
-          disabled={shareBusy}
-          onClick={handleShare}
-          className="px-7 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] disabled:opacity-50 rounded-2xl inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
-        >
-          <Share2 className="w-4 h-4" />
-          <span>{shareBusy ? 'جاري تجهيز الصورة...' : 'مشاركة صورة التحليل'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={handleClear}
-          className="px-6 py-2.5 text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] bg-[#F6F5F8] dark:bg-[#261F23] hover:bg-[#EAE8EE] dark:hover:bg-[#32292E] border border-[#DEDAE0] dark:border-[#3A3035] rounded-2xl transition-colors"
-        >
-          تفريغ الحقول
-        </button>
-      </div>
-
-      {/* Footer Rule Note */}
-      <p className="text-center text-[11px] text-[#5E554F] dark:text-[#A89E96] leading-relaxed pt-1">
-        السماح للأحماض 3%، والسماح للمياه والرواسب معًا 2%. كل زيادة 1% تُحسب 10 كجم لكل طن.
-      </p>
-      </section>
-
-      {/* Scale Weights Scratchpad Note (Auto-saved in localStorage) */}
-      <section className="bg-[#ECEAEF] dark:bg-[#191417] border-[1.5px] border-[#7D0F2E] dark:border-[#9B1D42] rounded-[26px] p-5 sm:p-7 shadow-md space-y-4">
-        <div className="text-center space-y-1">
-          <h3 className="text-lg sm:text-xl font-extrabold text-[#7D0F2E] dark:text-amber-400 inline-flex items-center justify-center gap-2">
-            <NotebookPen className="w-5 h-5 shrink-0" />
-            <span>نوتة وزنات الميزان</span>
-          </h3>
-          <p className="text-[11px] sm:text-xs font-bold text-[#5E554F] dark:text-[#B9ADA6]">
-            تُحفظ الأرقام تلقائياً لحظة كتابتها حتى بعد إغلاق التطبيق أو تحديث الصفحة.
-          </p>
-          <div className="mx-auto w-3/4 h-px bg-[#DFC7CF] dark:bg-[#3D252D] mt-2" />
+            <input
+              id="analysisAcidsInput"
+              type="text"
+              inputMode="decimal"
+              lang="en"
+              required
+              dir="ltr"
+              value={acids}
+              onChange={(e) => updateDraftField('acids', e.target.value, true)}
+              placeholder="0"
+              className="w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-left text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+            />
+          </label>
         </div>
 
+        {/* 2x2 Beaker Weights Panel */}
         <div className="bg-[#E2D9DE] dark:bg-[#231B1F] rounded-2xl p-3 sm:p-3.5">
           <div className="grid grid-cols-2 gap-3">
             {(
               [
-                {key: 'emptyWeight', label: 'الوزن فارغ'},
-                {key: 'beforeBoil', label: 'الوزن مليان'},
-                {key: 'afterBoil', label: 'الوزن بعد الغليان'},
-                {key: 'sedimentWeight', label: 'وزن الرواسب'},
+                {key: 'emptyWeight', label: 'وزن البيكر فارغ', val: emptyWeight},
+                {key: 'beforeBoil', label: 'وزن البيكر مليان', val: beforeBoil},
+                {key: 'afterBoil', label: 'وزن البيكر بعد الغليان', val: afterBoil},
+                {key: 'sedimentWeight', label: 'وزن الرواسب في البيكر', val: sedimentWeight},
               ] as const
             ).map((field) => (
               <label
@@ -714,8 +457,8 @@ export function AnalysisView({
                   inputMode="decimal"
                   lang="en"
                   dir="ltr"
-                  value={scaleNotes[field.key]}
-                  onChange={(e) => updateScaleNote(field.key, e.target.value)}
+                  value={field.val}
+                  onChange={(e) => updateDraftField(field.key, e.target.value, true)}
                   placeholder="0"
                   className="w-full py-2 px-3 text-center text-sm sm:text-base font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#1E191B] border border-[#DED9DF] dark:border-[#342A2E] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
                 />
@@ -724,34 +467,135 @@ export function AnalysisView({
           </div>
         </div>
 
+        {validationError && (
+          <div
+            role="alert"
+            className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-bold text-red-700 dark:text-red-300 flex items-center gap-2"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{validationError}</span>
+          </div>
+        )}
+
+        {/* Centered Calculate Button */}
+        <div className="flex justify-center pt-0.5">
+          <button
+            type="button"
+            onClick={handleCalculate}
+            className="px-10 py-2.5 text-sm sm:text-base font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] rounded-2xl shadow-sm transition-colors"
+          >
+            احسب التحليل
+          </button>
+        </div>
+
+        {/* 3-Column Results Panel */}
+        <div className="bg-[#E2D9DE] dark:bg-[#231B1F] rounded-2xl p-3 grid grid-cols-3 gap-2.5 text-center">
+          <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
+            <span className="block text-[11px] sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
+              نسبة المياه
+            </span>
+            <b
+              dir="ltr"
+              lang="en"
+              className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
+            >
+              {result ? `${result.waterPct.toFixed(2)}%` : '0.00%'}
+            </b>
+          </div>
+          <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
+            <span className="block text-[11px] sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
+              نسبة الرواسب
+            </span>
+            <b
+              dir="ltr"
+              lang="en"
+              className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
+            >
+              {result ? `${result.sedimentPct.toFixed(2)}%` : '0.00%'}
+            </b>
+          </div>
+          <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
+            <span className="block text-[11px] sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
+              نسبة الأحماض
+            </span>
+            <b
+              dir="ltr"
+              lang="en"
+              className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
+            >
+              {result ? `${result.acidPct.toFixed(2)}%` : '0.00%'}
+            </b>
+          </div>
+        </div>
+
+        {/* Centered Burgundy Deduction Card */}
+        <div className="flex justify-center">
+          <div className="bg-[#7D0F2E] text-white rounded-2xl px-8 py-3.5 min-w-[220px] text-center shadow-md space-y-1">
+            <span className="block text-xs font-bold text-white/95">
+              الخصم بالطن (كجم/طن)
+            </span>
+            <b
+              dir="ltr"
+              lang="en"
+              className="block text-2xl sm:text-3xl font-extrabold font-mono-tabular"
+            >
+              {result ? result.deductionPerTon : 0}
+            </b>
+          </div>
+        </div>
+
+        {/* Background Location Registration Indicator */}
+        {showBgLocationRegistering && (
+          <div className="p-3.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300 dark:border-emerald-700/70 text-center">
+            <span className="text-xs sm:text-sm font-extrabold text-emerald-900 dark:text-emerald-200 inline-flex items-center justify-center gap-1.5">
+              <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 animate-pulse" />
+              <span>جاري تسجيل موقع العميل «{bgRegisteringClient}» في الخلفية...</span>
+            </span>
+          </div>
+        )}
+
+        {/* Signature */}
+        <p
+          className="text-center text-[11px] font-bold text-[#4A433E] dark:text-[#A89E96]"
+          dir="ltr"
+        >
+          Programmed by .Ali Ragab - TAGADDOD
+        </p>
+
+        {/* Bottom Action Buttons Row */}
         <div className="flex flex-wrap items-center justify-center gap-3">
           <button
             type="button"
-            onClick={handleTransferNotesToAnalysis}
-            className="px-6 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] rounded-2xl inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
+            disabled={shareBusy}
+            onClick={handleShare}
+            className="px-7 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] disabled:opacity-50 rounded-2xl inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
           >
-            <ArrowUp className="w-4 h-4 shrink-0" />
-            <span>نقل إلى خانات التحليل</span>
+            <Share2 className="w-4 h-4" />
+            <span>{shareBusy ? 'جاري تجهيز الصورة...' : 'مشاركة صورة التحليل'}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setConfirmClearNotesOpen(true)}
-            className="px-6 py-2.5 text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] bg-[#F6F5F8] dark:bg-[#261F23] hover:bg-[#EAE8EE] dark:hover:bg-[#32292E] border border-[#DEDAE0] dark:border-[#3A3035] rounded-2xl inline-flex items-center justify-center gap-2 transition-colors"
+            onClick={() => setConfirmClearOpen(true)}
+            className="px-6 py-2.5 text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] bg-[#F6F5F8] dark:bg-[#261F23] hover:bg-[#EAE8EE] dark:hover:bg-[#32292E] border border-[#DEDAE0] dark:border-[#3A3035] rounded-2xl transition-colors"
           >
-            <Trash2 className="w-4 h-4 text-[#7D0F2E] dark:text-amber-400 shrink-0" />
-            <span>تفريغ الحقول</span>
+            تفريغ الحقول
           </button>
         </div>
+
+        {/* Footer Rule Note */}
+        <p className="text-center text-[11px] text-[#5E554F] dark:text-[#A89E96] leading-relaxed pt-1">
+          السماح للأحماض 3%، والسماح للمياه والرواسب معًا 2%. كل زيادة 1% تُحسب 10 كجم لكل طن.
+        </p>
       </section>
 
-      {confirmClearNotesOpen && (
+      {confirmClearOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="clearScaleNotesTitle"
+          aria-labelledby="confirmClearAnalysisTitle"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
-          onClick={() => setConfirmClearNotesOpen(false)}
+          onClick={() => setConfirmClearOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -759,14 +603,14 @@ export function AnalysisView({
           >
             <div className="flex items-center justify-between gap-2">
               <h4
-                id="clearScaleNotesTitle"
+                id="confirmClearAnalysisTitle"
                 className="text-base sm:text-lg font-extrabold text-[#7D0F2E] dark:text-amber-400"
               >
                 تأكيد تفريغ الحقول
               </h4>
               <button
                 type="button"
-                onClick={() => setConfirmClearNotesOpen(false)}
+                onClick={() => setConfirmClearOpen(false)}
                 aria-label="إغلاق"
                 className="w-8 h-8 rounded-xl bg-white/80 dark:bg-[#261F23] text-[#1E1A18] dark:text-[#F5F2F0] flex items-center justify-center border border-[#DEDAE0] dark:border-[#3A3035]"
               >
@@ -775,20 +619,20 @@ export function AnalysisView({
             </div>
 
             <p className="text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5] leading-relaxed">
-              هل أنت متأكد من مسح جميع الأرقام المسجلة في نوتة وزنات الميزان؟
+              هل أنت متأكد من مسح جميع البيانات والأرقام المسجلة في حقول التحليل؟
             </p>
 
             <div className="flex items-center justify-end gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setConfirmClearNotesOpen(false)}
+                onClick={() => setConfirmClearOpen(false)}
                 className="px-4 py-2 text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] bg-[#F6F5F8] dark:bg-[#261F23] hover:bg-[#EAE8EE] dark:hover:bg-[#32292E] border border-[#DEDAE0] dark:border-[#3A3035] rounded-xl transition-colors"
               >
                 إلغاء
               </button>
               <button
                 type="button"
-                onClick={handleConfirmClearScaleNotes}
+                onClick={handleConfirmClear}
                 className="px-4 py-2 text-xs sm:text-sm font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] rounded-xl shadow-xs transition-colors"
               >
                 نعم، تفريغ الحقول
@@ -797,6 +641,67 @@ export function AnalysisView({
           </div>
         </div>
       )}
-    </div>
+
+      {/* Blocking Centered Modal for Unregistered Client Location */}
+      {missingLocationClient && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="missingClientLocationTitle"
+          className="fixed inset-0 z-[75] flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm"
+        >
+          <section className="w-full max-w-md rounded-[28px] bg-white dark:bg-[#191417] border-2 border-emerald-600 dark:border-emerald-400 shadow-2xl overflow-hidden">
+            <div className="bg-gradient-to-l from-[#04452D] to-[#066945] text-white px-5 py-4 sm:px-6 flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                <MapPin className="w-6 h-6 text-[#F4B400]" />
+              </div>
+              <div className="min-w-0">
+                <span className="block text-xs font-bold text-emerald-100">
+                  تسجيل موقع العميل مطلوب
+                </span>
+                <h3
+                  id="missingClientLocationTitle"
+                  className="text-lg sm:text-xl font-extrabold leading-tight"
+                >
+                  موقع العميل غير مسجل
+                </h3>
+              </div>
+            </div>
+
+            <div className="p-5 sm:p-7 space-y-5 text-center bg-[#FAF8F5] dark:bg-[#191417]">
+              <p className="text-base sm:text-xl font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] leading-relaxed break-words">
+                العميل «
+                <span className="text-emerald-700 dark:text-emerald-400">
+                  {missingLocationClient}
+                </span>
+                » مش متسجل موقع ليه
+              </p>
+
+              <p className="text-xs sm:text-sm font-bold text-[#5E554F] dark:text-[#B9ADA6]">
+                اضغط على زر التسجيل الآن ليتم حفظ موقع العميل تلقائياً في الخلفية والمتابعة.
+              </p>
+
+              {gpsWarning && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-bold text-red-700 dark:text-red-300"
+                >
+                  {gpsWarning}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleRegisterLocationFromModal}
+                className="w-full py-3.5 sm:py-4 px-6 text-base sm:text-lg font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 rounded-2xl shadow-md inline-flex items-center justify-center gap-2.5 transition-colors"
+              >
+                <MapPin className="w-5 h-5 shrink-0" />
+                <span>اضغط للتسجيل</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+    </>
   );
 }
