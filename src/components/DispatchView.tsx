@@ -28,6 +28,7 @@ import {ShareAppModal} from './ShareAppModal';
 const VEHICLES_STORAGE_KEY = 'tagaddod_dispatch_vehicles_v1';
 const DISMISSED_VEHICLES_KEY = 'tagaddod_dismissed_dispatch_vehicles_v1';
 const DRIVERS_STORAGE_KEY = 'tagaddod_dispatch_drivers_v1';
+const REPS_STORAGE_KEY = 'tagaddod_dispatch_reps_v1';
 const ROUTES_STORAGE_KEY = 'tagaddod_dispatch_routes_v1';
 const HISTORY_STORAGE_KEY = 'tagaddod_dispatch_history_v1';
 const DISPATCH_BLOCKS_STORAGE_KEY = 'tagaddod_dispatch_blocks_v1';
@@ -50,6 +51,12 @@ interface DispatchBlock {
 interface SavedDriverMapping {
   driverName: string;
   driverPhone: string;
+  updatedAt: string;
+}
+
+interface SavedRepMapping {
+  repName: string;
+  repPhone: string;
   updatedAt: string;
 }
 
@@ -157,6 +164,7 @@ interface DispatchAutocompleteInputProps {
   value: string;
   onChangeValue: (val: string) => void;
   onSelectOption?: (val: string) => void;
+  onBlurValue?: () => void;
   options: DispatchAutocompleteOption[];
   placeholder?: string;
   className?: string;
@@ -169,6 +177,7 @@ function DispatchAutocompleteInput({
   value,
   onChangeValue,
   onSelectOption,
+  onBlurValue,
   options,
   placeholder,
   className = '',
@@ -181,6 +190,10 @@ function DispatchAutocompleteInput({
     const q = normalizeSearchText(value);
     if (!q) return [];
     const qTokens = q.split(' ').filter(Boolean);
+    // Strip "ال" prefix ONLY when at least 2 characters remain after it (prevents "الا" -> "ا")
+    const stripAl = (s: string) => s.replace(/(^|\s)ال(?=\S{2,})/g, '$1').trim();
+    const qNoAl = stripAl(q);
+    const qNoAlTokens = qNoAl.split(' ').filter((t) => t.length >= 2);
     const seen = new Set<string>();
     const ranked: {opt: DispatchAutocompleteOption; rank: number}[] = [];
 
@@ -190,15 +203,28 @@ function DispatchAutocompleteInput({
       if (!norm || seen.has(norm)) continue;
       seen.add(norm);
 
+      const words = norm.split(' ').filter(Boolean);
       let rank = -1;
       if (norm.startsWith(q)) {
         rank = 0;
-      } else if (norm.split(' ').some((w) => w.startsWith(q))) {
+      } else if (words.some((w) => w.startsWith(q))) {
         rank = 1;
       } else if (norm.includes(q)) {
         rank = 2;
-      } else if (qTokens.length >= 2 && qTokens.every((t) => norm.includes(t))) {
+      } else if (qTokens.length >= 2 && qTokens.every((t) => words.some((w) => w.startsWith(t)))) {
         rank = 3;
+      } else if (qTokens.length >= 2 && qTokens.every((t) => norm.includes(t))) {
+        rank = 4;
+      } else if (qNoAl !== q && qNoAl.length >= 3) {
+        const normNoAl = stripAl(norm);
+        const wordsNoAl = normNoAl.split(' ').filter(Boolean);
+        if (
+          normNoAl.includes(qNoAl) ||
+          (qNoAlTokens.length >= 2 &&
+            qNoAlTokens.every((t) => wordsNoAl.some((w) => w.startsWith(t)) || normNoAl.includes(t)))
+        ) {
+          rank = 5;
+        }
       }
 
       if (rank !== -1) {
@@ -207,7 +233,7 @@ function DispatchAutocompleteInput({
     }
 
     ranked.sort((a, b) => a.rank - b.rank || a.opt.value.localeCompare(b.opt.value, 'ar'));
-    return ranked.slice(0, 8).map((r) => r.opt);
+    return ranked.map((r) => r.opt);
   }, [value, options]);
 
   const showDropdown = menuOpen && value.trim().length > 0 && matches.length > 0;
@@ -220,6 +246,11 @@ function DispatchAutocompleteInput({
         autoComplete="off"
         required={required}
         value={value}
+        onFocus={() => {
+          if (value.trim().length > 0) {
+            setMenuOpen(true);
+          }
+        }}
         onChange={(e) => {
           const next = e.target.value;
           onChangeValue(next);
@@ -232,6 +263,7 @@ function DispatchAutocompleteInput({
         }}
         onBlur={() => {
           window.setTimeout(() => setMenuOpen(false), 160);
+          onBlurValue?.();
         }}
         placeholder={placeholder}
         className={className}
@@ -407,10 +439,33 @@ function loadSavedDrivers(): Record<string, SavedDriverMapping> {
       const entry = val as Partial<SavedDriverMapping> | null;
       const dName = String(entry?.driverName || '').trim();
       const dPhone = formatPhoneWithLeadingZero(entry?.driverPhone || '');
-      if (dName && dPhone) {
+      if (dName) {
         out[normalizeFieldPart(k || dName)] = {
           driverName: dName,
           driverPhone: dPhone,
+          updatedAt: String(entry?.updatedAt || ''),
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function loadSavedReps(): Record<string, SavedRepMapping> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(REPS_STORAGE_KEY) || '{}');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out: Record<string, SavedRepMapping> = {};
+    for (const [k, val] of Object.entries(raw)) {
+      const entry = val as Partial<SavedRepMapping> | null;
+      const rName = String(entry?.repName || '').trim();
+      const rPhone = formatPhoneWithLeadingZero(entry?.repPhone || '');
+      if (rName) {
+        out[normalizeFieldPart(k || rName)] = {
+          repName: rName,
+          repPhone: rPhone,
           updatedAt: String(entry?.updatedAt || ''),
         };
       }
@@ -505,6 +560,7 @@ export function DispatchView({
     useState<string[]>(loadDismissedVehicleKeys);
   const [savedDrivers, setSavedDrivers] =
     useState<Record<string, SavedDriverMapping>>(loadSavedDrivers);
+  const [savedReps, setSavedReps] = useState<Record<string, SavedRepMapping>>(loadSavedReps);
   const [savedRoutes, setSavedRoutes] = useState<{fromList: string[]; toList: string[]}>(
     loadSavedRoutes
   );
@@ -618,32 +674,205 @@ export function DispatchView({
     return set;
   }, [savedClients]);
 
-  const isClientName = (val: string): boolean => {
-    const norm = normalizeSearchText(val);
-    return Boolean(norm && normalizedClientsSet.has(norm));
-  };
+  const normalizedDefaultRoutesSet = useMemo(() => {
+    const set = new Set<string>();
+    DEFAULT_FROM_ROUTES.forEach((r) => {
+      const norm = normalizeSearchText(r);
+      if (norm) set.add(norm);
+    });
+    DEFAULT_TO_ROUTES.forEach((r) => {
+      const norm = normalizeSearchText(r);
+      if (norm) set.add(norm);
+    });
+    return set;
+  }, []);
 
-  const fromSuggestions = useMemo(
-    () =>
-      [
-        ...mergedHistory.map((h) => h.routeFrom),
-        ...savedRoutes.fromList,
-        ...DEFAULT_FROM_ROUTES,
-        ...savedPlaces,
-      ].filter((place) => Boolean(place) && !isClientName(place)),
-    [mergedHistory, savedRoutes.fromList, savedPlaces, normalizedClientsSet]
-  );
+  const normalizedAccountRepsSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const rep of repsList) {
+      const norm = normalizeSearchText(stripEdgePunctuation(rep.name));
+      if (norm) set.add(norm);
+    }
+    return set;
+  }, [repsList]);
 
-  const toSuggestions = useMemo(
-    () =>
-      [
-        ...mergedHistory.map((h) => h.routeTo),
-        ...savedRoutes.toList,
-        ...DEFAULT_TO_ROUTES,
-        ...savedPlaces,
-      ].filter((place) => Boolean(place) && !isClientName(place)),
-    [mergedHistory, savedRoutes.toList, savedPlaces, normalizedClientsSet]
-  );
+  const normalizedDriversRawSet = useMemo(() => {
+    const set = new Set<string>();
+    const addName = (raw?: string) => {
+      const norm = normalizeSearchText(stripEdgePunctuation(raw || ''));
+      if (
+        norm &&
+        !normalizedClientsSet.has(norm) &&
+        !normalizedAccountRepsSet.has(norm) &&
+        !normalizedDefaultRoutesSet.has(norm)
+      ) {
+        set.add(norm);
+      }
+    };
+    linkedVehicles.forEach((v) => addName(v.driverName));
+    Object.values(savedDrivers).forEach((d) => addName(d.driverName));
+    savedVehicles.forEach((v) => addName(v.driverName));
+    mergedHistory.forEach((h) => addName(h.driverName));
+    return set;
+  }, [
+    linkedVehicles,
+    savedDrivers,
+    savedVehicles,
+    mergedHistory,
+    normalizedClientsSet,
+    normalizedAccountRepsSet,
+    normalizedDefaultRoutesSet,
+  ]);
+
+  const normalizedPlacesSet = useMemo(() => {
+    const set = new Set<string>();
+    const addConfirmedPlace = (raw?: string) => {
+      const norm = normalizeSearchText(raw || '');
+      if (norm && !normalizedAccountRepsSet.has(norm) && !normalizedDriversRawSet.has(norm)) {
+        set.add(norm);
+      }
+    };
+    DEFAULT_FROM_ROUTES.forEach(addConfirmedPlace);
+    DEFAULT_TO_ROUTES.forEach(addConfirmedPlace);
+    savedRoutes.fromList.forEach(addConfirmedPlace);
+    savedRoutes.toList.forEach(addConfirmedPlace);
+    mergedHistory.forEach((h) => {
+      addConfirmedPlace(h.routeFrom);
+      addConfirmedPlace(h.routeTo);
+    });
+    savedPlaces.forEach((p) => {
+      const norm = normalizeSearchText(p);
+      if (
+        norm &&
+        !normalizedClientsSet.has(norm) &&
+        !normalizedAccountRepsSet.has(norm) &&
+        !normalizedDriversRawSet.has(norm)
+      ) {
+        set.add(norm);
+      }
+    });
+    return set;
+  }, [
+    mergedHistory,
+    savedRoutes.fromList,
+    savedRoutes.toList,
+    savedPlaces,
+    normalizedClientsSet,
+    normalizedAccountRepsSet,
+    normalizedDriversRawSet,
+  ]);
+
+  const allRepsMerged = useMemo(() => {
+    const map = new Map<string, {name: string; phone: string}>();
+    // 1. Registered app accounts are authoritative Reps — never blocked
+    for (const acc of repsList) {
+      const cleanName = stripEdgePunctuation(acc.name);
+      const norm = normalizeSearchText(cleanName);
+      if (!norm) continue;
+      const phone = formatPhoneWithLeadingZero(acc.phone);
+      const prev = map.get(norm);
+      map.set(norm, {
+        name: prev?.name || cleanName,
+        phone: prev?.phone || phone,
+      });
+    }
+    // 2. Saved local reps & historical dispatch reps (excluding clients, places, and drivers)
+    const addExtraRep = (rawName?: string, rawPhone?: string) => {
+      const cleanName = stripEdgePunctuation(rawName || '');
+      const norm = normalizeSearchText(cleanName);
+      if (
+        !norm ||
+        normalizedClientsSet.has(norm) ||
+        normalizedPlacesSet.has(norm) ||
+        normalizedDriversRawSet.has(norm)
+      ) {
+        return;
+      }
+      const phone = formatPhoneWithLeadingZero(rawPhone || '');
+      const prev = map.get(norm);
+      map.set(norm, {
+        name: prev?.name || cleanName,
+        phone: prev?.phone || phone,
+      });
+    };
+    Object.values(savedReps).forEach((r) => addExtraRep(r.repName, r.repPhone));
+    mergedHistory.forEach((h) => {
+      if (h.hasRep && h.repName) addExtraRep(h.repName, h.repPhone);
+    });
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  }, [
+    repsList,
+    savedReps,
+    mergedHistory,
+    normalizedClientsSet,
+    normalizedPlacesSet,
+    normalizedDriversRawSet,
+  ]);
+
+  const normalizedRepsSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const rep of allRepsMerged) {
+      const norm = normalizeSearchText(rep.name);
+      if (norm) set.add(norm);
+    }
+    return set;
+  }, [allRepsMerged]);
+
+  const fromSuggestions = useMemo(() => {
+    const confirmed = [
+      ...mergedHistory.map((h) => h.routeFrom),
+      ...savedRoutes.fromList,
+      ...DEFAULT_FROM_ROUTES,
+    ].filter((place) => {
+      const norm = normalizeSearchText(place);
+      return Boolean(norm) && !normalizedRepsSet.has(norm) && !normalizedDriversRawSet.has(norm);
+    });
+    const extraPlaces = savedPlaces.filter((place) => {
+      const norm = normalizeSearchText(place);
+      return (
+        Boolean(norm) &&
+        !normalizedClientsSet.has(norm) &&
+        !normalizedRepsSet.has(norm) &&
+        !normalizedDriversRawSet.has(norm)
+      );
+    });
+    return [...confirmed, ...extraPlaces];
+  }, [
+    mergedHistory,
+    savedRoutes.fromList,
+    savedPlaces,
+    normalizedClientsSet,
+    normalizedRepsSet,
+    normalizedDriversRawSet,
+  ]);
+
+  const toSuggestions = useMemo(() => {
+    const confirmed = [
+      ...mergedHistory.map((h) => h.routeTo),
+      ...savedRoutes.toList,
+      ...DEFAULT_TO_ROUTES,
+    ].filter((place) => {
+      const norm = normalizeSearchText(place);
+      return Boolean(norm) && !normalizedRepsSet.has(norm) && !normalizedDriversRawSet.has(norm);
+    });
+    const extraPlaces = savedPlaces.filter((place) => {
+      const norm = normalizeSearchText(place);
+      return (
+        Boolean(norm) &&
+        !normalizedClientsSet.has(norm) &&
+        !normalizedRepsSet.has(norm) &&
+        !normalizedDriversRawSet.has(norm)
+      );
+    });
+    return [...confirmed, ...extraPlaces];
+  }, [
+    mergedHistory,
+    savedRoutes.toList,
+    savedPlaces,
+    normalizedClientsSet,
+    normalizedRepsSet,
+    normalizedDriversRawSet,
+  ]);
 
   const registeredDriverRecords = useMemo(() => {
     interface DriverRec {
@@ -664,7 +893,14 @@ export function DispatchView({
     ) => {
       const name = stripEdgePunctuation(rawName);
       const norm = normalizeSearchText(name);
-      if (!norm || normalizedClientsSet.has(norm)) return;
+      if (
+        !norm ||
+        normalizedClientsSet.has(norm) ||
+        normalizedRepsSet.has(norm) ||
+        normalizedPlacesSet.has(norm)
+      ) {
+        return;
+      }
       const words = norm.split(' ').filter(Boolean);
       const sortedKey = [...words].sort().join('|');
       const existing = map.get(norm);
@@ -692,19 +928,25 @@ export function DispatchView({
       addRec(h.driverName, h.driverPhone, h.vehicleNumber, h.vehicleType)
     );
     return map;
-  }, [linkedVehicles, savedDrivers, savedVehicles, mergedHistory, normalizedClientsSet]);
+  }, [
+    linkedVehicles,
+    savedDrivers,
+    savedVehicles,
+    mergedHistory,
+    normalizedClientsSet,
+    normalizedRepsSet,
+    normalizedPlacesSet,
+  ]);
 
   const driverAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
     () =>
-      [...registeredDriverRecords.values()]
-        .filter((d) => !normalizedClientsSet.has(d.norm))
-        .map((d) => ({
-          value: d.name,
-          subtitle: d.vehicleNumber
-            ? `${d.vehicleType ? `${d.vehicleType} ` : ''}${d.vehicleNumber}`
-            : d.phone || undefined,
-        })),
-    [registeredDriverRecords, normalizedClientsSet]
+      [...registeredDriverRecords.values()].map((d) => ({
+        value: d.name,
+        subtitle: d.vehicleNumber
+          ? `${d.vehicleType ? `${d.vehicleType} ` : ''}${d.vehicleNumber}`
+          : d.phone || undefined,
+      })),
+    [registeredDriverRecords]
   );
 
   const vehicleAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
@@ -720,29 +962,27 @@ export function DispatchView({
 
   const repAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
     () =>
-      repsList
-        .filter((r) => !isClientName(r.name))
-        .map((r) => ({
-          value: stripEdgePunctuation(r.name),
-          subtitle: formatPhoneWithLeadingZero(r.phone) || undefined,
-        })),
-    [repsList, normalizedClientsSet]
+      allRepsMerged.map((r) => ({
+        value: r.name,
+        subtitle: r.phone || undefined,
+      })),
+    [allRepsMerged]
   );
 
   const fromAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
     () =>
-      [...fromSuggestions, ...toSuggestions, ...savedPlaces]
-        .filter((place) => Boolean(place) && !isClientName(place))
+      [...fromSuggestions, ...toSuggestions]
+        .filter((place) => Boolean(place))
         .map((place) => ({value: place})),
-    [fromSuggestions, toSuggestions, savedPlaces, normalizedClientsSet]
+    [fromSuggestions, toSuggestions]
   );
 
   const toAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
     () =>
-      [...toSuggestions, ...fromSuggestions, ...savedPlaces]
-        .filter((place) => Boolean(place) && !isClientName(place))
+      [...toSuggestions, ...fromSuggestions]
+        .filter((place) => Boolean(place))
         .map((place) => ({value: place})),
-    [toSuggestions, fromSuggestions, savedPlaces, normalizedClientsSet]
+    [toSuggestions, fromSuggestions]
   );
 
   const findRegisteredDriver = (name: string) => {
@@ -769,13 +1009,13 @@ export function DispatchView({
   const findRegisteredRep = (name: string) => {
     const norm = normalizeSearchText(name);
     if (!norm) return null;
-    const exact = repsList.find((r) => normalizeSearchText(r.name) === norm);
+    const exact = allRepsMerged.find((r) => normalizeSearchText(r.name) === norm);
     if (exact) return exact;
     const words = norm.split(' ').filter(Boolean);
     if (words.length >= 2) {
       const sortedKey = [...words].sort().join('|');
       return (
-        repsList.find((r) => {
+        allRepsMerged.find((r) => {
           const rWords = normalizeSearchText(r.name).split(' ').filter(Boolean);
           return rWords.length >= 2 && [...rWords].sort().join('|') === sortedKey;
         }) || null
@@ -889,6 +1129,173 @@ export function DispatchView({
     setBlocks((prev) => (prev.length > 1 ? prev.filter((b) => b.id !== blockId) : prev));
   };
 
+  const saveRoutePlaceToStorage = (side: 'from' | 'to', rawPlace: string) => {
+    const clean = stripEdgePunctuation(rawPlace);
+    const norm = normalizeSearchText(clean);
+    if (
+      !clean ||
+      clean.length < 2 ||
+      !norm ||
+      normalizedClientsSet.has(norm) ||
+      normalizedRepsSet.has(norm) ||
+      normalizedDriversRawSet.has(norm)
+    ) {
+      return;
+    }
+    recordFieldSuggestion(side === 'from' ? 'dispatch:from' : 'dispatch:to', clean);
+    setSavedRoutes((prev) => {
+      const targetList = side === 'from' ? prev.fromList : prev.toList;
+      if (targetList.some((x) => normalizeSearchText(x) === norm)) return prev;
+      const next = {
+        fromList:
+          side === 'from'
+            ? [clean, ...prev.fromList.filter((x) => normalizeSearchText(x) !== norm)].slice(0, 60)
+            : prev.fromList,
+        toList:
+          side === 'to'
+            ? [clean, ...prev.toList.filter((x) => normalizeSearchText(x) !== norm)].slice(0, 60)
+            : prev.toList,
+      };
+      try {
+        localStorage.setItem(ROUTES_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota
+      }
+      return next;
+    });
+  };
+
+  const saveDriverMappingToStorage = (rawName: string, rawPhone: string) => {
+    const dName = stripEdgePunctuation(rawName);
+    const norm = normalizeSearchText(dName);
+    const dPhone = formatPhoneWithLeadingZero(rawPhone);
+    if (
+      !dName ||
+      dName.length < 2 ||
+      !norm ||
+      normalizedClientsSet.has(norm) ||
+      normalizedRepsSet.has(norm) ||
+      normalizedPlacesSet.has(norm)
+    ) {
+      return;
+    }
+    recordFieldSuggestion('dispatch:driver', dName);
+    const driverKey = normalizeFieldPart(dName);
+    setSavedDrivers((prev) => {
+      const existing = prev[driverKey];
+      const mergedPhone = dPhone || existing?.driverPhone || '';
+      if (existing && existing.driverName === dName && existing.driverPhone === mergedPhone) {
+        return prev;
+      }
+      const next: Record<string, SavedDriverMapping> = {
+        ...prev,
+        [driverKey]: {
+          driverName: dName,
+          driverPhone: mergedPhone,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+      try {
+        localStorage.setItem(DRIVERS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota
+      }
+      return next;
+    });
+  };
+
+  const saveVehicleMappingToStorage = (
+    rawPlate: string,
+    rawType: string,
+    rawDriverName: string,
+    rawDriverPhone: string
+  ) => {
+    const plate = stripEdgePunctuation(rawPlate);
+    if (!plate || plate.length < 2) return;
+    recordFieldSuggestion('dispatch:vehicle', plate);
+    const plateKey = normalizeVehicleKey(plate);
+    setDismissedVehicleKeys((prev) => {
+      if (!prev.includes(plateKey)) return prev;
+      const next = prev.filter((k) => k !== plateKey);
+      try {
+        localStorage.setItem(DISMISSED_VEHICLES_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota
+      }
+      return next;
+    });
+    const dName = stripEdgePunctuation(rawDriverName);
+    const dPhone = formatPhoneWithLeadingZero(rawDriverPhone);
+    const vType = rawType.trim();
+    setSavedVehicles((prev) => {
+      const existing = prev.find((item) => normalizeVehicleKey(item.vehicleNumber) === plateKey);
+      const mapping: DispatchVehicleMapping = {
+        vehicleNumber: plate,
+        vehicleType: vType || existing?.vehicleType || '',
+        driverName: dName || existing?.driverName || '',
+        driverPhone: dPhone || existing?.driverPhone || '',
+        updatedAt: new Date().toISOString(),
+      };
+      if (
+        existing &&
+        existing.vehicleNumber === mapping.vehicleNumber &&
+        existing.vehicleType === mapping.vehicleType &&
+        existing.driverName === mapping.driverName &&
+        existing.driverPhone === mapping.driverPhone
+      ) {
+        return prev;
+      }
+      const next = [
+        mapping,
+        ...prev.filter((item) => normalizeVehicleKey(item.vehicleNumber) !== plateKey),
+      ].slice(0, 80);
+      try {
+        localStorage.setItem(VEHICLES_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota
+      }
+      return next;
+    });
+  };
+
+  const saveRepMappingToStorage = (rawName: string, rawPhone: string) => {
+    const rName = stripEdgePunctuation(rawName);
+    const norm = normalizeSearchText(rName);
+    const rPhone = formatPhoneWithLeadingZero(rawPhone);
+    if (
+      !rName ||
+      rName.length < 2 ||
+      !norm ||
+      normalizedClientsSet.has(norm) ||
+      normalizedPlacesSet.has(norm) ||
+      normalizedDriversRawSet.has(norm)
+    ) {
+      return;
+    }
+    const repKey = normalizeFieldPart(rName);
+    setSavedReps((prev) => {
+      const existing = prev[repKey];
+      const mergedPhone = rPhone || existing?.repPhone || '';
+      if (existing && existing.repName === rName && existing.repPhone === mergedPhone) {
+        return prev;
+      }
+      const next: Record<string, SavedRepMapping> = {
+        ...prev,
+        [repKey]: {
+          repName: rName,
+          repPhone: mergedPhone,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+      try {
+        localStorage.setItem(REPS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota
+      }
+      return next;
+    });
+  };
+
   const handleResetAllBlocks = () => {
     autoFilledDriverByBlockRef.current.clear();
     setDuplicateConfirmBlockId(null);
@@ -918,82 +1325,20 @@ export function DispatchView({
     const rName = effectiveRep ? cleanRepName : '';
     const rPhone = effectiveRep ? formatPhoneWithLeadingZero(block.repPhone) : '';
 
-    if (dName && dPhone) {
-      const driverKey = normalizeFieldPart(dName);
-      setSavedDrivers((prev) => {
-        const next: Record<string, SavedDriverMapping> = {
-          ...prev,
-          [driverKey]: {
-            driverName: dName,
-            driverPhone: dPhone,
-            updatedAt: new Date().toISOString(),
-          },
-        };
-        try {
-          localStorage.setItem(DRIVERS_STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // Ignore quota
-        }
-        return next;
-      });
+    if (dName) {
+      saveDriverMappingToStorage(dName, dPhone);
     }
 
     if (plate) {
-      recordFieldSuggestion('dispatch:vehicle', plate);
-      const plateKey = normalizeVehicleKey(plate);
-      setDismissedVehicleKeys((prev) => {
-        if (!prev.includes(plateKey)) return prev;
-        const next = prev.filter((k) => k !== plateKey);
-        try {
-          localStorage.setItem(DISMISSED_VEHICLES_KEY, JSON.stringify(next));
-        } catch {
-          // Ignore quota
-        }
-        return next;
-      });
-      const mapping: DispatchVehicleMapping = {
-        vehicleNumber: plate,
-        vehicleType: vType,
-        driverName: dName,
-        driverPhone: dPhone,
-        updatedAt: new Date().toISOString(),
-      };
-      setSavedVehicles((prev) => {
-        const key = normalizeVehicleKey(plate);
-        const next = [
-          mapping,
-          ...prev.filter((item) => normalizeVehicleKey(item.vehicleNumber) !== key),
-        ].slice(0, 80);
-        try {
-          localStorage.setItem(VEHICLES_STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // Ignore quota
-        }
-        return next;
-      });
+      saveVehicleMappingToStorage(plate, vType, dName, dPhone);
     }
 
-    if (isTwoWay && fromTrim) recordFieldSuggestion('dispatch:from', fromTrim);
-    if (to) recordFieldSuggestion('dispatch:to', to);
-    if (dName) recordFieldSuggestion('dispatch:driver', dName);
-
-    if ((isTwoWay && fromTrim) || to) {
-      setSavedRoutes((prev) => {
-        const next = {
-          fromList:
-            isTwoWay && fromTrim
-              ? [fromTrim, ...prev.fromList.filter((x) => x !== fromTrim)].slice(0, 30)
-              : prev.fromList,
-          toList: to ? [to, ...prev.toList.filter((x) => x !== to)].slice(0, 40) : prev.toList,
-        };
-        try {
-          localStorage.setItem(ROUTES_STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // Ignore quota
-        }
-        return next;
-      });
+    if (rName) {
+      saveRepMappingToStorage(rName, rPhone);
     }
+
+    if (isTwoWay && fromTrim) saveRoutePlaceToStorage('from', fromTrim);
+    if (to) saveRoutePlaceToStorage('to', to);
 
     const incomingSig = buildDispatchSignature({
       vehicleType: vType,
@@ -1833,6 +2178,19 @@ export function DispatchView({
                         value={block.driverName}
                         onChangeValue={(val) => handleBlockDriverNameChange(block.id, val, true)}
                         onSelectOption={(val) => handleBlockDriverSelect(block.id, val)}
+                        onBlurValue={() => {
+                          if (block.driverPhone.trim()) {
+                            saveDriverMappingToStorage(block.driverName, block.driverPhone);
+                            if (block.vehicleNumber.trim()) {
+                              saveVehicleMappingToStorage(
+                                block.vehicleNumber,
+                                block.vehicleType,
+                                block.driverName,
+                                block.driverPhone
+                              );
+                            }
+                          }
+                        }}
                         options={driverAutocompleteOptions}
                         stackedLayout
                         placeholder="ابدأ بكتابة اسم السائق..."
@@ -1858,12 +2216,22 @@ export function DispatchView({
                           onChange={(e) =>
                             updateBlock(block.id, (b) => ({...b, driverPhone: e.target.value}))
                           }
-                          onBlur={() =>
+                          onBlur={() => {
+                            const formatted = formatPhoneWithLeadingZero(block.driverPhone);
                             updateBlock(block.id, (b) => ({
                               ...b,
-                              driverPhone: formatPhoneWithLeadingZero(b.driverPhone),
-                            }))
-                          }
+                              driverPhone: formatted,
+                            }));
+                            saveDriverMappingToStorage(block.driverName, formatted);
+                            if (block.vehicleNumber.trim()) {
+                              saveVehicleMappingToStorage(
+                                block.vehicleNumber,
+                                block.vehicleType,
+                                block.driverName,
+                                formatted
+                              );
+                            }
+                          }}
                           placeholder="01000000000"
                           className={`${inputClass} px-2.5 ps-8 text-xs sm:text-sm text-start font-mono-tabular min-w-0`}
                         />
@@ -1884,6 +2252,14 @@ export function DispatchView({
                       value={block.vehicleNumber}
                       onChangeValue={(val) => handleBlockVehicleNumberChange(block.id, val)}
                       onSelectOption={(val) => handleBlockVehicleNumberChange(block.id, val)}
+                      onBlurValue={() => {
+                        saveVehicleMappingToStorage(
+                          block.vehicleNumber,
+                          block.vehicleType,
+                          block.driverName,
+                          block.driverPhone
+                        );
+                      }}
                       options={vehicleAutocompleteOptions}
                       placeholder="يُملأ تلقائياً مع السائق أو أدخله يدوياً..."
                       className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8`}
@@ -1915,6 +2291,7 @@ export function DispatchView({
                           onChangeValue={(val) =>
                             updateBlock(block.id, (b) => ({...b, routeFrom: val}))
                           }
+                          onBlurValue={() => saveRoutePlaceToStorage('from', block.routeFrom)}
                           options={fromAutocompleteOptions}
                           placeholder="مثال: الأشراف أو المنصورة"
                           className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8 min-w-0`}
@@ -1935,6 +2312,7 @@ export function DispatchView({
                           onChangeValue={(val) =>
                             updateBlock(block.id, (b) => ({...b, routeTo: val}))
                           }
+                          onBlurValue={() => saveRoutePlaceToStorage('to', block.routeTo)}
                           options={toAutocompleteOptions}
                           placeholder="اتركها فارغة لوجهة واحدة"
                           className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8 min-w-0`}
@@ -1977,6 +2355,11 @@ export function DispatchView({
                           value={block.repName}
                           onChangeValue={(val) => handleBlockRepNameChange(block.id, val, true)}
                           onSelectOption={(val) => handleBlockRepSelect(block.id, val)}
+                          onBlurValue={() => {
+                            if (block.repPhone.trim()) {
+                              saveRepMappingToStorage(block.repName, block.repPhone);
+                            }
+                          }}
                           options={repAutocompleteOptions}
                           stackedLayout
                           placeholder="اختياري..."
@@ -2002,12 +2385,14 @@ export function DispatchView({
                             onChange={(e) =>
                               updateBlock(block.id, (b) => ({...b, repPhone: e.target.value}))
                             }
-                            onBlur={() =>
+                            onBlur={() => {
+                              const formatted = formatPhoneWithLeadingZero(block.repPhone);
                               updateBlock(block.id, (b) => ({
                                 ...b,
-                                repPhone: formatPhoneWithLeadingZero(b.repPhone),
-                              }))
-                            }
+                                repPhone: formatted,
+                              }));
+                              saveRepMappingToStorage(block.repName, formatted);
+                            }}
                             placeholder="01200000000"
                             className={`${inputClass} px-2.5 ps-8 text-xs sm:text-sm text-start font-mono-tabular min-w-0`}
                           />
