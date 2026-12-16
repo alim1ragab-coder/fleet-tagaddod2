@@ -4,6 +4,7 @@ import {
   CloudOff,
   LogIn,
   RefreshCw,
+  Trash2,
 } from 'lucide-react';
 import {Account, TabId} from '../types';
 import {DescribedQueuedItem} from '../utils/queueDescribe';
@@ -32,6 +33,8 @@ interface HomeLauncherViewProps {
   offlineItems?: DescribedQueuedItem[];
   online: boolean;
   onSyncQueueNow: () => void;
+  onRetryQueueItem?: (requestId: string) => void;
+  onRemoveQueueItem?: (requestId: string) => void;
   onOpenTab: (tab: TabId) => void;
   onOpenLogin: () => void;
 }
@@ -56,6 +59,8 @@ export function HomeLauncherView({
   offlineItems = [],
   online,
   onSyncQueueNow,
+  onRetryQueueItem,
+  onRemoveQueueItem,
   onOpenTab,
   onOpenLogin,
 }: HomeLauncherViewProps) {
@@ -191,25 +196,56 @@ export function HomeLauncherView({
                 {offlineItems.map((item) => (
                   <div
                     key={item.requestId}
-                    className="px-3 py-2 rounded-xl bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#3A3035] text-xs flex items-center justify-between gap-2"
+                    className="px-3 py-2.5 rounded-xl bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#3A3035] text-xs flex items-center justify-between gap-2"
                   >
-                    <div className="min-w-0">
-                      <span className="font-extrabold text-[#6b102e] dark:text-amber-300">
-                        {item.title}:{' '}
-                      </span>
-                      <span className="font-semibold text-[#1E1A18] dark:text-[#F5F2F0] break-words">
-                        {item.detail}
-                      </span>
+                    <div className="min-w-0 flex-1">
+                      <div>
+                        <span className="font-extrabold text-[#6b102e] dark:text-amber-300">
+                          {item.title}:{' '}
+                        </span>
+                        <span className="font-semibold text-[#1E1A18] dark:text-[#F5F2F0] break-words">
+                          {item.detail}
+                        </span>
+                      </div>
+                      {item.failed && item.error && (
+                        <p className="mt-0.5 text-[11px] font-bold text-red-600 dark:text-red-300 break-words">
+                          {item.error}
+                        </p>
+                      )}
                     </div>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
-                        item.failed
-                          ? 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300'
-                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-                      }`}
-                    >
-                      {item.failed ? 'لم يكتمل' : 'معلق'}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          item.failed
+                            ? 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300'
+                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                        }`}
+                      >
+                        {item.failed ? 'لم يكتمل' : 'معلق'}
+                      </span>
+                      {onRetryQueueItem && (
+                        <button
+                          type="button"
+                          onClick={() => onRetryQueueItem(item.requestId)}
+                          title="إعادة إرسال العملية"
+                          aria-label="إعادة إرسال العملية"
+                          className="w-8 h-8 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center transition-colors"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {onRemoveQueueItem && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveQueueItem(item.requestId)}
+                          title="حذف من قائمة المزامنة"
+                          aria-label="حذف من قائمة المزامنة"
+                          className="w-8 h-8 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/50 text-red-600 dark:text-red-300 border border-red-200 dark:border-red-800 flex items-center justify-center transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

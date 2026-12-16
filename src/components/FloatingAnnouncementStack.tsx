@@ -1,5 +1,5 @@
 import {useEffect} from 'react';
-import {AlertTriangle, CloudOff, Compass, RefreshCw, X} from 'lucide-react';
+import {AlertTriangle, CloudOff, Compass, RefreshCw, Trash2, X} from 'lucide-react';
 import {DescribedQueuedItem} from '../utils/queueDescribe';
 
 export interface LastTripInfo {
@@ -13,6 +13,8 @@ interface FloatingAnnouncementStackProps {
   online: boolean;
   onDismissOffline: () => void;
   onSyncNow: () => void;
+  onRetryItem?: (requestId: string) => void;
+  onRemoveItem?: (requestId: string) => void;
   showTripReminder: boolean;
   todayDate: string;
   lastTripInfo: LastTripInfo | null;
@@ -26,6 +28,8 @@ export function FloatingAnnouncementStack({
   online,
   onDismissOffline,
   onSyncNow,
+  onRetryItem,
+  onRemoveItem,
   showTripReminder,
   todayDate,
   lastTripInfo,
@@ -85,18 +89,44 @@ export function FloatingAnnouncementStack({
               </div>
 
               <div className="px-3 py-2 space-y-1 bg-[#FFF9FA] dark:bg-[#1A1316]">
-                <div className="max-h-24 overflow-y-auto space-y-1">
+                <div className="max-h-28 overflow-y-auto space-y-1.5">
                   {offlineItems.map((item, idx) => (
-                    <p
+                    <div
                       key={item.requestId}
-                      className="text-[11px] font-bold text-[#2B2226] dark:text-[#EFE9EC] leading-snug break-words"
+                      className="flex items-center justify-between gap-2"
                     >
-                      <span className="text-[#7D0F2E] dark:text-amber-300 font-extrabold">
-                        {idx + 1}. {item.title}:
-                      </span>{' '}
-                      {item.detail}
-                      {item.failed && item.error ? ` (${item.error})` : ''}
-                    </p>
+                      <p className="text-[11px] font-bold text-[#2B2226] dark:text-[#EFE9EC] leading-snug break-words min-w-0 flex-1">
+                        <span className="text-[#7D0F2E] dark:text-amber-300 font-extrabold">
+                          {idx + 1}. {item.title}:
+                        </span>{' '}
+                        {item.detail}
+                        {item.failed && item.error ? ` (${item.error})` : ''}
+                      </p>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {onRetryItem && item.failed && (
+                          <button
+                            type="button"
+                            onClick={() => onRetryItem(item.requestId)}
+                            title="إعادة إرسال العملية"
+                            aria-label="إعادة إرسال العملية"
+                            className="w-7 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center transition-colors"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                          </button>
+                        )}
+                        {onRemoveItem && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveItem(item.requestId)}
+                            title="حذف من قائمة المزامنة"
+                            aria-label="حذف من قائمة المزامنة"
+                            className="w-7 h-7 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/50 text-red-600 dark:text-red-300 border border-red-200 dark:border-red-800 flex items-center justify-center transition-colors"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   ))}
                 </div>
                 <p className="text-[10.5px] font-extrabold text-amber-900 dark:text-amber-300">

@@ -778,10 +778,22 @@ function AppContent() {
             item.payload.expenses.some(
               (exp: any) => Array.isArray(exp?.proofImages) && exp.proofImages.length > 0
             );
+          const payloadToSend =
+            item.action === 'add_dispatch'
+              ? {
+                  ...item.payload,
+                  routeFrom:
+                    String(item.payload?.routeFrom || '').trim() ||
+                    String(item.payload?.routeTo || '').trim(),
+                  routeTo:
+                    String(item.payload?.routeTo || '').trim() ||
+                    String(item.payload?.routeFrom || '').trim(),
+                }
+              : item.payload;
           const result = await queueServerMutation(() =>
             apiPost<any>(
               item.action,
-              item.payload,
+              payloadToSend,
               token,
               item.requestId,
               isCustodyWithImages
@@ -789,9 +801,9 @@ function AppContent() {
                 : undefined
             )
           );
-          setMutationQueue((prev) =>
-            prev.filter((q) => q.requestId !== item.requestId)
-          );
+          const afterSuccess = queueRef.current.filter((q) => q.requestId !== item.requestId);
+          queueRef.current = afterSuccess;
+          setMutationQueue(afterSuccess);
           didSync = true;
 
           if (item.action === 'review_records' && Array.isArray(result.updatedIds)) {
@@ -839,20 +851,20 @@ function AppContent() {
                 msg
               ));
           if (item.action === 'add_trip' && !isTransient) {
-            setMutationQueue((prev) =>
-              prev.filter((q) => q.requestId !== item.requestId)
-            );
+            const afterDrop = queueRef.current.filter((q) => q.requestId !== item.requestId);
+            queueRef.current = afterDrop;
+            setMutationQueue(afterDrop);
             await pullState(false);
             showToast(`لم يتم تسجيل الرحلة: ${msg}`, 'error', 8000);
             continue;
           }
-          setMutationQueue((prev) =>
-            prev.map((q) =>
-              q.requestId === item.requestId
-                ? {...q, status: isTransient ? 'queued' : 'failed', error: msg}
-                : q
-            )
+          const afterFail = queueRef.current.map((q) =>
+            q.requestId === item.requestId
+              ? {...q, status: isTransient ? ('queued' as const) : ('failed' as const), error: msg}
+              : q
           );
+          queueRef.current = afterFail;
+          setMutationQueue(afterFail);
           if (!isTransient) {
             showToast(`تعذر إرسال طلب محفوظ: ${msg}`, 'error', 8000);
           } else {
@@ -2275,12 +2287,44 @@ function AppContent() {
       return;
     }
     if (queuedFailedCount > 0) {
-      setMutationQueue((prev) =>
-        prev.map((q) => (q.status === 'failed' ? {...q, status: 'queued', error: ''} : q))
+      const nextQueue = queueRef.current.map((q) =>
+        q.status === 'failed' ? {...q, status: 'queued' as const, error: ''} : q
       );
+      queueRef.current = nextQueue;
+      setMutationQueue(nextQueue);
     }
     syncMutationQueue();
   };
+
+  const handleRetryQueuedItem = useCallback(
+    async (requestId: string) => {
+      if (!navigator.onLine) {
+        showToast(
+          'الإنترنت غير متصل — افتح الإنترنت ثم أعد المحاولة عشان يتسجل.',
+          'warning',
+          5000
+        );
+        return;
+      }
+      const nextQueue = queueRef.current.map((q) =>
+        q.requestId === requestId ? {...q, status: 'queued' as const, error: ''} : q
+      );
+      queueRef.current = nextQueue;
+      setMutationQueue(nextQueue);
+      await syncMutationQueue();
+    },
+    [showToast, syncMutationQueue]
+  );
+
+  const handleRemoveQueuedItem = useCallback(
+    (requestId: string) => {
+      const nextQueue = queueRef.current.filter((q) => q.requestId !== requestId);
+      queueRef.current = nextQueue;
+      setMutationQueue(nextQueue);
+      showToast('تم حذف العملية من قائمة المزامنة.', 'info');
+    },
+    [showToast]
+  );
 
   return (
     <div className="min-h-screen flex bg-[#F4F5F8] dark:bg-[#0D0A0B] text-[#1E1A18] dark:text-[#F5F2F0]">
@@ -2621,6 +2665,8 @@ function AppContent() {
             online={online}
             onDismissOffline={() => setDismissedOfflineSig(offlineSignature)}
             onSyncNow={handleSyncQueuedFromAnnouncement}
+            onRetryItem={handleRetryQueuedItem}
+            onRemoveItem={handleRemoveQueuedItem}
             showTripReminder={showTripReminder}
             todayDate={todayStr}
             lastTripInfo={lastRecordedTripInfo}
@@ -2689,6 +2735,8 @@ function AppContent() {
                   offlineItems={describedOfflineItems}
                   online={online}
                   onSyncQueueNow={handleSyncQueuedFromAnnouncement}
+                  onRetryQueueItem={handleRetryQueuedItem}
+                  onRemoveQueueItem={handleRemoveQueuedItem}
                   onOpenTab={handleOpenTab}
                   onOpenLogin={() => setView('auth')}
                 />

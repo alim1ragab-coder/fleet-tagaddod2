@@ -910,8 +910,9 @@ export function DispatchView({
     const fromTrim = stripEdgePunctuation(block.routeFrom);
     const toTrim = stripEdgePunctuation(block.routeTo);
     const isTwoWay = Boolean(fromTrim && toTrim);
-    const from = isTwoWay ? fromTrim : '';
-    const to = isTwoWay ? toTrim : fromTrim || toTrim;
+    const singleDestination = fromTrim || toTrim;
+    const from = isTwoWay ? fromTrim : singleDestination;
+    const to = isTwoWay ? toTrim : singleDestination;
     const cleanRepName = stripEdgePunctuation(block.repName);
     const effectiveRep = cleanRepName.length > 0;
     const rName = effectiveRep ? cleanRepName : '';
@@ -972,16 +973,17 @@ export function DispatchView({
       });
     }
 
-    if (from) recordFieldSuggestion('dispatch:from', from);
+    if (isTwoWay && fromTrim) recordFieldSuggestion('dispatch:from', fromTrim);
     if (to) recordFieldSuggestion('dispatch:to', to);
     if (dName) recordFieldSuggestion('dispatch:driver', dName);
 
-    if (from || to) {
+    if ((isTwoWay && fromTrim) || to) {
       setSavedRoutes((prev) => {
         const next = {
-          fromList: from
-            ? [from, ...prev.fromList.filter((x) => x !== from)].slice(0, 30)
-            : prev.fromList,
+          fromList:
+            isTwoWay && fromTrim
+              ? [fromTrim, ...prev.fromList.filter((x) => x !== fromTrim)].slice(0, 30)
+              : prev.fromList,
           toList: to ? [to, ...prev.toList.filter((x) => x !== to)].slice(0, 40) : prev.toList,
         };
         try {
@@ -1432,7 +1434,14 @@ export function DispatchView({
   };
 
   const handleRefillFromHistory = (item: DispatchHistoryItem) => {
-    const hasTwoRoutes = Boolean(item.routeFrom?.trim() && item.routeTo?.trim());
+    const rawFrom = String(item.routeFrom || '').trim();
+    const rawTo = String(item.routeTo || '').trim();
+    const hasTwoRoutes = Boolean(
+      rawFrom &&
+        rawTo &&
+        rawFrom !== '-' &&
+        normalizeFieldPart(rawFrom) !== normalizeFieldPart(rawTo)
+    );
     const cleanDrv = stripEdgePunctuation(item.driverName);
     const itemHasRep = Boolean(item.hasRep && (item.repName?.trim() || item.repPhone?.trim()));
 
@@ -1440,8 +1449,8 @@ export function DispatchView({
       id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       vehicleType: item.vehicleType || 'فنطاس',
       vehicleNumber: item.vehicleNumber || '',
-      routeFrom: hasTwoRoutes ? item.routeFrom || '' : item.routeTo || item.routeFrom || '',
-      routeTo: hasTwoRoutes ? item.routeTo || '' : '',
+      routeFrom: hasTwoRoutes ? rawFrom : rawTo || rawFrom,
+      routeTo: hasTwoRoutes ? rawTo : '',
       driverName: cleanDrv,
       driverPhone: formatPhoneWithLeadingZero(item.driverPhone),
       repName: itemHasRep ? stripEdgePunctuation(item.repName || '') : '',
