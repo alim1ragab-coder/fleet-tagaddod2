@@ -516,7 +516,13 @@ export function SmartSuggestionInput({
           {...rest}
           value={value}
           autoComplete="off"
-          onChange={(e) => onChangeValue(e.target.value)}
+          onChange={(e) => {
+            if (inlineDisplay === 'onFocus') setFocused(true);
+            onChangeValue(e.target.value);
+          }}
+          onClick={() => {
+            if (inlineDisplay === 'onFocus') setFocused(true);
+          }}
           onFocus={(e) => {
             setFocused(true);
             ctx?.registerFocus({
@@ -525,7 +531,10 @@ export function SmartSuggestionInput({
               label: suggestionLabel,
               value: e.currentTarget.value,
               items: rankedItems,
-              onSelect: (chosen) => onChangeValue(chosen),
+              onSelect: (chosen) => {
+                onChangeValue(chosen);
+                if (inlineDisplay === 'onFocus') setFocused(false);
+              },
               onDismiss: fieldKey ? handleDismissChip : undefined,
             });
             onFocus?.(e);
@@ -580,7 +589,13 @@ export function SmartSuggestionInput({
                 <button
                   type="button"
                   onPointerDown={(e) => e.preventDefault()}
-                  onClick={() => onChangeValue(item.label)}
+                  onClick={() => {
+                    onChangeValue(item.label);
+                    if (inlineDisplay === 'onFocus') {
+                      setFocused(false);
+                      ctx?.clearFocus(id);
+                    }
+                  }}
                   className="flex-1 min-w-0 px-2 sm:px-2.5 py-1.5 min-h-[34px] text-[11px] sm:text-xs font-extrabold truncate text-start"
                 >
                   {displayLabel}

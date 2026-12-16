@@ -210,6 +210,55 @@ function loadBasculeLedger(phone?: string): BasculeTollLedger {
   return EMPTY_BASCULE_LEDGER;
 }
 
+const NAV_STATE_STORAGE_KEY = 'tagaddod_last_nav_state_v1';
+const VALID_TABS: ReadonlySet<TabId> = new Set<TabId>([
+  'homeTab',
+  'analysisTab',
+  'dailyClosingTab',
+  'basculeTollsTab',
+  'newTripTab',
+  'extraDayTab',
+  'locationsTab',
+  'recordsTab',
+  'settlementTab',
+  'dispatchTab',
+  'adminTab',
+]);
+
+function loadSavedNavState(cachedUser: AppState['user']): {
+  view: 'app' | 'profile';
+  activeTab: TabId;
+  recordsSubView: RecordsSubView;
+} {
+  const fallback = {
+    view: 'app' as const,
+    activeTab: 'homeTab' as TabId,
+    recordsSubView: 'home' as RecordsSubView,
+  };
+  try {
+    const token = localStorage.getItem(APP_CONFIG.sessionKey);
+    if (!cachedUser || !token) return fallback;
+    const raw = localStorage.getItem(NAV_STATE_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    const savedTab = parsed?.activeTab as TabId;
+    let activeTab: TabId = VALID_TABS.has(savedTab) ? savedTab : 'homeTab';
+    if (
+      (activeTab === 'adminTab' || activeTab === 'dispatchTab') &&
+      cachedUser.role !== 'admin'
+    ) {
+      activeTab = 'homeTab';
+    }
+    const view: 'app' | 'profile' = parsed?.view === 'profile' ? 'profile' : 'app';
+    const subRaw = parsed?.recordsSubView;
+    const recordsSubView: RecordsSubView =
+      subRaw === 'trips' || subRaw === 'extra' || subRaw === 'home' ? subRaw : 'home';
+    return {view, activeTab, recordsSubView};
+  } catch {
+    return fallback;
+  }
+}
+
 function AppContent() {
   const formAssist = useFormAssist();
   const keyboardOpen = Boolean(formAssist?.keyboardOpen);
@@ -224,10 +273,11 @@ function AppContent() {
     return localStorage.getItem(APP_CONFIG.themeKey) === 'dark' ? 'dark' : 'light';
   });
 
-  const [view, setView] = useState<'app' | 'auth' | 'profile'>('app');
-  const [activeTab, setActiveTab] = useState<TabId>('homeTab');
+  const [initialNav] = useState(() => loadSavedNavState(state.user));
+  const [view, setView] = useState<'app' | 'auth' | 'profile'>(initialNav.view);
+  const [activeTab, setActiveTab] = useState<TabId>(initialNav.activeTab);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
-  const [recordsSubView, setRecordsSubView] = useState<RecordsSubView>('home');
+  const [recordsSubView, setRecordsSubView] = useState<RecordsSubView>(initialNav.recordsSubView);
   const [online, setOnline] = useState<boolean>(navigator.onLine);
 
   const [currentPage, setCurrentPage] = useState(1);
@@ -305,6 +355,26 @@ function AppContent() {
     stateRef.current = state;
     saveCachedStateSafe(state);
   }, [state]);
+
+  useEffect(() => {
+    try {
+      const hasValidSession = Boolean(
+        state.user && localStorage.getItem(APP_CONFIG.sessionKey)
+      );
+      if (!hasValidSession) {
+        localStorage.removeItem(NAV_STATE_STORAGE_KEY);
+        return;
+      }
+      if (view === 'app' || view === 'profile') {
+        localStorage.setItem(
+          NAV_STATE_STORAGE_KEY,
+          JSON.stringify({view, activeTab, recordsSubView})
+        );
+      }
+    } catch {
+      // Ignore storage quota failures
+    }
+  }, [state.user, view, activeTab, recordsSubView]);
 
   useEffect(() => {
     queueRef.current = mutationQueue;
@@ -566,7 +636,11 @@ function AppContent() {
             sessionToken() === requestToken
           ) {
             localStorage.removeItem(APP_CONFIG.sessionKey);
+            localStorage.removeItem(NAV_STATE_STORAGE_KEY);
             setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
+            setView('app');
+            setActiveTab('homeTab');
+            setRecordsSubView('home');
             showToast('انتهت الجلسة. سجل الدخول مرة أخرى.', 'warning', 6000);
           } else if (showMessage) {
             showToast(msg, 'error', 5000);
@@ -748,7 +822,11 @@ function AppContent() {
           if (isAuthExpired) {
             if (sessionToken() === token) {
               localStorage.removeItem(APP_CONFIG.sessionKey);
+              localStorage.removeItem(NAV_STATE_STORAGE_KEY);
               setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
+              setView('app');
+              setActiveTab('homeTab');
+              setRecordsSubView('home');
               showToast('انتهت الجلسة. سجل الدخول مرة أخرى وسيتم إرسال طلباتك المحفوظة تلقائياً.', 'warning', 7000);
             }
             break;
@@ -2346,9 +2424,11 @@ function AppContent() {
                         apiPost('logout', {}, sessionToken()).catch(() => {});
                       }
                       localStorage.removeItem(APP_CONFIG.sessionKey);
+                      localStorage.removeItem(NAV_STATE_STORAGE_KEY);
                       setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
                       setView('app');
                       setActiveTab('homeTab');
+                      setRecordsSubView('home');
                       showToast('تم تسجيل الخروج.', 'success');
                     }}
                     className="py-1.5 text-[11px] font-bold text-red-200 bg-red-500/20 hover:bg-red-500/30 rounded-lg"
@@ -2463,9 +2543,11 @@ function AppContent() {
                         apiPost('logout', {}, sessionToken()).catch(() => {});
                       }
                       localStorage.removeItem(APP_CONFIG.sessionKey);
+                      localStorage.removeItem(NAV_STATE_STORAGE_KEY);
                       setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
                       setView('app');
                       setActiveTab('homeTab');
+                      setRecordsSubView('home');
                       showToast('تم تسجيل الخروج.', 'success');
                     }}
                     className="min-h-[52px] min-w-[54px] px-2 py-1 rounded-2xl border-2 border-[#FDA4AF] dark:border-rose-800/80 bg-gradient-to-br from-[#FFF1F2] via-[#FFF8F9] to-[#FFE4E6] dark:from-[#291017] dark:to-[#34141F] text-red-900 dark:text-rose-200 flex flex-col items-center justify-center gap-0.5 shadow-xs active:scale-95 transition-transform"
@@ -2554,7 +2636,7 @@ function AppContent() {
           />
 
           {(view !== 'app' || activeTab !== 'homeTab') && (
-            <div className="mb-2.5 sm:mb-4 flex items-center justify-between gap-2">
+            <div className="mb-2.5 sm:mb-4">
               <button
                 type="button"
                 onClick={() => {

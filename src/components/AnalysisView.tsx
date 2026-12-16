@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {AlertCircle, MapPin, Share2, X} from 'lucide-react';
+import {AlertCircle, MapPin, RotateCcw, Share2, X} from 'lucide-react';
 import {LabSampleResult} from '../types';
 import {generateAndShareAnalysisImage} from '../utils/canvasShare';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
@@ -264,6 +264,11 @@ export function AnalysisView({
       setCalculatedResult(null);
       setValidationError(err);
       onToast(err, 'error', 5000);
+      if (!vehicleType.trim()) {
+        const el = document.getElementById('analysisVehicleInput');
+        el?.scrollIntoView({behavior: 'smooth', block: 'center'});
+        el?.focus();
+      }
       return;
     }
     recordFieldSuggestion('analysis:vehicleType', vehicleType.trim());
@@ -290,6 +295,11 @@ export function AnalysisView({
       setCalculatedResult(null);
       setValidationError(err);
       onToast(err, 'error', 5000);
+      if (!vehicleType.trim()) {
+        const el = document.getElementById('analysisVehicleInput');
+        el?.scrollIntoView({behavior: 'smooth', block: 'center'});
+        el?.focus();
+      }
       return;
     }
     if (!calculatedResult) {
@@ -382,6 +392,18 @@ export function AnalysisView({
           <div className="mx-auto w-3/4 h-px bg-[#DFC7CF] dark:bg-[#3D252D] mt-2.5" />
         </div>
 
+        {/* Clear Fields Button directly below heading and above client name */}
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => setConfirmClearOpen(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs sm:text-sm font-extrabold text-[#7D0F2E] dark:text-amber-400 bg-white dark:bg-[#110D0F] hover:bg-[#F7F1F3] dark:hover:bg-[#261F23] border border-[#DFC7CF] dark:border-[#3D252D] rounded-xl shadow-xs transition-colors active:scale-[0.98]"
+          >
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            <span>تفريغ الحقول</span>
+          </button>
+        </div>
+
         {/* Stacked Top Fields: اسم العميل + نوع العربية + الأحماض (%) */}
         <div className="space-y-3">
           <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
@@ -406,12 +428,18 @@ export function AnalysisView({
             <SmartSuggestionInput
               id="analysisVehicleInput"
               fieldKey="analysis:vehicleType"
+              required
+              inlineDisplay="onFocus"
               value={vehicleType}
               onChangeValue={(v) => updateDraftField('vehicleType', v)}
               suggestions={DEFAULT_VEHICLE_TYPES}
               suggestionLabel="نوع العربية"
-              placeholder="اختر نوع العربية أو اكتب نوعًا جديدًا"
-              className="w-full px-4 py-3 pe-10 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+              placeholder="اضغط لاختيار نوع العربية أو اكتب نوعًا جديدًا"
+              className={`w-full px-4 py-3 pe-10 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] bg-white dark:bg-[#110D0F] rounded-2xl focus:outline-none focus:ring-2 ${
+                validationError && !vehicleType.trim()
+                  ? 'border-2 border-red-500 focus:ring-red-500/25'
+                  : 'border border-[#E5E1E6] dark:border-[#30262A] focus:ring-[#7D0F2E]/25'
+              }`}
             />
           </div>
 
@@ -572,14 +600,6 @@ export function AnalysisView({
           >
             <Share2 className="w-4 h-4" />
             <span>{shareBusy ? 'جاري تجهيز الصورة...' : 'مشاركة صورة التحليل'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setConfirmClearOpen(true)}
-            className="px-6 py-2.5 text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] bg-[#F6F5F8] dark:bg-[#261F23] hover:bg-[#EAE8EE] dark:hover:bg-[#32292E] border border-[#DEDAE0] dark:border-[#3A3035] rounded-2xl transition-colors"
-          >
-            تفريغ الحقول
           </button>
         </div>
 

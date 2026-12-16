@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Plus, Share2, Trash2} from 'lucide-react';
 import {Account, QueuedMutation, Settlement, SettlementExpense} from '../types';
 import {generateAndShareSettlementImage} from '../utils/canvasShare';
@@ -38,6 +38,51 @@ interface DraftExpenseRow {
   gratuity: string;
 }
 
+const SETTLEMENT_DRAFT_STORAGE_KEY = 'tagaddod_settlement_draft_v1';
+
+interface SettlementDraftState {
+  date: string;
+  repPhone: string;
+  receivedToday: string;
+  priorBalance: string;
+  rows: DraftExpenseRow[];
+}
+
+function loadSettlementDraft(defaultPhone: string): SettlementDraftState {
+  const defaults: SettlementDraftState = {
+    date: getTodayDateString(),
+    repPhone: defaultPhone,
+    receivedToday: '0',
+    priorBalance: '0',
+    rows: [{id: 'row-1', name: '', amount: '', gratuity: ''}],
+  };
+  try {
+    const raw = localStorage.getItem(SETTLEMENT_DRAFT_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    const rows: DraftExpenseRow[] = Array.isArray(parsed.rows)
+      ? parsed.rows
+          .filter((r: any) => r && typeof r === 'object')
+          .map((r: any, idx: number) => ({
+            id: typeof r.id === 'string' && r.id ? r.id : `row-${Date.now()}-${idx}`,
+            name: typeof r.name === 'string' ? r.name : '',
+            amount: typeof r.amount === 'string' ? r.amount : '',
+            gratuity: typeof r.gratuity === 'string' ? r.gratuity : '',
+          }))
+      : [];
+    return {
+      date: typeof parsed.date === 'string' && parsed.date ? parsed.date : defaults.date,
+      repPhone: typeof parsed.repPhone === 'string' && parsed.repPhone ? parsed.repPhone : defaultPhone,
+      receivedToday: typeof parsed.receivedToday === 'string' ? parsed.receivedToday : '0',
+      priorBalance: typeof parsed.priorBalance === 'string' ? parsed.priorBalance : '0',
+      rows: rows.length > 0 ? rows : defaults.rows,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
 export function SettlementView({
   user,
   isAdmin,
@@ -51,14 +96,37 @@ export function SettlementView({
   onToast,
 }: SettlementViewProps) {
   const settlementReps = isAdmin ? accounts.filter((a) => a.role === 'rep') : [user];
-  const [date, setDate] = useState(getTodayDateString);
-  const [repPhone, setRepPhone] = useState(settlementReps[0]?.phone || user.phone);
-  const [receivedToday, setReceivedToday] = useState('0');
-  const [priorBalance, setPriorBalance] = useState('0');
-  const [rows, setRows] = useState<DraftExpenseRow[]>([
-    {id: 'row-1', name: '', amount: '', gratuity: ''},
-  ]);
+  const defaultRepPhone = settlementReps[0]?.phone || user.phone;
+  const [initialDraft] = useState<SettlementDraftState>(() =>
+    loadSettlementDraft(defaultRepPhone)
+  );
+  const [date, setDate] = useState(initialDraft.date);
+  const [repPhone, setRepPhone] = useState(isAdmin ? initialDraft.repPhone : user.phone);
+  const [receivedToday, setReceivedToday] = useState(initialDraft.receivedToday);
+  const [priorBalance, setPriorBalance] = useState(initialDraft.priorBalance);
+  const [rows, setRows] = useState<DraftExpenseRow[]>(initialDraft.rows);
   const [shareBusy, setShareBusy] = useState(false);
+  const isFirstDraftRenderRef = useRef(true);
+  const skipNextDraftPersistRef = useRef(false);
+
+  useEffect(() => {
+    if (isFirstDraftRenderRef.current) {
+      isFirstDraftRenderRef.current = false;
+      return;
+    }
+    if (skipNextDraftPersistRef.current) {
+      skipNextDraftPersistRef.current = false;
+      return;
+    }
+    try {
+      localStorage.setItem(
+        SETTLEMENT_DRAFT_STORAGE_KEY,
+        JSON.stringify({date, repPhone, receivedToday, priorBalance, rows})
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [date, repPhone, receivedToday, priorBalance, rows]);
 
   const receivedNum = Math.max(0, Number(receivedToday || 0) || 0);
   const priorNum = Math.max(0, Number(priorBalance || 0) || 0);
@@ -129,6 +197,12 @@ export function SettlementView({
         payload.expenses.forEach((exp) => {
           if (exp.name.trim()) recordFieldSuggestion('settlement:label', exp.name.trim());
         });
+        skipNextDraftPersistRef.current = true;
+        try {
+          localStorage.removeItem(SETTLEMENT_DRAFT_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors
+        }
         setReceivedToday('0');
         setPriorBalance('0');
         setRows([{id: `row-${Date.now()}`, name: '', amount: '', gratuity: ''}]);

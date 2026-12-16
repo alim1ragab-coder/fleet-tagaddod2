@@ -1,12 +1,14 @@
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
-  BookmarkPlus,
   Check,
-  Copy,
+  CheckCircle2,
   History,
   MapPin,
+  Pencil,
   Phone,
+  Plus,
   RotateCcw,
   Search,
   Share2,
@@ -20,11 +22,7 @@ import {Account, DispatchHistoryItem, DispatchVehicleMapping} from '../types';
 import {SharePayload, triggerUniversalShare} from '../utils/shareHelper';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
 import {DispatchSendIcon} from './FleetIcons';
-import {
-  handleFormEnterAsNext,
-  handleFormFocusCapture,
-  SmartSuggestionInput,
-} from './FormAssist';
+import {handleFormEnterAsNext, handleFormFocusCapture} from './FormAssist';
 import {ShareAppModal} from './ShareAppModal';
 
 const VEHICLES_STORAGE_KEY = 'tagaddod_dispatch_vehicles_v1';
@@ -32,6 +30,22 @@ const DISMISSED_VEHICLES_KEY = 'tagaddod_dismissed_dispatch_vehicles_v1';
 const DRIVERS_STORAGE_KEY = 'tagaddod_dispatch_drivers_v1';
 const ROUTES_STORAGE_KEY = 'tagaddod_dispatch_routes_v1';
 const HISTORY_STORAGE_KEY = 'tagaddod_dispatch_history_v1';
+const DISPATCH_BLOCKS_STORAGE_KEY = 'tagaddod_dispatch_blocks_v1';
+const VEHICLE_TYPES_STORAGE_KEY = 'tagaddod_dispatch_vehicle_types_v1';
+
+interface DispatchBlock {
+  id: string;
+  vehicleType: string;
+  vehicleNumber: string;
+  driverName: string;
+  driverPhone: string;
+  repName: string;
+  repPhone: string;
+  routeFrom: string;
+  routeTo: string;
+  shared: boolean;
+  sharedAt?: string;
+}
 
 interface SavedDriverMapping {
   driverName: string;
@@ -41,8 +55,49 @@ interface SavedDriverMapping {
 
 const VEHICLE_TYPES = ['فنطاس', 'دبابة', 'جامبو', 'نقل'];
 
+function loadCustomVehicleTypes(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(VEHICLE_TYPES_STORAGE_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    const defaultSet = new Set(VEHICLE_TYPES.map((t) => t.trim()));
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of raw) {
+      const clean = String(item || '')
+        .trim()
+        .replace(/\s+/g, ' ');
+      if (!clean || defaultSet.has(clean) || seen.has(clean)) continue;
+      seen.add(clean);
+      out.push(clean);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 const DEFAULT_FROM_ROUTES = ['مخزن الأشراف', 'مخزن طنطا', 'مخزن الإسكندرية'];
 const DEFAULT_TO_ROUTES = ['طنطا والعودة', 'الإسكندرية والعودة', 'المنصورة والعودة'];
+
+function createEmptyBlock(seed?: string): DispatchBlock {
+  const unique = seed || `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  return {
+    id: `blk_${unique}`,
+    vehicleType: 'فنطاس',
+    vehicleNumber: '',
+    driverName: '',
+    driverPhone: '',
+    repName: '',
+    repPhone: '',
+    routeFrom: '',
+    routeTo: '',
+    shared: false,
+  };
+}
+
+function createInitialTwoBlocks(): DispatchBlock[] {
+  return [createEmptyBlock('init_1'), createEmptyBlock('init_2')];
+}
 
 function normalizeFieldPart(val: string): string {
   return String(val || '')
@@ -51,16 +106,26 @@ function normalizeFieldPart(val: string): string {
     .toLocaleLowerCase('ar-EG');
 }
 
+function stripEdgePunctuation(val: string): string {
+  return String(val || '')
+    .trim()
+    .replace(/^[.\-–—،,:;!?/\\|'"()]+|[.\-–—،,:;!?/\\|'"()]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function normalizeSearchText(val: string): string {
   return String(val || '')
     .trim()
+    .replace(/[.\-–—،,:;!?/\\|'"()]+/g, ' ')
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-    .replace(/[\u064B-\u065F\u0670]/g, '')
-    .replace(/[أإآ]/g, 'ا')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
     .replace(/ى/g, 'ي')
     .replace(/ة/g, 'ه')
     .replace(/\s+/g, ' ')
+    .trim()
     .toLocaleLowerCase('ar-EG');
 }
 
@@ -80,6 +145,168 @@ function formatPhoneWithLeadingZero(raw: string): string {
     return `0${digits}`;
   }
   return digits;
+}
+
+interface DispatchAutocompleteOption {
+  value: string;
+  subtitle?: string;
+}
+
+interface DispatchAutocompleteInputProps {
+  id: string;
+  value: string;
+  onChangeValue: (val: string) => void;
+  onSelectOption?: (val: string) => void;
+  options: DispatchAutocompleteOption[];
+  placeholder?: string;
+  className?: string;
+  required?: boolean;
+  stackedLayout?: boolean;
+}
+
+function DispatchAutocompleteInput({
+  id,
+  value,
+  onChangeValue,
+  onSelectOption,
+  options,
+  placeholder,
+  className = '',
+  required = false,
+  stackedLayout = false,
+}: DispatchAutocompleteInputProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const matches = useMemo(() => {
+    const q = normalizeSearchText(value);
+    if (!q) return [];
+    const qTokens = q.split(' ').filter(Boolean);
+    const seen = new Set<string>();
+    const ranked: {opt: DispatchAutocompleteOption; rank: number}[] = [];
+
+    for (const opt of options) {
+      const clean = opt.value.trim();
+      const norm = normalizeSearchText(clean);
+      if (!norm || seen.has(norm)) continue;
+      seen.add(norm);
+
+      let rank = -1;
+      if (norm.startsWith(q)) {
+        rank = 0;
+      } else if (norm.split(' ').some((w) => w.startsWith(q))) {
+        rank = 1;
+      } else if (norm.includes(q)) {
+        rank = 2;
+      } else if (qTokens.length >= 2 && qTokens.every((t) => norm.includes(t))) {
+        rank = 3;
+      }
+
+      if (rank !== -1) {
+        ranked.push({opt: {...opt, value: clean}, rank});
+      }
+    }
+
+    ranked.sort((a, b) => a.rank - b.rank || a.opt.value.localeCompare(b.opt.value, 'ar'));
+    return ranked.slice(0, 8).map((r) => r.opt);
+  }, [value, options]);
+
+  const showDropdown = menuOpen && value.trim().length > 0 && matches.length > 0;
+
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        type="text"
+        autoComplete="off"
+        required={required}
+        value={value}
+        onChange={(e) => {
+          const next = e.target.value;
+          onChangeValue(next);
+          setMenuOpen(next.trim().length > 0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            setMenuOpen(false);
+          }
+        }}
+        onBlur={() => {
+          window.setTimeout(() => setMenuOpen(false), 160);
+        }}
+        placeholder={placeholder}
+        className={className}
+      />
+
+      {value.trim().length > 0 && (
+        <button
+          type="button"
+          tabIndex={-1}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => {
+            onChangeValue('');
+            setMenuOpen(false);
+          }}
+          aria-label="مسح النص"
+          className="absolute top-1/2 -translate-y-1/2 end-2 w-7 h-7 rounded-lg text-[#857A72] hover:text-[#6b102e] dark:text-[#A89E96] dark:hover:text-amber-300 flex items-center justify-center transition-colors"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      )}
+
+      {showDropdown && (
+        <div
+          role="listbox"
+          aria-labelledby={id}
+          className={`absolute start-0 top-full mt-1 z-30 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-[#1A1417] border-2 border-[#6b102e]/60 dark:border-amber-400/60 shadow-lg divide-y divide-[#EFEAE3] dark:divide-[#2C2428] ${
+            stackedLayout ? 'min-w-full w-max max-w-[min(280px,84vw)]' : 'end-0'
+          }`}
+        >
+          {matches.map((item) => (
+            <button
+              key={normalizeSearchText(item.value)}
+              type="button"
+              role="option"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (onSelectOption) {
+                  onSelectOption(item.value);
+                } else {
+                  onChangeValue(item.value);
+                }
+                setMenuOpen(false);
+              }}
+              className={
+                stackedLayout
+                  ? 'w-full px-3 py-2.5 min-h-[48px] text-start hover:bg-[#FDF2F6] dark:hover:bg-[#2A141D] active:bg-[#FCE7EE] flex flex-col items-start gap-0.5 transition-colors'
+                  : 'w-full px-3 py-2.5 min-h-[40px] text-start hover:bg-[#FDF2F6] dark:hover:bg-[#2A141D] active:bg-[#FCE7EE] flex items-center justify-between gap-2 transition-colors'
+              }
+            >
+              <span
+                className={
+                  stackedLayout
+                    ? 'w-full text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] whitespace-normal break-words leading-snug'
+                    : 'text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate'
+                }
+              >
+                {item.value}
+              </span>
+              {item.subtitle && (
+                <span
+                  className={
+                    stackedLayout
+                      ? 'w-full text-[11px] sm:text-xs font-bold text-[#6b102e] dark:text-amber-300 font-mono-tabular whitespace-normal break-words leading-tight'
+                      : 'text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96] shrink-0 font-mono-tabular'
+                  }
+                >
+                  {item.subtitle}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function buildDispatchSignature(parts: {
@@ -104,6 +331,49 @@ function buildDispatchSignature(parts: {
     parts.hasRep ? normalizeFieldPart(parts.repName) : '',
     parts.hasRep ? normalizeFieldPart(parts.repPhone) : '',
   ].join('|');
+}
+
+function buildBlockMessage(block: DispatchBlock): string {
+  const typePart = block.vehicleType.trim() ? `${block.vehicleType.trim()} ` : '';
+  const platePart = block.vehicleNumber.trim();
+  const fromTrim = stripEdgePunctuation(block.routeFrom);
+  const toTrim = stripEdgePunctuation(block.routeTo);
+  const driverPart = stripEdgePunctuation(block.driverName);
+  const finalDriverPhone = formatPhoneWithLeadingZero(block.driverPhone);
+  const repPart = stripEdgePunctuation(block.repName);
+  const finalRepPhone = formatPhoneWithLeadingZero(block.repPhone);
+
+  const isTwoWay = Boolean(fromTrim && toTrim);
+  const lines = [
+    platePart ? `تحرك ${typePart}رقم ${platePart}` : `تحرك ${typePart}رقم`,
+  ];
+
+  if (isTwoWay) {
+    lines.push(`من ${fromTrim} إلى ${toTrim}`);
+  } else if (fromTrim || toTrim) {
+    lines.push(fromTrim || toTrim);
+  }
+
+  lines.push(driverPart ? `سائق: ${driverPart}` : 'سائق:');
+  lines.push(finalDriverPhone ? `هاتف: ${finalDriverPhone}` : 'هاتف:');
+
+  if (repPart) {
+    lines.push(`مندوب: ${repPart}`);
+    lines.push(finalRepPhone ? `هاتف: ${finalRepPhone}` : 'هاتف:');
+  }
+
+  return lines.join('\n');
+}
+
+function blockHasAnyInput(block: DispatchBlock): boolean {
+  return Boolean(
+    block.vehicleNumber.trim() ||
+      block.driverName.trim() ||
+      block.driverPhone.trim() ||
+      block.routeFrom.trim() ||
+      block.routeTo.trim() ||
+      block.repName.trim()
+  );
 }
 
 function loadSavedVehicles(): DispatchVehicleMapping[] {
@@ -175,6 +445,36 @@ function loadDispatchHistory(): DispatchHistoryItem[] {
   }
 }
 
+function loadSavedDispatchBlocks(): DispatchBlock[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DISPATCH_BLOCKS_STORAGE_KEY) || 'null');
+    if (Array.isArray(raw) && raw.length > 0) {
+      return raw.map((item, idx) => ({
+        id: typeof item?.id === 'string' && item.id ? item.id : `blk_restored_${idx}`,
+        vehicleType: typeof item?.vehicleType === 'string' ? item.vehicleType : 'فنطاس',
+        vehicleNumber: typeof item?.vehicleNumber === 'string' ? item.vehicleNumber : '',
+        driverName: typeof item?.driverName === 'string' ? item.driverName : '',
+        driverPhone:
+          typeof item?.driverPhone === 'string'
+            ? formatPhoneWithLeadingZero(item.driverPhone)
+            : '',
+        repName: typeof item?.repName === 'string' ? item.repName : '',
+        repPhone:
+          typeof item?.repPhone === 'string'
+            ? formatPhoneWithLeadingZero(item.repPhone)
+            : '',
+        routeFrom: typeof item?.routeFrom === 'string' ? item.routeFrom : '',
+        routeTo: typeof item?.routeTo === 'string' ? item.routeTo : '',
+        shared: Boolean(item?.shared),
+        sharedAt: typeof item?.sharedAt === 'string' ? item.sharedAt : undefined,
+      }));
+    }
+  } catch {
+    // Ignore parse failure
+  }
+  return createInitialTwoBlocks();
+}
+
 interface DispatchViewProps {
   accounts: Account[];
   savedClients: string[];
@@ -201,27 +501,48 @@ export function DispatchView({
   onToast,
 }: DispatchViewProps) {
   const [savedVehicles, setSavedVehicles] = useState<DispatchVehicleMapping[]>(loadSavedVehicles);
-  const [dismissedVehicleKeys, setDismissedVehicleKeys] = useState<string[]>(loadDismissedVehicleKeys);
-  const [savedDrivers, setSavedDrivers] = useState<Record<string, SavedDriverMapping>>(loadSavedDrivers);
+  const [dismissedVehicleKeys, setDismissedVehicleKeys] =
+    useState<string[]>(loadDismissedVehicleKeys);
+  const [savedDrivers, setSavedDrivers] =
+    useState<Record<string, SavedDriverMapping>>(loadSavedDrivers);
   const [savedRoutes, setSavedRoutes] = useState<{fromList: string[]; toList: string[]}>(
     loadSavedRoutes
   );
   const [history, setHistory] = useState<DispatchHistoryItem[]>(loadDispatchHistory);
+  const [blocks, setBlocks] = useState<DispatchBlock[]>(loadSavedDispatchBlocks);
 
-  const [vehicleType, setVehicleType] = useState('فنطاس');
-  const [vehicleNumber, setVehicleNumber] = useState('');
-  const [routeFrom, setRouteFrom] = useState('مخزن الأشراف');
-  const [routeTo, setRouteTo] = useState('');
-  const [driverName, setDriverName] = useState('');
-  const [driverPhone, setDriverPhone] = useState('');
-  const [hasRep, setHasRep] = useState(true);
-  const [repName, setRepName] = useState('');
-  const [repPhone, setRepPhone] = useState('');
   const [dispatchSearch, setDispatchSearch] = useState('');
   const [showSavedOperations, setShowSavedOperations] = useState(false);
-  const [messageFormat, setMessageFormat] = useState<'standard' | 'compact'>('standard');
-  const [copied, setCopied] = useState(false);
   const [shareModalPayload, setShareModalPayload] = useState<SharePayload | null>(null);
+  const [duplicateConfirmBlockId, setDuplicateConfirmBlockId] = useState<string | null>(null);
+
+  // Add / Edit Vehicle Modal state
+  const [customVehicleTypes, setCustomVehicleTypes] = useState<string[]>(loadCustomVehicleTypes);
+  const [customVehicleTypeInput, setCustomVehicleTypeInput] = useState('');
+  const [editingCustomTypeOriginal, setEditingCustomTypeOriginal] = useState<string | null>(null);
+  const [addVehicleModalOpen, setAddVehicleModalOpen] = useState(false);
+  const [editingVehicleOriginalKey, setEditingVehicleOriginalKey] = useState<string | null>(null);
+  const [editingVehicleSourceBlockId, setEditingVehicleSourceBlockId] = useState<string | null>(null);
+  const [newVehicleType, setNewVehicleType] = useState('فنطاس');
+  const [newVehicleNumber, setNewVehicleNumber] = useState('');
+  const [newVehicleDriverName, setNewVehicleDriverName] = useState('');
+  const [newVehicleDriverPhone, setNewVehicleDriverPhone] = useState('');
+
+  const allVehicleTypes = useMemo(
+    () => [...VEHICLE_TYPES, ...customVehicleTypes],
+    [customVehicleTypes]
+  );
+
+  // Track which block ids were auto-filled by a registered driver so editing away clears stale auto-filled data
+  const autoFilledDriverByBlockRef = useRef<Map<string, string | null>>(new Map());
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DISPATCH_BLOCKS_STORAGE_KEY, JSON.stringify(blocks));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [blocks]);
 
   const mergedHistory = useMemo(() => {
     const byId = new Set<string>();
@@ -288,14 +609,19 @@ export function DispatchView({
     return list;
   }, [savedVehicles, mergedHistory, dismissedVehicleKeys]);
 
-  const vehicleNumbersList = useMemo(
-    () =>
-      [
-        ...linkedVehicles.map((v) => v.vehicleNumber),
-        ...mergedHistory.map((h) => h.vehicleNumber),
-      ].filter(Boolean),
-    [linkedVehicles, mergedHistory]
-  );
+  const normalizedClientsSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const client of savedClients) {
+      const norm = normalizeSearchText(client);
+      if (norm) set.add(norm);
+    }
+    return set;
+  }, [savedClients]);
+
+  const isClientName = (val: string): boolean => {
+    const norm = normalizeSearchText(val);
+    return Boolean(norm && normalizedClientsSet.has(norm));
+  };
 
   const fromSuggestions = useMemo(
     () =>
@@ -304,8 +630,8 @@ export function DispatchView({
         ...savedRoutes.fromList,
         ...DEFAULT_FROM_ROUTES,
         ...savedPlaces,
-      ].filter(Boolean),
-    [mergedHistory, savedRoutes.fromList, savedPlaces]
+      ].filter((place) => Boolean(place) && !isClientName(place)),
+    [mergedHistory, savedRoutes.fromList, savedPlaces, normalizedClientsSet]
   );
 
   const toSuggestions = useMemo(
@@ -315,141 +641,281 @@ export function DispatchView({
         ...savedRoutes.toList,
         ...DEFAULT_TO_ROUTES,
         ...savedPlaces,
-        ...savedClients,
-      ].filter(Boolean),
-    [mergedHistory, savedRoutes.toList, savedPlaces, savedClients]
+      ].filter((place) => Boolean(place) && !isClientName(place)),
+    [mergedHistory, savedRoutes.toList, savedPlaces, normalizedClientsSet]
   );
 
-  const driverNameSuggestions = useMemo(
+  const registeredDriverRecords = useMemo(() => {
+    interface DriverRec {
+      name: string;
+      norm: string;
+      words: string[];
+      sortedKey: string;
+      phone: string;
+      vehicleNumber: string;
+      vehicleType: string;
+    }
+    const map = new Map<string, DriverRec>();
+    const addRec = (
+      rawName: string,
+      rawPhone?: string,
+      rawPlate?: string,
+      rawType?: string
+    ) => {
+      const name = stripEdgePunctuation(rawName);
+      const norm = normalizeSearchText(name);
+      if (!norm || normalizedClientsSet.has(norm)) return;
+      const words = norm.split(' ').filter(Boolean);
+      const sortedKey = [...words].sort().join('|');
+      const existing = map.get(norm);
+      const phone = existing?.phone || formatPhoneWithLeadingZero(rawPhone || '');
+      const vehicleNumber = existing?.vehicleNumber || String(rawPlate || '').trim();
+      const vehicleType = existing?.vehicleType || String(rawType || '').trim();
+      map.set(norm, {
+        name: existing?.name || name,
+        norm,
+        words,
+        sortedKey,
+        phone,
+        vehicleNumber,
+        vehicleType,
+      });
+    };
+    linkedVehicles.forEach((v) =>
+      addRec(v.driverName, v.driverPhone, v.vehicleNumber, v.vehicleType)
+    );
+    Object.values(savedDrivers).forEach((d) => addRec(d.driverName, d.driverPhone));
+    savedVehicles.forEach((v) =>
+      addRec(v.driverName, v.driverPhone, v.vehicleNumber, v.vehicleType)
+    );
+    mergedHistory.forEach((h) =>
+      addRec(h.driverName, h.driverPhone, h.vehicleNumber, h.vehicleType)
+    );
+    return map;
+  }, [linkedVehicles, savedDrivers, savedVehicles, mergedHistory, normalizedClientsSet]);
+
+  const driverAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
     () =>
-      [
-        ...Object.values(savedDrivers).map((d) => d.driverName),
-        ...mergedHistory.map((h) => h.driverName),
-        ...savedVehicles.map((v) => v.driverName),
-      ].filter(Boolean),
-    [savedDrivers, mergedHistory, savedVehicles]
+      [...registeredDriverRecords.values()]
+        .filter((d) => !normalizedClientsSet.has(d.norm))
+        .map((d) => ({
+          value: d.name,
+          subtitle: d.vehicleNumber
+            ? `${d.vehicleType ? `${d.vehicleType} ` : ''}${d.vehicleNumber}`
+            : d.phone || undefined,
+        })),
+    [registeredDriverRecords, normalizedClientsSet]
   );
+
+  const vehicleAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
+    () =>
+      linkedVehicles.map((v) => ({
+        value: v.vehicleNumber,
+        subtitle: v.driverName
+          ? `${v.driverName}${v.vehicleType ? ` · ${v.vehicleType}` : ''}`
+          : v.vehicleType || undefined,
+      })),
+    [linkedVehicles]
+  );
+
+  const repAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
+    () =>
+      repsList
+        .filter((r) => !isClientName(r.name))
+        .map((r) => ({
+          value: stripEdgePunctuation(r.name),
+          subtitle: formatPhoneWithLeadingZero(r.phone) || undefined,
+        })),
+    [repsList, normalizedClientsSet]
+  );
+
+  const fromAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
+    () =>
+      [...fromSuggestions, ...toSuggestions, ...savedPlaces]
+        .filter((place) => Boolean(place) && !isClientName(place))
+        .map((place) => ({value: place})),
+    [fromSuggestions, toSuggestions, savedPlaces, normalizedClientsSet]
+  );
+
+  const toAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
+    () =>
+      [...toSuggestions, ...fromSuggestions, ...savedPlaces]
+        .filter((place) => Boolean(place) && !isClientName(place))
+        .map((place) => ({value: place})),
+    [toSuggestions, fromSuggestions, savedPlaces, normalizedClientsSet]
+  );
+
+  const findRegisteredDriver = (name: string) => {
+    const norm = normalizeSearchText(name);
+    if (!norm) return null;
+    const exact = registeredDriverRecords.get(norm);
+    if (exact) return exact;
+    const words = norm.split(' ').filter(Boolean);
+    if (words.length >= 2) {
+      const sortedKey = [...words].sort().join('|');
+      for (const rec of registeredDriverRecords.values()) {
+        if (rec.words.length >= 2 && rec.sortedKey === sortedKey) {
+          return rec;
+        }
+      }
+    }
+    return null;
+  };
 
   const findDriverPhoneByName = (name: string): string => {
-    const key = normalizeFieldPart(name);
-    if (!key) return '';
-    const fromDrivers = savedDrivers[key]?.driverPhone;
-    if (fromDrivers) return formatPhoneWithLeadingZero(fromDrivers);
-    const fromVehicles = savedVehicles.find(
-      (v) => normalizeFieldPart(v.driverName) === key && v.driverPhone.trim()
-    )?.driverPhone;
-    if (fromVehicles) return formatPhoneWithLeadingZero(fromVehicles);
-    const fromHistory = mergedHistory.find(
-      (h) => normalizeFieldPart(h.driverName) === key && h.driverPhone.trim()
-    )?.driverPhone;
-    return fromHistory ? formatPhoneWithLeadingZero(fromHistory) : '';
+    return findRegisteredDriver(name)?.phone || '';
   };
 
-  const matchedVehicle = useMemo(() => {
-    const key = normalizeVehicleKey(vehicleNumber);
-    if (!key) return null;
-    return linkedVehicles.find((v) => normalizeVehicleKey(v.vehicleNumber) === key) || null;
-  }, [vehicleNumber, linkedVehicles]);
+  const findRegisteredRep = (name: string) => {
+    const norm = normalizeSearchText(name);
+    if (!norm) return null;
+    const exact = repsList.find((r) => normalizeSearchText(r.name) === norm);
+    if (exact) return exact;
+    const words = norm.split(' ').filter(Boolean);
+    if (words.length >= 2) {
+      const sortedKey = [...words].sort().join('|');
+      return (
+        repsList.find((r) => {
+          const rWords = normalizeSearchText(r.name).split(' ').filter(Boolean);
+          return rWords.length >= 2 && [...rWords].sort().join('|') === sortedKey;
+        }) || null
+      );
+    }
+    return null;
+  };
 
-  const handleVehicleNumberChange = (nextVal: string) => {
-    setVehicleNumber(nextVal);
-    const key = normalizeVehicleKey(nextVal);
-    if (!key) return;
-    const found = linkedVehicles.find((v) => normalizeVehicleKey(v.vehicleNumber) === key);
-    if (found) {
-      if (found.vehicleType) setVehicleType(found.vehicleType);
-      setDriverName(found.driverName);
+  const updateBlock = (blockId: string, updater: (prev: DispatchBlock) => DispatchBlock) => {
+    setBlocks((prev) => prev.map((b) => (b.id === blockId ? updater(b) : b)));
+  };
+
+  const handleBlockVehicleNumberChange = (blockId: string, nextPlate: string) => {
+    const key = normalizeVehicleKey(nextPlate);
+    const found = key
+      ? linkedVehicles.find((v) => normalizeVehicleKey(v.vehicleNumber) === key)
+      : undefined;
+
+    updateBlock(blockId, (b) => {
+      if (!found) {
+        return {...b, vehicleNumber: nextPlate};
+      }
+      const cleanDrv = stripEdgePunctuation(found.driverName);
+      autoFilledDriverByBlockRef.current.set(blockId, normalizeSearchText(cleanDrv) || null);
       const preferredPhone =
-        findDriverPhoneByName(found.driverName) ||
-        formatPhoneWithLeadingZero(found.driverPhone);
-      setDriverPhone(preferredPhone);
-    }
+        findDriverPhoneByName(cleanDrv) || formatPhoneWithLeadingZero(found.driverPhone);
+      return {
+        ...b,
+        vehicleNumber: found.vehicleNumber || nextPlate,
+        vehicleType: found.vehicleType || b.vehicleType,
+        driverName: cleanDrv,
+        driverPhone: preferredPhone,
+      };
+    });
   };
 
-  const handleDriverNameChange = (nextName: string) => {
-    setDriverName(nextName);
-    const matchedPhone = findDriverPhoneByName(nextName);
-    if (matchedPhone) {
-      setDriverPhone(matchedPhone);
-    }
-  };
+  const handleBlockDriverNameChange = (
+    blockId: string,
+    nextName: string,
+    updateCanonicalName = true
+  ) => {
+    const rec = findRegisteredDriver(nextName);
+    const prevAutoNorm = autoFilledDriverByBlockRef.current.get(blockId) ?? null;
 
-  const handleRepNameChange = (nextName: string) => {
-    setRepName(nextName);
-    const clean = nextName.trim();
-    if (!clean) return;
-    const found = repsList.find((r) => r.name.trim() === clean);
-    if (found) {
-      setRepPhone(formatPhoneWithLeadingZero(found.phone));
-    }
-  };
-
-  const buildComposedMessage = (dPhoneOverride?: string, rPhoneOverride?: string) => {
-    const typePart = vehicleType.trim() ? `${vehicleType.trim()} ` : '';
-    const platePart = vehicleNumber.trim() || '---';
-    const fromPart = routeFrom.trim() || '---';
-    const toPart = routeTo.trim() || '---';
-    const finalDriverPhone = formatPhoneWithLeadingZero(dPhoneOverride ?? driverPhone);
-    const finalRepPhone = formatPhoneWithLeadingZero(rPhoneOverride ?? repPhone);
-
-    if (messageFormat === 'compact') {
-      const lines = [
-        `تحرك ${typePart}رقم ${platePart}`,
-        toPart,
-        `سائق ${driverName.trim() || '---'}`,
-        `هاتف ${finalDriverPhone || '---'}`,
-      ];
-
-      if (hasRep) {
-        lines.push(`مندوب ${repName.trim() || '---'}`);
-        lines.push(`هاتف ${finalRepPhone || '---'}`);
+    updateBlock(blockId, (b) => {
+      if (!rec) {
+        if (prevAutoNorm !== null) {
+          autoFilledDriverByBlockRef.current.set(blockId, null);
+          return {
+            ...b,
+            driverName: nextName,
+            vehicleNumber: '',
+            driverPhone: '',
+          };
+        }
+        return {...b, driverName: nextName};
       }
 
-      return lines.join('\n');
-    }
-
-    const lines = [
-      `تحرك ${typePart}رقم ${platePart} من ${fromPart} إلى ${toPart}`,
-      `سائق : ${driverName.trim() || '---'}`,
-      `هاتف : ${finalDriverPhone || '---'}`,
-    ];
-
-    if (hasRep) {
-      lines.push(`مندوب : ${repName.trim() || '---'}`);
-      lines.push(`هاتف : ${finalRepPhone || '---'}`);
-    }
-
-    return lines.join('\n');
+      autoFilledDriverByBlockRef.current.set(blockId, rec.norm);
+      return {
+        ...b,
+        driverName: updateCanonicalName ? rec.name : stripEdgePunctuation(nextName),
+        driverPhone: rec.phone || '',
+        vehicleNumber: rec.vehicleNumber || '',
+        vehicleType: rec.vehicleType || b.vehicleType,
+      };
+    });
   };
 
-  const composedMessage = useMemo(
-    () => buildComposedMessage(),
-    [
-      vehicleType,
-      vehicleNumber,
-      routeFrom,
-      routeTo,
-      driverName,
-      driverPhone,
-      hasRep,
-      repName,
-      repPhone,
-      messageFormat,
-    ]
-  );
+  const handleBlockDriverSelect = (blockId: string, chosenName: string) => {
+    const rec = findRegisteredDriver(chosenName);
+    const clean = rec?.name || stripEdgePunctuation(chosenName);
+    handleBlockDriverNameChange(blockId, clean, true);
+  };
 
-  const persistDispatchData = (finalMessage: string): {savedNew: boolean} => {
-    const vType = vehicleType.trim();
-    const plate = vehicleNumber.trim();
-    const dName = driverName.trim();
-    const dPhone = formatPhoneWithLeadingZero(driverPhone);
-    const from = messageFormat === 'compact' ? '' : routeFrom.trim();
-    const to = routeTo.trim();
-    const rName = hasRep ? repName.trim() : '';
-    const rPhone = hasRep ? formatPhoneWithLeadingZero(repPhone) : '';
+  const handleBlockRepNameChange = (
+    blockId: string,
+    nextName: string,
+    updateCanonicalName = true
+  ) => {
+    const found = findRegisteredRep(nextName);
+    updateBlock(blockId, (b) => {
+      if (!nextName.trim()) {
+        return {...b, repName: '', repPhone: ''};
+      }
+      if (found) {
+        return {
+          ...b,
+          repName: updateCanonicalName
+            ? stripEdgePunctuation(found.name)
+            : stripEdgePunctuation(nextName),
+          repPhone: formatPhoneWithLeadingZero(found.phone),
+        };
+      }
+      return {...b, repName: nextName};
+    });
+  };
 
-    if (dPhone !== driverPhone) setDriverPhone(dPhone);
-    if (hasRep && rPhone !== repPhone) setRepPhone(rPhone);
+  const handleBlockRepSelect = (blockId: string, chosenName: string) => {
+    const found = findRegisteredRep(chosenName);
+    const canonical = stripEdgePunctuation(found?.name || chosenName);
+    handleBlockRepNameChange(blockId, canonical, true);
+  };
+
+  const handleAddBlock = () => {
+    setBlocks((prev) => [...prev, createEmptyBlock()]);
+  };
+
+  const handleRemoveBlock = (blockId: string) => {
+    autoFilledDriverByBlockRef.current.delete(blockId);
+    setBlocks((prev) => (prev.length > 1 ? prev.filter((b) => b.id !== blockId) : prev));
+  };
+
+  const handleResetAllBlocks = () => {
+    autoFilledDriverByBlockRef.current.clear();
+    setDuplicateConfirmBlockId(null);
+    const fresh = createInitialTwoBlocks();
+    setBlocks(fresh);
+    try {
+      localStorage.setItem(DISPATCH_BLOCKS_STORAGE_KEY, JSON.stringify(fresh));
+    } catch {
+      // Ignore storage errors
+    }
+    onToast('تم إنهاء المجموعة وتصفير البلوكات بنجاح.', 'info');
+  };
+
+  const persistDispatchData = (block: DispatchBlock, finalMessage: string): {savedNew: boolean} => {
+    const vType = block.vehicleType.trim();
+    const plate = block.vehicleNumber.trim();
+    const dName = stripEdgePunctuation(block.driverName);
+    const dPhone = formatPhoneWithLeadingZero(block.driverPhone);
+    const fromTrim = stripEdgePunctuation(block.routeFrom);
+    const toTrim = stripEdgePunctuation(block.routeTo);
+    const isTwoWay = Boolean(fromTrim && toTrim);
+    const from = isTwoWay ? fromTrim : '';
+    const to = isTwoWay ? toTrim : fromTrim || toTrim;
+    const cleanRepName = stripEdgePunctuation(block.repName);
+    const effectiveRep = cleanRepName.length > 0;
+    const rName = effectiveRep ? cleanRepName : '';
+    const rPhone = effectiveRep ? formatPhoneWithLeadingZero(block.repPhone) : '';
 
     if (dName && dPhone) {
       const driverKey = normalizeFieldPart(dName);
@@ -534,7 +1000,7 @@ export function DispatchView({
       routeTo: to,
       driverName: dName,
       driverPhone: dPhone,
-      hasRep,
+      hasRep: effectiveRep,
       repName: rName,
       repPhone: rPhone,
     });
@@ -566,7 +1032,7 @@ export function DispatchView({
       routeTo: to,
       driverName: dName,
       driverPhone: dPhone,
-      hasRep,
+      hasRep: effectiveRep,
       repName: rName,
       repPhone: rPhone,
       message: finalMessage,
@@ -587,48 +1053,55 @@ export function DispatchView({
     return {savedNew: true};
   };
 
-  const validateBeforeShare = (): boolean => {
-    if (!vehicleNumber.trim()) {
-      onToast('اكتب رقم العربية أولاً.', 'warning');
+  const validateBlockForShare = (block: DispatchBlock, indexLabel: string): boolean => {
+    if (!block.driverName.trim() || !block.driverPhone.trim()) {
+      onToast(`أدخل اسم السائق ورقم هاتفه في (${indexLabel}).`, 'warning');
       return false;
     }
-    if (messageFormat === 'standard' && (!routeFrom.trim() || !routeTo.trim())) {
-      onToast('حدد نقطة الانطلاق (من) والوجهة (إلى).', 'warning');
+    if (!block.vehicleNumber.trim()) {
+      onToast(`أدخل رقم العربية في (${indexLabel}).`, 'warning');
       return false;
     }
-    if (messageFormat === 'compact' && !routeTo.trim()) {
-      onToast('اكتب المكان أو الوجهة أولاً.', 'warning');
+    if (!block.routeFrom.trim() && !block.routeTo.trim()) {
+      onToast(`أدخل الوجهة في خانة "من" أو حدد "من" و"إلى" في (${indexLabel}).`, 'warning');
       return false;
     }
-    if (!driverName.trim() || !driverPhone.trim()) {
-      onToast('أدخل اسم السائق ورقم هاتفه.', 'warning');
-      return false;
-    }
-    if (hasRep && (!repName.trim() || !repPhone.trim())) {
-      onToast('أدخل اسم المندوب ورقم هاتفه، أو اختر "سائق فقط".', 'warning');
+    if (block.repName.trim() && !block.repPhone.trim()) {
+      onToast(`أدخل رقم هاتف المندوب أو اترك خانة المندوب فارغة في (${indexLabel}).`, 'warning');
       return false;
     }
     return true;
   };
 
-  const handleSaveTemplateOnly = () => {
-    if (!validateBeforeShare()) return;
-    const finalMsg = buildComposedMessage();
-    const {savedNew} = persistDispatchData(finalMsg);
-    if (savedNew) {
-      onToast('تم حفظ العملية في السجل لنشرها لاحقاً بضغطة واحدة.', 'success');
-    } else {
-      onToast('هذه العملية مسجلة بالفعل بنفس التفاصيل — لم يتم تكرارها.', 'info');
-    }
-  };
+  const executeBlockSaveAndShare = async (block: DispatchBlock, indexNum: number) => {
+    const indexLabel = `عربية ${indexNum}`;
+    if (!validateBlockForShare(block, indexLabel)) return;
 
-  const handleShareDispatch = async () => {
-    if (!validateBeforeShare()) return;
-    const finalMsg = buildComposedMessage();
-    const {savedNew} = persistDispatchData(finalMsg);
+    const formattedBlock: DispatchBlock = {
+      ...block,
+      driverPhone: formatPhoneWithLeadingZero(block.driverPhone),
+      repPhone: block.repName.trim() ? formatPhoneWithLeadingZero(block.repPhone) : '',
+    };
+
+    const finalMsg = buildBlockMessage(formattedBlock);
+    const {savedNew} = persistDispatchData(formattedBlock, finalMsg);
+
+    updateBlock(block.id, () => ({
+      ...formattedBlock,
+      shared: true,
+      sharedAt: new Date().toISOString(),
+    }));
+
+    let copiedOk = false;
+    try {
+      await navigator.clipboard.writeText(finalMsg);
+      copiedOk = true;
+    } catch {
+      copiedOk = false;
+    }
 
     const payload: SharePayload = {
-      title: `تحرك سيارة رقم ${vehicleNumber.trim()}`,
+      title: `تحرك سيارة رقم ${formattedBlock.vehicleNumber.trim()}`,
       text: finalMsg,
     };
 
@@ -636,38 +1109,282 @@ export function DispatchView({
     if (res === 'shared') {
       onToast(
         savedNew
-          ? 'تمت المشاركة وحفظ العملية وبيانات السائق بنجاح.'
-          : 'تمت المشاركة (العملية مسجلة مسبقاً ولم تُكرر).',
+          ? copiedOk
+            ? `تم حفظ ونسخ ومشاركة ${indexLabel} بنجاح.`
+            : `تم حفظ ومشاركة ${indexLabel} بنجاح.`
+          : `تمت إعادة مشاركة ${indexLabel} ونسخ الرسالة.`,
         'success'
       );
     } else if (res === 'fallback') {
       setShareModalPayload(payload);
       onToast(
         savedNew
-          ? 'تم نسخ الرسالة وحفظ العملية — اختر تطبيق المحادثة.'
-          : 'تم نسخ الرسالة (العملية مسجلة مسبقاً ولم تُكرر) — اختر تطبيق المحادثة.',
+          ? `تم حفظ ونسخ ${indexLabel} — اختر تطبيق المحادثة للمشاركة.`
+          : `تم نسخ ${indexLabel} — اختر تطبيق المحادثة للمشاركة.`,
         'info'
       );
+    } else if (copiedOk) {
+      onToast(`تم حفظ ${indexLabel} ونسخ الرسالة.`, 'success');
     }
   };
 
-  const handleCopyOnly = async () => {
-    if (!validateBeforeShare()) return;
-    const finalMsg = buildComposedMessage();
-    const {savedNew} = persistDispatchData(finalMsg);
-    try {
-      await navigator.clipboard.writeText(finalMsg);
-      setCopied(true);
-      onToast(
-        savedNew
-          ? 'تم نسخ الرسالة وحفظ العملية وبيانات السائق.'
-          : 'تم نسخ الرسالة (هذه العملية مسجلة مسبقاً ولم تُكرر).',
-        'success'
-      );
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      onToast('تم التحقق من البيانات — يمكنك نسخ النص من المعاينة.', 'warning');
+  const handleCardShareClick = (block: DispatchBlock, indexNum: number) => {
+    const indexLabel = `عربية ${indexNum}`;
+    if (!validateBlockForShare(block, indexLabel)) return;
+    if (block.shared) {
+      setDuplicateConfirmBlockId(block.id);
+      return;
     }
+    void executeBlockSaveAndShare(block, indexNum);
+  };
+
+  const openAddVehicleModalFromTop = () => {
+    setEditingVehicleOriginalKey(null);
+    setEditingVehicleSourceBlockId(null);
+    setNewVehicleType('فنطاس');
+    setNewVehicleNumber('');
+    setNewVehicleDriverName('');
+    setNewVehicleDriverPhone('');
+    setAddVehicleModalOpen(true);
+  };
+
+  const openVehicleModalFromBlock = (block: DispatchBlock) => {
+    const rawPlate = block.vehicleNumber.trim();
+    const key = rawPlate ? normalizeVehicleKey(rawPlate) : '';
+    const matchedVeh = key
+      ? linkedVehicles.find((v) => normalizeVehicleKey(v.vehicleNumber) === key)
+      : undefined;
+
+    setEditingVehicleOriginalKey(matchedVeh ? normalizeVehicleKey(matchedVeh.vehicleNumber) : null);
+    setEditingVehicleSourceBlockId(block.id);
+    setNewVehicleNumber(rawPlate || matchedVeh?.vehicleNumber || '');
+    setNewVehicleType(block.vehicleType || matchedVeh?.vehicleType || 'فنطاس');
+    setNewVehicleDriverName(
+      stripEdgePunctuation(block.driverName) || matchedVeh?.driverName || ''
+    );
+    setNewVehicleDriverPhone(
+      formatPhoneWithLeadingZero(block.driverPhone) || matchedVeh?.driverPhone || ''
+    );
+    setAddVehicleModalOpen(true);
+  };
+
+  const openEditSavedVehicleInModal = (v: DispatchVehicleMapping) => {
+    setEditingVehicleOriginalKey(normalizeVehicleKey(v.vehicleNumber));
+    setEditingVehicleSourceBlockId(null);
+    setNewVehicleNumber(v.vehicleNumber);
+    setNewVehicleType(v.vehicleType || '');
+    setNewVehicleDriverName(v.driverName);
+    setNewVehicleDriverPhone(formatPhoneWithLeadingZero(v.driverPhone));
+  };
+
+  const closeVehicleModal = () => {
+    setAddVehicleModalOpen(false);
+    setEditingVehicleOriginalKey(null);
+    setEditingVehicleSourceBlockId(null);
+    setCustomVehicleTypeInput('');
+    setEditingCustomTypeOriginal(null);
+  };
+
+  const persistCustomVehicleTypes = (next: string[]) => {
+    setCustomVehicleTypes(next);
+    try {
+      localStorage.setItem(VEHICLE_TYPES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const handleSaveCustomVehicleType = () => {
+    const clean = customVehicleTypeInput.trim().replace(/\s+/g, ' ');
+    if (!clean) {
+      onToast('اكتب مسمى نوع العربية أولاً (مثل: فنطاس 35 طن).', 'warning');
+      return;
+    }
+    if (clean === 'بدون') {
+      onToast('«بدون» متاح بالفعل ضمن الخيارات الأساسية.', 'warning');
+      return;
+    }
+
+    const cleanNorm = normalizeSearchText(clean);
+    const defaultDuplicate = VEHICLE_TYPES.some((t) => normalizeSearchText(t) === cleanNorm);
+
+    if (editingCustomTypeOriginal !== null) {
+      const oldLabel = editingCustomTypeOriginal;
+      const duplicateOther =
+        defaultDuplicate ||
+        customVehicleTypes.some(
+          (t) => t !== oldLabel && normalizeSearchText(t) === cleanNorm
+        );
+      if (duplicateOther) {
+        onToast('هذا المسمى موجود بالفعل ضمن أنواع العربيات.', 'warning');
+        return;
+      }
+
+      const next = customVehicleTypes.map((t) => (t === oldLabel ? clean : t));
+      persistCustomVehicleTypes(next);
+      if (newVehicleType === oldLabel) setNewVehicleType(clean);
+      setBlocks((prev) =>
+        prev.map((b) => (b.vehicleType === oldLabel ? {...b, vehicleType: clean} : b))
+      );
+      setSavedVehicles((prev) => {
+        const updated = prev.map((v) =>
+          v.vehicleType === oldLabel ? {...v, vehicleType: clean} : v
+        );
+        try {
+          localStorage.setItem(VEHICLES_STORAGE_KEY, JSON.stringify(updated));
+        } catch {
+          // Ignore quota
+        }
+        return updated;
+      });
+      setEditingCustomTypeOriginal(null);
+      setCustomVehicleTypeInput('');
+      onToast(`تم تعديل نوع العربية إلى «${clean}».`, 'success');
+      return;
+    }
+
+    const alreadyExists =
+      defaultDuplicate || customVehicleTypes.some((t) => normalizeSearchText(t) === cleanNorm);
+    if (alreadyExists) {
+      const existingMatch =
+        allVehicleTypes.find((t) => normalizeSearchText(t) === cleanNorm) || clean;
+      setNewVehicleType(existingMatch);
+      setCustomVehicleTypeInput('');
+      onToast(`النوع «${existingMatch}» موجود بالفعل وتم اختياره.`, 'info');
+      return;
+    }
+
+    const next = [...customVehicleTypes, clean];
+    persistCustomVehicleTypes(next);
+    setNewVehicleType(clean);
+    setCustomVehicleTypeInput('');
+    onToast(`تمت إضافة نوع العربية «${clean}» وحفظه.`, 'success');
+  };
+
+  const handleDeleteCustomVehicleType = (targetType: string) => {
+    const next = customVehicleTypes.filter((t) => t !== targetType);
+    persistCustomVehicleTypes(next);
+    if (newVehicleType === targetType) setNewVehicleType('فنطاس');
+    if (editingCustomTypeOriginal === targetType) {
+      setEditingCustomTypeOriginal(null);
+      setCustomVehicleTypeInput('');
+    }
+    onToast(`تم حذف نوع العربية «${targetType}».`, 'info');
+  };
+
+  const handleSaveNewRegisteredVehicle = () => {
+    const plate = newVehicleNumber.trim();
+    const dName = stripEdgePunctuation(newVehicleDriverName);
+    const dPhone = formatPhoneWithLeadingZero(newVehicleDriverPhone);
+    const vType = newVehicleType.trim();
+
+    if (!plate) {
+      onToast('أدخل رقم العربية أولاً.', 'warning');
+      return;
+    }
+    if (!dName || !dPhone) {
+      onToast('أدخل اسم السائق ورقم تليفونه.', 'warning');
+      return;
+    }
+
+    const plateKey = normalizeVehicleKey(plate);
+    const oldPlateKey = editingVehicleOriginalKey;
+
+    setDismissedVehicleKeys((prev) => {
+      let next = prev.filter((k) => k !== plateKey);
+      if (oldPlateKey && oldPlateKey !== plateKey && !next.includes(oldPlateKey)) {
+        next = [oldPlateKey, ...next].slice(0, 120);
+      }
+      try {
+        localStorage.setItem(DISMISSED_VEHICLES_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota
+      }
+      return next;
+    });
+
+    const driverKey = normalizeFieldPart(dName);
+    setSavedDrivers((prev) => {
+      const next: Record<string, SavedDriverMapping> = {
+        ...prev,
+        [driverKey]: {
+          driverName: dName,
+          driverPhone: dPhone,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+      try {
+        localStorage.setItem(DRIVERS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota
+      }
+      return next;
+    });
+
+    const mapping: DispatchVehicleMapping = {
+      vehicleNumber: plate,
+      vehicleType: vType,
+      driverName: dName,
+      driverPhone: dPhone,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setSavedVehicles((prev) => {
+      const next = [
+        mapping,
+        ...prev.filter((item) => {
+          const itemKey = normalizeVehicleKey(item.vehicleNumber);
+          return itemKey !== plateKey && (!oldPlateKey || itemKey !== oldPlateKey);
+        }),
+      ].slice(0, 80);
+      try {
+        localStorage.setItem(VEHICLES_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota
+      }
+      return next;
+    });
+
+    // Reflect immediately across matching open blocks and the source block
+    const targetDriverNorm = normalizeSearchText(dName);
+    setBlocks((prev) =>
+      prev.map((b) => {
+        const bPlateKey = normalizeVehicleKey(b.vehicleNumber);
+        const bDriverNorm = normalizeSearchText(b.driverName);
+        const isSourceBlock = editingVehicleSourceBlockId === b.id;
+        const matchesEditedPlate =
+          !b.shared &&
+          Boolean(
+            (oldPlateKey && bPlateKey === oldPlateKey) ||
+              (bPlateKey && bPlateKey === plateKey) ||
+              (bDriverNorm && bDriverNorm === targetDriverNorm)
+          );
+        if (!isSourceBlock && !matchesEditedPlate) return b;
+        autoFilledDriverByBlockRef.current.set(b.id, targetDriverNorm || null);
+        return {
+          ...b,
+          vehicleType: vType,
+          vehicleNumber: plate,
+          driverName: dName,
+          driverPhone: dPhone,
+        };
+      })
+    );
+
+    recordFieldSuggestion('dispatch:vehicle', plate);
+    recordFieldSuggestion('dispatch:driver', dName);
+
+    const wasEditing = Boolean(oldPlateKey);
+    setNewVehicleNumber('');
+    setNewVehicleDriverName('');
+    setNewVehicleDriverPhone('');
+    closeVehicleModal();
+    onToast(
+      wasEditing
+        ? 'تم تعديل بيانات العربية والسائق وتحديث الربط التلقائي بنجاح.'
+        : 'تم حفظ العربية وبيانات السائق للربط التلقائي بنجاح.',
+      'success'
+    );
   };
 
   const handleDeleteHistoryItem = (id: string) => {
@@ -680,10 +1397,14 @@ export function DispatchView({
       }
       return next;
     });
-    if (dispatchesSupported && onDeleteDispatchFromSheet && serverDispatches.some((s) => s.id === id)) {
+    if (
+      dispatchesSupported &&
+      onDeleteDispatchFromSheet &&
+      serverDispatches.some((s) => s.id === id)
+    ) {
       onDeleteDispatchFromSheet(id);
     }
-    onToast('تم حذف العملية من السجل.', 'info');
+    onToast('تم حذف العملية من السجلات.', 'info');
   };
 
   const handleRemoveSavedVehicle = (plate: string) => {
@@ -707,30 +1428,49 @@ export function DispatchView({
       }
       return next;
     });
-    onToast('تم حذف ارتباط السيارة من المحفوظات.', 'info');
+    onToast('تم حذف ارتباط العربية من المحفوظات.', 'info');
   };
 
   const handleRefillFromHistory = (item: DispatchHistoryItem) => {
-    setVehicleType(item.vehicleType || 'فنطاس');
-    setVehicleNumber(item.vehicleNumber);
-    setMessageFormat(item.routeFrom?.trim() ? 'standard' : 'compact');
-    setRouteFrom(item.routeFrom || '');
-    setRouteTo(item.routeTo);
-    setDriverName(item.driverName);
-    setDriverPhone(formatPhoneWithLeadingZero(item.driverPhone));
-    setHasRep(item.hasRep);
-    setRepName(item.repName || '');
-    setRepPhone(formatPhoneWithLeadingZero(item.repPhone || ''));
+    const hasTwoRoutes = Boolean(item.routeFrom?.trim() && item.routeTo?.trim());
+    const cleanDrv = stripEdgePunctuation(item.driverName);
+    const itemHasRep = Boolean(item.hasRep && (item.repName?.trim() || item.repPhone?.trim()));
+
+    const filledBlock: DispatchBlock = {
+      id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      vehicleType: item.vehicleType || 'فنطاس',
+      vehicleNumber: item.vehicleNumber || '',
+      routeFrom: hasTwoRoutes ? item.routeFrom || '' : item.routeTo || item.routeFrom || '',
+      routeTo: hasTwoRoutes ? item.routeTo || '' : '',
+      driverName: cleanDrv,
+      driverPhone: formatPhoneWithLeadingZero(item.driverPhone),
+      repName: itemHasRep ? stripEdgePunctuation(item.repName || '') : '',
+      repPhone: itemHasRep ? formatPhoneWithLeadingZero(item.repPhone || '') : '',
+      shared: false,
+    };
+
+    autoFilledDriverByBlockRef.current.set(
+      filledBlock.id,
+      findRegisteredDriver(cleanDrv)?.norm || null
+    );
+
+    setBlocks((prev) => {
+      const emptyIdx = prev.findIndex((b) => !blockHasAnyInput(b));
+      if (emptyIdx !== -1) {
+        return prev.map((b, idx) => (idx === emptyIdx ? filledBlock : b));
+      }
+      return [filledBlock, ...prev.slice(1)];
+    });
+
     setShowSavedOperations(false);
     window.scrollTo({top: 0, behavior: 'smooth'});
-    onToast('تم تعبئة بيانات التحرك للتعديل أو إعادة الإرسال.', 'info');
+    onToast('تم تعبئة بيانات التحرك في البلوك للتعديل أو إعادة المشاركة.', 'info');
   };
 
   const filteredHistory = useMemo(() => {
-    const tokens = normalizeSearchText(dispatchSearch)
-      .split(' ')
-      .filter(Boolean);
-    if (tokens.length === 0) return mergedHistory;
+    const q = normalizeSearchText(dispatchSearch);
+    if (!q) return mergedHistory;
+    const tokens = q.split(' ').filter(Boolean);
     return mergedHistory.filter((item) => {
       const haystack = normalizeSearchText(
         [
@@ -749,28 +1489,43 @@ export function DispatchView({
     });
   }, [mergedHistory, dispatchSearch]);
 
+  const previewItems = useMemo(
+    () =>
+      blocks
+        .map((block, idx) => ({block, indexNum: idx + 1}))
+        .filter(({block}) => blockHasAnyInput(block)),
+    [blocks]
+  );
+
+  const duplicateConfirmEntry = useMemo(() => {
+    if (!duplicateConfirmBlockId) return null;
+    const idx = blocks.findIndex((b) => b.id === duplicateConfirmBlockId);
+    if (idx === -1) return null;
+    return {block: blocks[idx], indexNum: idx + 1};
+  }, [blocks, duplicateConfirmBlockId]);
+
   const inputClass =
-    'w-full px-4 py-3 min-h-[48px] text-base font-bold bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-[#6b102e] focus:ring-2 focus:ring-[#6b102e]/15';
+    'w-full px-3 py-2.5 min-h-[44px] text-sm sm:text-base font-bold bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-[#6b102e] focus:ring-2 focus:ring-[#6b102e]/15';
 
   if (showSavedOperations) {
     return (
-      <div className="space-y-4">
-        <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-teal-600/80 dark:border-teal-400/70 rounded-3xl p-3 sm:p-5 space-y-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="space-y-3">
+        <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-teal-600/80 dark:border-teal-400/70 rounded-3xl p-3 sm:p-4 space-y-3 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-teal-700 text-white flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
                 <History className="w-5 h-5" />
               </div>
               <div>
                 <h1 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                  العمليات المسجلة والجاهزة للنشر (
+                  السجلات (
                   {dispatchSearch.trim()
                     ? `${filteredHistory.length} من ${mergedHistory.length}`
                     : mergedHistory.length}
                   )
                 </h1>
-                <p className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
-                  انشر فوراً بدون إعادة كتابة أو تكرار
+                <p className="text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
+                  ابحث بكلمة أو أكثر بأي ترتيب عبر السائق والوجهة ورقم العربية
                 </p>
               </div>
             </div>
@@ -781,10 +1536,10 @@ export function DispatchView({
                 setShowSavedOperations(false);
                 window.scrollTo({top: 0, behavior: 'smooth'});
               }}
-              className="px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-extrabold rounded-xl bg-[#6b102e] hover:bg-[#881337] text-white inline-flex items-center gap-1.5 shadow-xs"
+              className="px-4 py-2 min-h-[42px] text-xs sm:text-sm font-extrabold rounded-xl bg-[#6b102e] hover:bg-[#881337] text-white inline-flex items-center gap-1.5 shadow-xs"
             >
               <ArrowRight className="w-4 h-4 shrink-0" />
-              <span>العودة لتسجيل التحرك</span>
+              <span>العودة للبلوكات</span>
             </button>
           </div>
 
@@ -795,7 +1550,7 @@ export function DispatchView({
                 type="search"
                 value={dispatchSearch}
                 onChange={(e) => setDispatchSearch(e.target.value)}
-                placeholder="ابحث بكلمة أو أكثر في نص السجل (مثل: وحيد المنصوره)..."
+                placeholder="ابحث بكلمة أو كلمتين أو أكثر (مثل: حاتم المنصورة)..."
                 className="w-full ps-10 pe-10 py-2.5 min-h-[44px] text-sm font-semibold bg-white dark:bg-[#161214] border-2 border-teal-500/60 dark:border-teal-600 rounded-xl text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-teal-600"
               />
               {dispatchSearch.trim().length > 0 && (
@@ -803,7 +1558,7 @@ export function DispatchView({
                   type="button"
                   onClick={() => setDispatchSearch('')}
                   aria-label="مسح البحث"
-                  className="absolute top-1/2 -translate-y-1/2 end-2.5 w-7 h-7 rounded-lg text-[#857A72] hover:text-[#1E1A18] dark:hover:text-white flex items-center justify-center"
+                  className="absolute top-1/2 -translate-y-1/2 end-2.5 w-8 h-8 rounded-lg text-[#857A72] hover:text-[#1E1A18] dark:hover:text-white flex items-center justify-center"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -812,51 +1567,33 @@ export function DispatchView({
           )}
 
           {mergedHistory.length === 0 ? (
-            <div className="py-10 px-4 text-center bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#3A3035] space-y-3">
+            <div className="py-8 px-4 text-center bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#3A3035] space-y-2.5">
               <p className="text-sm font-bold text-[#6B625C] dark:text-[#A89E96]">
-                لا توجد عمليات مسجلة بعد.
+                لا توجد حركات مسجلة في السجلات بعد.
               </p>
               <button
                 type="button"
                 onClick={() => setShowSavedOperations(false)}
-                className="px-4 py-2 text-xs font-extrabold rounded-xl bg-[#6b102e] text-white"
+                className="px-4 py-2.5 min-h-[42px] text-xs font-extrabold rounded-xl bg-[#6b102e] text-white"
               >
                 تسجيل تحرك جديد
               </button>
             </div>
           ) : filteredHistory.length === 0 ? (
             <p className="py-6 text-center text-xs sm:text-sm font-bold text-[#6B625C] dark:text-[#A89E96] bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#3A3035]">
-              لا توجد سجلات مطابقة لاسم السائق أو المكان المدخل.
+              لا توجد سجلات مطابقة لبحثك.
             </p>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {filteredHistory.map((item) => (
                 <article
                   key={item.id}
-                  className="p-3 sm:p-4 rounded-2xl border-2 border-teal-600/75 dark:border-teal-400/60 bg-white dark:bg-[#161214] space-y-3 shadow-xs"
+                  className="p-3 rounded-2xl border border-teal-600/60 dark:border-teal-400/50 bg-white dark:bg-[#161214] flex flex-col justify-between gap-2.5 shadow-2xs"
                 >
-                  <pre className="text-xs sm:text-sm font-sans whitespace-pre-wrap leading-relaxed text-[#1E1A18] dark:text-[#F5F2F0]">
+                  <pre className="text-xs sm:text-[13px] font-sans whitespace-pre-wrap leading-relaxed text-[#1E1A18] dark:text-[#F5F2F0]">
                     {item.message}
                   </pre>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E5DDD5]/80 dark:border-[#2C2428]">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleRefillFromHistory(item)}
-                        className="px-3 py-2 text-xs font-extrabold rounded-xl bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] hover:border-[#6b102e]/50 min-h-[38px]"
-                      >
-                        تعبئة وتعديل
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteHistoryItem(item.id)}
-                        aria-label="حذف العملية"
-                        className="p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl min-h-[38px]"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#EFEAE3] dark:border-[#2C2428]">
                     <button
                       type="button"
                       onClick={async () => {
@@ -871,11 +1608,29 @@ export function DispatchView({
                           setShareModalPayload(payload);
                         }
                       }}
-                      className="px-3.5 py-2 text-xs font-extrabold rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white inline-flex items-center gap-1.5 min-h-[38px]"
+                      className="px-3.5 py-2 text-xs font-extrabold rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white inline-flex items-center gap-1.5 min-h-[40px]"
                     >
-                      <Share2 className="w-3.5 h-3.5" />
+                      <Share2 className="w-3.5 h-3.5 shrink-0" />
                       <span>نشر الآن</span>
                     </button>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleRefillFromHistory(item)}
+                        className="px-3.5 py-2 text-xs font-extrabold rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] hover:border-[#6b102e]/50 min-h-[40px]"
+                      >
+                        تعديل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteHistoryItem(item.id)}
+                        aria-label="حذف العملية"
+                        className="p-2 min-h-[40px] min-w-[40px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl inline-flex items-center justify-center"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 </article>
               ))}
@@ -893,19 +1648,20 @@ export function DispatchView({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      {/* Main Multi-Block Dispatch Container */}
       <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/80 dark:border-[#881337] rounded-3xl overflow-hidden shadow-md">
-        <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-6 border-b border-[#EFEAE3] dark:border-[#2C2428]">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-[#6b102e] text-amber-300 flex items-center justify-center shrink-0">
-              <DispatchSendIcon className="w-6 h-6" />
+        <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 sm:p-4 border-b border-[#EFEAE3] dark:border-[#2C2428]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-[#6b102e] text-amber-300 flex items-center justify-center shrink-0">
+              <DispatchSendIcon className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+              <h1 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                 توجيه ومشاركة تحرك السيارات
               </h1>
-              <p className="text-xs sm:text-sm text-[#6B625C] dark:text-[#A89E96]">
-                خاص بالمشرف · رقم العربية يربط تلقائياً باسم السائق ورقم هاتفه
+              <p className="text-[11px] sm:text-xs text-[#6B625C] dark:text-[#A89E96]">
+                نظام البلوكات المتعددة — املأ كل عربية وشاركها بشكل مستقل
               </p>
             </div>
           </div>
@@ -913,44 +1669,32 @@ export function DispatchView({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={openAddVehicleModalFromTop}
+              className="px-3.5 py-2 min-h-[42px] text-xs sm:text-sm font-extrabold rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white inline-flex items-center gap-1.5 shadow-2xs transition-colors"
+            >
+              <Truck className="w-4 h-4 shrink-0" />
+              <span>إضافة عربية</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 setShowSavedOperations(true);
                 window.scrollTo({top: 0, behavior: 'smooth'});
               }}
-              className="px-3.5 py-2 min-h-[40px] text-xs font-extrabold rounded-xl bg-teal-700 hover:bg-teal-800 text-white inline-flex items-center gap-1.5 shadow-xs"
+              className="px-3.5 py-2 min-h-[42px] text-xs sm:text-sm font-extrabold rounded-xl bg-teal-700 hover:bg-teal-800 text-white inline-flex items-center gap-1.5 shadow-2xs transition-colors"
             >
               <History className="w-4 h-4 shrink-0" />
-              <span>العمليات المسجلة ({mergedHistory.length})</span>
+              <span>السجلات ({mergedHistory.length})</span>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                document
-                  .getElementById('linkedVehiclesSection')
-                  ?.scrollIntoView({behavior: 'smooth', block: 'start'});
-              }}
-              className="px-3.5 py-2 min-h-[40px] text-xs font-extrabold rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white inline-flex items-center gap-1.5 shadow-xs"
+              onClick={handleResetAllBlocks}
+              className="px-3.5 py-2 min-h-[42px] text-xs sm:text-sm font-extrabold rounded-xl border border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#1E191B] hover:border-[#6b102e]/60 text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-1.5 transition-colors"
             >
-              <Truck className="w-4 h-4 shrink-0" />
-              <span>العربيات المرتبطة ({linkedVehicles.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setVehicleNumber('');
-                setRouteFrom('');
-                setRouteTo('');
-                setDriverName('');
-                setDriverPhone('');
-                setRepName('');
-                setRepPhone('');
-              }}
-              className="px-3 py-2 min-h-[40px] text-xs font-extrabold rounded-xl border-2 border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#1E191B] hover:border-[#6b102e]/50 inline-flex items-center gap-1.5"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>تفريغ الحقول</span>
+              <RotateCcw className="w-4 h-4 shrink-0 text-[#6b102e] dark:text-amber-400" />
+              <span>إنهاء وتصفير البلوكات</span>
             </button>
           </div>
         </div>
@@ -959,493 +1703,759 @@ export function DispatchView({
           onSubmit={(e) => e.preventDefault()}
           onKeyDown={handleFormEnterAsNext}
           onFocusCapture={handleFormFocusCapture}
-          className="p-2.5 sm:p-5 space-y-3.5 sm:space-y-4 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
+          className="p-3 sm:p-4 space-y-3 sm:space-y-4 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
         >
-          {/* Step 1: Vehicle Type + Number */}
-          <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#181215] border-2 border-[#881337] dark:border-rose-500 space-y-4 shadow-xs">
-            <div className="space-y-2.5">
-              <label className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                1. نوع السيارة
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                {VEHICLE_TYPES.map((t) => {
-                  const selected = vehicleType === t;
-                  return (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setVehicleType(t)}
-                      className={`py-2.5 px-3 min-h-[44px] text-sm font-extrabold rounded-xl border transition-all inline-flex items-center justify-center gap-1.5 ${
-                        selected
-                          ? 'bg-[#6b102e] text-white border-[#6b102e] shadow-xs'
-                          : 'bg-white dark:bg-[#161214] border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0] hover:border-[#6b102e]/50'
-                      }`}
-                    >
-                      <Truck className="w-4 h-4 shrink-0" />
-                      <span>{t}</span>
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => setVehicleType('')}
-                  className={`py-2.5 px-3 min-h-[44px] text-xs font-extrabold rounded-xl border transition-all ${
-                    vehicleType === ''
-                      ? 'bg-[#6b102e] text-white border-[#6b102e]'
-                      : 'bg-white dark:bg-[#161214] border-[#DDD4CA] dark:border-[#3A3035] text-[#6B625C] dark:text-[#A89E96]'
+          {/* Multi-Block Vehicle Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {blocks.map((block, idx) => {
+              const indexNum = idx + 1;
+              const hasRepEntered = block.repName.trim().length > 0;
+              const isTwoWay = Boolean(block.routeFrom.trim() && block.routeTo.trim());
+              const isRegisteredPlate = Boolean(
+                block.vehicleNumber.trim() &&
+                  linkedVehicles.some(
+                    (v) =>
+                      normalizeVehicleKey(v.vehicleNumber) ===
+                      normalizeVehicleKey(block.vehicleNumber)
+                  )
+              );
+
+              return (
+                <div
+                  key={block.id}
+                  className={`p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#161214] border-2 space-y-2.5 shadow-2xs transition-colors ${
+                    block.shared
+                      ? 'border-emerald-600/80 dark:border-emerald-500/70'
+                      : 'border-[#881337]/75 dark:border-rose-500/70'
                   }`}
                 >
-                  بدون نوع
-                </button>
-              </div>
-            </div>
+                  {/* Block Header + Vehicle Type Switch + Inline Add/Edit + Remove */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#EFEAE3] dark:border-[#2C2428]">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm sm:text-base font-extrabold text-[#6b102e] dark:text-amber-300">
+                        عربية {indexNum}
+                      </span>
+                      {block.shared && (
+                        <span className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          <span>تم المشاركة</span>
+                        </span>
+                      )}
+                    </div>
 
-            <div className="space-y-2 pt-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label
-                  htmlFor="dispatchVehicleNumberInput"
-                  className="block text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
-                >
-                  2. رقم العربية *
-                </label>
-                {matchedVehicle && (
-                  <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold inline-flex items-center gap-1">
-                    <Check className="w-3.5 h-3.5" />
-                    <span>مرتبطة بالسائق: {matchedVehicle.driverName}</span>
-                  </span>
-                )}
-              </div>
-
-              <SmartSuggestionInput
-                id="dispatchVehicleNumberInput"
-                fieldKey="dispatch:vehicle"
-                value={vehicleNumber}
-                onChangeValue={handleVehicleNumberChange}
-                suggestions={vehicleNumbersList}
-                suggestionLabel="أرقام العربيات المحفوظة"
-                inlineDisplay="always"
-                maxInlineChips={4}
-                onDismissSuggestion={(removedPlate) => {
-                  handleRemoveSavedVehicle(removedPlate);
-                }}
-                renderChipLabel={(plate) => {
-                  const found =
-                    savedVehicles.find((v) => normalizeVehicleKey(v.vehicleNumber) === normalizeVehicleKey(plate)) ||
-                    mergedHistory.find((h) => normalizeVehicleKey(h.vehicleNumber) === normalizeVehicleKey(plate));
-                  return found?.driverName ? `${plate} · ${found.driverName}` : plate;
-                }}
-                placeholder="مثال: ر.ل.ا 3294"
-                className={inputClass}
-              />
-            </div>
-          </div>
-
-          {/* Step 2: Route From & To (with Compact Direct Format Option) */}
-          <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-4 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                صيغة منشور التحرك
-              </span>
-              <div className="grid grid-cols-2 gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => setMessageFormat('standard')}
-                  className={`px-3 py-2 min-h-[40px] text-xs font-extrabold rounded-xl border transition-all ${
-                    messageFormat === 'standard'
-                      ? 'bg-sky-700 text-white border-sky-700 shadow-xs'
-                      : 'bg-white dark:bg-[#161214] border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0]'
-                  }`}
-                >
-                  خط سير (من / إلى)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMessageFormat('compact')}
-                  className={`px-3 py-2 min-h-[40px] text-xs font-extrabold rounded-xl border transition-all ${
-                    messageFormat === 'compact'
-                      ? 'bg-sky-700 text-white border-sky-700 shadow-xs'
-                      : 'bg-white dark:bg-[#161214] border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0]'
-                  }`}
-                >
-                  صيغة مختصرة (الوجهة فقط)
-                </button>
-              </div>
-            </div>
-
-            <div
-              className={`grid ${
-                messageFormat === 'standard' ? 'grid-cols-2 gap-2 sm:gap-4' : 'grid-cols-1 gap-4'
-              }`}
-            >
-              {messageFormat === 'standard' && (
-                <div className="space-y-1.5 sm:space-y-2.5 min-w-0">
-                  <label
-                    htmlFor="dispatchRouteFromInput"
-                    className="flex items-center gap-1 text-xs sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
-                  >
-                    <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#6b102e] dark:text-amber-300 shrink-0" />
-                    <span className="truncate">3. اتحركت من *</span>
-                  </label>
-                  <SmartSuggestionInput
-                    id="dispatchRouteFromInput"
-                    fieldKey="dispatch:from"
-                    value={routeFrom}
-                    onChangeValue={setRouteFrom}
-                    suggestions={fromSuggestions}
-                    suggestionLabel="مكان التحرك"
-                    inlineDisplay="always"
-                    maxInlineChips={4}
-                    compactChips
-                    onDismissSuggestion={(removedFrom) => {
-                      setSavedRoutes((prev) => {
-                        const next = {
-                          ...prev,
-                          fromList: prev.fromList.filter(
-                            (x) => x.trim() !== removedFrom.trim()
-                          ),
-                        };
-                        try {
-                          localStorage.setItem(ROUTES_STORAGE_KEY, JSON.stringify(next));
-                        } catch {
-                          // Ignore
-                        }
-                        return next;
-                      });
-                    }}
-                    placeholder="مثال: مخزن الأشراف"
-                    className={`${inputClass} px-2.5 sm:px-4 text-xs sm:text-base pe-8 sm:pe-10 min-w-0`}
-                  />
-                </div>
-              )}
-
-              <div className="space-y-1.5 sm:space-y-2.5 min-w-0">
-                <label
-                  htmlFor="dispatchRouteToInput"
-                  className={`flex items-center gap-1 ${
-                    messageFormat === 'standard' ? 'text-xs sm:text-[17px]' : 'text-base sm:text-[17px]'
-                  } font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]`}
-                >
-                  <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                  <span className="truncate">
-                    {messageFormat === 'standard'
-                      ? '4. رايحة فين *'
-                      : '3. المكان / العميل / الوجهة *'}
-                  </span>
-                </label>
-                <SmartSuggestionInput
-                  id="dispatchRouteToInput"
-                  fieldKey="dispatch:to"
-                  value={routeTo}
-                  onChangeValue={setRouteTo}
-                  suggestions={toSuggestions}
-                  suggestionLabel="الوجهة"
-                  inlineDisplay="always"
-                  maxInlineChips={4}
-                  compactChips={messageFormat === 'standard'}
-                  onDismissSuggestion={(removedTo) => {
-                    setSavedRoutes((prev) => {
-                      const next = {
-                        ...prev,
-                        toList: prev.toList.filter((x) => x.trim() !== removedTo.trim()),
-                      };
-                      try {
-                        localStorage.setItem(ROUTES_STORAGE_KEY, JSON.stringify(next));
-                      } catch {
-                        // Ignore
-                      }
-                      return next;
-                    });
-                  }}
-                  placeholder={
-                    messageFormat === 'standard'
-                      ? 'مثال: طنطا والعودة'
-                      : 'مثال: مطاعم النخاس'
-                  }
-                  className={`${inputClass} ${
-                    messageFormat === 'standard' ? 'px-2.5 sm:px-4 text-xs sm:text-base pe-8 sm:pe-10 min-w-0' : 'pe-10'
-                  }`}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Step 3: Driver Details (Linked to Vehicle Number) */}
-          <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-4 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                5. بيانات السائق (ترتبط تلقائياً برقم العربية)
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 sm:gap-4">
-              <div className="space-y-1.5 sm:space-y-2 min-w-0">
-                <label
-                  htmlFor="dispatchDriverNameInput"
-                  className="block text-xs sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate"
-                >
-                  اسم السائق *
-                </label>
-                <SmartSuggestionInput
-                  id="dispatchDriverNameInput"
-                  fieldKey="dispatch:driver"
-                  value={driverName}
-                  onChangeValue={handleDriverNameChange}
-                  suggestions={driverNameSuggestions}
-                  suggestionLabel="السائقين"
-                  inlineDisplay="always"
-                  maxInlineChips={4}
-                  compactChips
-                  placeholder="مثال: محمد نبيل"
-                  className={`${inputClass} px-2.5 sm:px-4 text-xs sm:text-base pe-8 sm:pe-10 min-w-0`}
-                />
-              </div>
-
-              <div className="space-y-1.5 sm:space-y-2 min-w-0">
-                <label
-                  htmlFor="dispatchDriverPhoneInput"
-                  className="block text-xs sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate"
-                >
-                  رقم هاتف السائق *
-                </label>
-                <div className="relative">
-                  <Phone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-2.5 sm:start-3.5 pointer-events-none" />
-                  <input
-                    id="dispatchDriverPhoneInput"
-                    type="tel"
-                    inputMode="numeric"
-                    dir="ltr"
-                    value={driverPhone}
-                    onChange={(e) => setDriverPhone(e.target.value)}
-                    onBlur={() =>
-                      setDriverPhone((prev) => formatPhoneWithLeadingZero(prev))
-                    }
-                    placeholder="01000000000"
-                    className={`${inputClass} px-2.5 sm:px-4 ps-8 sm:ps-10 text-xs sm:text-base text-start font-mono-tabular min-w-0`}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Step 4: Optional Rep Selection */}
-          <div className="p-3 sm:p-5 rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-4 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="text-base sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                6. هل يوجد مندوب مع العربية؟
-              </label>
-
-              <div className="grid grid-cols-2 gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => setHasRep(true)}
-                  className={`py-2.5 px-4 min-h-[44px] text-xs sm:text-sm font-extrabold rounded-xl border inline-flex items-center justify-center gap-1.5 transition-all ${
-                    hasRep
-                      ? 'bg-[#6b102e] text-white border-[#6b102e] shadow-xs'
-                      : 'bg-white dark:bg-[#161214] border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0]'
-                  }`}
-                >
-                  <UserCheck className="w-4 h-4" />
-                  <span>سائق ومندوب</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHasRep(false)}
-                  className={`py-2.5 px-4 min-h-[44px] text-xs sm:text-sm font-extrabold rounded-xl border inline-flex items-center justify-center gap-1.5 transition-all ${
-                    !hasRep
-                      ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
-                      : 'bg-white dark:bg-[#161214] border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0]'
-                  }`}
-                >
-                  <UserX className="w-4 h-4" />
-                  <span>سائق فقط (بدون مندوب)</span>
-                </button>
-              </div>
-            </div>
-
-            {hasRep && (
-              <div className="space-y-4 pt-1">
-                {repsList.length > 0 && (
-                  <div className="space-y-1.5">
-                    <span className="block text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
-                      اختيار سريع من المناديب المسجلين (يملأ الاسم والرقم تلقائياً):
-                    </span>
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                      {repsList.map((rep) => {
-                        const selected = repName.trim() === rep.name.trim();
+                    <div className="flex flex-wrap items-center gap-1">
+                      {allVehicleTypes.map((t) => {
+                        const selected = block.vehicleType === t;
                         return (
                           <button
-                            key={rep.id || rep.phone}
+                            key={t}
                             type="button"
-                            onClick={() => {
-                              setRepName(rep.name);
-                              setRepPhone(rep.phone);
-                            }}
-                            className={`px-3.5 py-2 min-h-[40px] text-xs font-extrabold rounded-xl border whitespace-nowrap shrink-0 transition-colors ${
+                            onClick={() => updateBlock(block.id, (b) => ({...b, vehicleType: t}))}
+                            className={`px-2 py-1 min-h-[32px] text-[11px] font-extrabold rounded-lg border transition-colors ${
                               selected
                                 ? 'bg-[#6b102e] text-white border-[#6b102e]'
-                                : 'bg-white dark:bg-[#161214] border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0] hover:border-[#6b102e]/60'
+                                : 'bg-white dark:bg-[#141012] border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0] hover:border-[#6b102e]/50'
                             }`}
                           >
-                            {rep.name}
+                            {t}
                           </button>
                         );
                       })}
+                      <button
+                        type="button"
+                        onClick={() => updateBlock(block.id, (b) => ({...b, vehicleType: ''}))}
+                        className={`px-2 py-1 min-h-[32px] text-[11px] font-extrabold rounded-lg border transition-colors ${
+                          block.vehicleType === ''
+                            ? 'bg-[#6b102e] text-white border-[#6b102e]'
+                            : 'bg-white dark:bg-[#141012] border-[#DDD4CA] dark:border-[#3A3035] text-[#6B625C] dark:text-[#A89E96]'
+                        }`}
+                      >
+                        بدون
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openVehicleModalFromBlock(block)}
+                        title={
+                          isRegisteredPlate
+                            ? 'تعديل بيانات العربية الحالية والسائق'
+                            : 'إضافة أو حفظ عربية جديدة للربط التلقائي'
+                        }
+                        className="px-2 py-1 min-h-[32px] text-[11px] font-extrabold rounded-lg border border-indigo-500/60 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 dark:border-indigo-400/60 dark:text-indigo-300 inline-flex items-center gap-1 transition-colors"
+                      >
+                        {isRegisteredPlate ? (
+                          <>
+                            <Pencil className="w-3 h-3 shrink-0" />
+                            <span>تعديل العربية</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="w-3 h-3 shrink-0" />
+                            <span>حفظ / إضافة عربية</span>
+                          </>
+                        )}
+                      </button>
+
+                      {blocks.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveBlock(block.id)}
+                          aria-label={`إزالة عربية ${indexNum}`}
+                          title={`إزالة عربية ${indexNum}`}
+                          className="ms-1 p-1.5 min-h-[32px] min-w-[32px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg inline-flex items-center justify-center transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
-                )}
 
-                <div className="grid grid-cols-2 gap-2 sm:gap-4">
-                  <div className="space-y-1.5 sm:space-y-2 min-w-0">
+                  {/* Driver Name & Driver Phone */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1 min-w-0">
+                      <label
+                        htmlFor={`blockDriver_${block.id}`}
+                        className="block text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate"
+                      >
+                        السائق *
+                      </label>
+                      <DispatchAutocompleteInput
+                        id={`blockDriver_${block.id}`}
+                        value={block.driverName}
+                        onChangeValue={(val) => handleBlockDriverNameChange(block.id, val, true)}
+                        onSelectOption={(val) => handleBlockDriverSelect(block.id, val)}
+                        options={driverAutocompleteOptions}
+                        stackedLayout
+                        placeholder="ابدأ بكتابة اسم السائق..."
+                        className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8 min-w-0`}
+                      />
+                    </div>
+
+                    <div className="space-y-1 min-w-0">
+                      <label
+                        htmlFor={`blockDriverPhone_${block.id}`}
+                        className="block text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate"
+                      >
+                        رقم التليفون *
+                      </label>
+                      <div className="relative">
+                        <Phone className="w-3.5 h-3.5 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
+                        <input
+                          id={`blockDriverPhone_${block.id}`}
+                          type="tel"
+                          inputMode="numeric"
+                          dir="ltr"
+                          value={block.driverPhone}
+                          onChange={(e) =>
+                            updateBlock(block.id, (b) => ({...b, driverPhone: e.target.value}))
+                          }
+                          onBlur={() =>
+                            updateBlock(block.id, (b) => ({
+                              ...b,
+                              driverPhone: formatPhoneWithLeadingZero(b.driverPhone),
+                            }))
+                          }
+                          placeholder="01000000000"
+                          className={`${inputClass} px-2.5 ps-8 text-xs sm:text-sm text-start font-mono-tabular min-w-0`}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Vehicle Number */}
+                  <div className="space-y-1">
                     <label
-                      htmlFor="dispatchRepNameInput"
-                      className="block text-xs sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate"
+                      htmlFor={`blockVehicle_${block.id}`}
+                      className="block text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
                     >
-                      اسم المندوب *
+                      رقم العربية *
                     </label>
-                    <input
-                      id="dispatchRepNameInput"
-                      type="text"
-                      value={repName}
-                      onChange={(e) => handleRepNameChange(e.target.value)}
-                      placeholder="اسم المندوب"
-                      className={`${inputClass} px-2.5 sm:px-4 text-xs sm:text-base min-w-0`}
+                    <DispatchAutocompleteInput
+                      id={`blockVehicle_${block.id}`}
+                      value={block.vehicleNumber}
+                      onChangeValue={(val) => handleBlockVehicleNumberChange(block.id, val)}
+                      onSelectOption={(val) => handleBlockVehicleNumberChange(block.id, val)}
+                      options={vehicleAutocompleteOptions}
+                      placeholder="يُملأ تلقائياً مع السائق أو أدخله يدوياً..."
+                      className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8`}
                     />
                   </div>
 
-                  <div className="space-y-1.5 sm:space-y-2 min-w-0">
-                    <label
-                      htmlFor="dispatchRepPhoneInput"
-                      className="block text-xs sm:text-[17px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate"
-                    >
-                      رقم هاتف المندوب *
-                    </label>
-                    <div className="relative">
-                      <Phone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-2.5 sm:start-3.5 pointer-events-none" />
-                      <input
-                        id="dispatchRepPhoneInput"
-                        type="tel"
-                        inputMode="numeric"
-                        dir="ltr"
-                        value={repPhone}
-                        onChange={(e) => setRepPhone(e.target.value)}
-                        onBlur={() =>
-                          setRepPhone((prev) => formatPhoneWithLeadingZero(prev))
-                        }
-                        placeholder="01200000000"
-                        className={`${inputClass} px-2.5 sm:px-4 ps-8 sm:ps-10 text-xs sm:text-base text-start font-mono-tabular min-w-0`}
-                      />
+                  {/* Route From & To */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
+                        خط السير
+                      </span>
+                      <span className="text-[11px] font-extrabold text-sky-700 dark:text-sky-300">
+                        {isTwoWay ? 'وجهتين (من ← إلى)' : 'وجهة واحدة (اترك "إلى" فارغة)'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1 min-w-0">
+                        <label
+                          htmlFor={`blockFrom_${block.id}`}
+                          className="flex items-center gap-1 text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-[#6b102e] dark:text-amber-300 shrink-0" />
+                          <span className="truncate">من *</span>
+                        </label>
+                        <DispatchAutocompleteInput
+                          id={`blockFrom_${block.id}`}
+                          value={block.routeFrom}
+                          onChangeValue={(val) =>
+                            updateBlock(block.id, (b) => ({...b, routeFrom: val}))
+                          }
+                          options={fromAutocompleteOptions}
+                          placeholder="مثال: الأشراف أو المنصورة"
+                          className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8 min-w-0`}
+                        />
+                      </div>
+
+                      <div className="space-y-1 min-w-0">
+                        <label
+                          htmlFor={`blockTo_${block.id}`}
+                          className="flex items-center gap-1 text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                          <span className="truncate">إلى (اختياري)</span>
+                        </label>
+                        <DispatchAutocompleteInput
+                          id={`blockTo_${block.id}`}
+                          value={block.routeTo}
+                          onChangeValue={(val) =>
+                            updateBlock(block.id, (b) => ({...b, routeTo: val}))
+                          }
+                          options={toAutocompleteOptions}
+                          placeholder="اتركها فارغة لوجهة واحدة"
+                          className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8 min-w-0`}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Optional Rep & Rep Phone */}
+                  <div className="pt-1 space-y-1.5 border-t border-[#EFEAE3] dark:border-[#2C2428]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96] inline-flex items-center gap-1">
+                        <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>المندوب (اختياري — اتركه فارغاً للسائق فقط)</span>
+                      </span>
+                      {hasRepEntered && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateBlock(block.id, (b) => ({...b, repName: '', repPhone: ''}))
+                          }
+                          className="px-2 py-0.5 text-[11px] font-extrabold rounded-md border border-emerald-600/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 inline-flex items-center gap-1"
+                        >
+                          <UserX className="w-3 h-3" />
+                          <span>بدون مندوب</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1 min-w-0">
+                        <label
+                          htmlFor={`blockRep_${block.id}`}
+                          className="block text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate"
+                        >
+                          المندوب
+                        </label>
+                        <DispatchAutocompleteInput
+                          id={`blockRep_${block.id}`}
+                          value={block.repName}
+                          onChangeValue={(val) => handleBlockRepNameChange(block.id, val, true)}
+                          onSelectOption={(val) => handleBlockRepSelect(block.id, val)}
+                          options={repAutocompleteOptions}
+                          stackedLayout
+                          placeholder="اختياري..."
+                          className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8 min-w-0`}
+                        />
+                      </div>
+
+                      <div className="space-y-1 min-w-0">
+                        <label
+                          htmlFor={`blockRepPhone_${block.id}`}
+                          className="block text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate"
+                        >
+                          هاتف المندوب
+                        </label>
+                        <div className="relative">
+                          <Phone className="w-3.5 h-3.5 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
+                          <input
+                            id={`blockRepPhone_${block.id}`}
+                            type="tel"
+                            inputMode="numeric"
+                            dir="ltr"
+                            value={block.repPhone}
+                            onChange={(e) =>
+                              updateBlock(block.id, (b) => ({...b, repPhone: e.target.value}))
+                            }
+                            onBlur={() =>
+                              updateBlock(block.id, (b) => ({
+                                ...b,
+                                repPhone: formatPhoneWithLeadingZero(b.repPhone),
+                              }))
+                            }
+                            placeholder="01200000000"
+                            className={`${inputClass} px-2.5 ps-8 text-xs sm:text-sm text-start font-mono-tabular min-w-0`}
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })}
           </div>
 
-          {/* Live Preview & Actions */}
-          <div className="p-3 sm:p-5 rounded-2xl bg-gradient-to-l from-[#2B0713] to-[#4A0D20] text-white space-y-3.5 shadow-sm">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-extrabold text-amber-300">
-                معاينة رسالة الجروب قبل المشاركة
-              </span>
-              <span className="text-[11px] font-bold text-white/75">
-                {hasRep ? 'سائق + مندوب' : 'سائق فقط'}
-              </span>
-            </div>
+          {/* Add Additional Block + Reset Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={handleAddBlock}
+              className="px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-extrabold rounded-xl bg-[#6b102e] hover:bg-[#881337] text-white inline-flex items-center gap-1.5 shadow-xs transition-colors active:scale-[0.98]"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>إضافة عربية ({blocks.length + 1})</span>
+            </button>
 
-            <pre className="p-3.5 rounded-xl bg-black/25 border border-white/10 text-sm sm:text-base font-sans whitespace-pre-wrap leading-relaxed text-white">
-              {composedMessage}
-            </pre>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={handleShareDispatch}
-                className="py-3.5 px-4 min-h-[50px] text-sm sm:text-base font-extrabold text-[#1E1A18] bg-amber-400 hover:bg-amber-300 rounded-xl inline-flex items-center justify-center gap-2 shadow-sm"
-              >
-                <Share2 className="w-5 h-5 shrink-0" />
-                <span>مشاركة على برامج المحادثة</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSaveTemplateOnly}
-                className="py-3.5 px-4 min-h-[50px] text-sm font-extrabold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl inline-flex items-center justify-center gap-2 shadow-sm"
-              >
-                <BookmarkPlus className="w-5 h-5 shrink-0" />
-                <span>حفظ للنشر لاحقاً</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopyOnly}
-                className="py-3.5 px-4 min-h-[50px] text-sm font-extrabold text-white bg-white/12 hover:bg-white/20 border border-white/25 rounded-xl inline-flex items-center justify-center gap-2"
-              >
-                {copied ? <Check className="w-5 h-5 text-emerald-300 shrink-0" /> : <Copy className="w-5 h-5 shrink-0" />}
-                <span>{copied ? 'تم النسخ والحفظ' : 'نسخ وحفظ'}</span>
-              </button>
-            </div>
+            <span className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+              عدد البلوكات الحالية: {blocks.length}
+            </span>
           </div>
         </form>
       </section>
 
-      {/* Saved Vehicles <-> Drivers List */}
-      <section
-        id="linkedVehiclesSection"
-        className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-indigo-500/80 dark:border-indigo-400/70 rounded-3xl p-2.5 sm:p-5 space-y-3 scroll-mt-20"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] inline-flex items-center gap-2">
-            <Truck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-            <span>العربيات المرتبطة بالسائقين ({linkedVehicles.length})</span>
+      {/* Independent Preview Cards Section */}
+      <section className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <h2 className="text-sm sm:text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+            بطاقات المعاينة والمشاركة المستقلة ({previewItems.length})
           </h2>
-          <span className="text-xs text-[#6B625C] dark:text-[#A89E96]">
-            اضغط على أي عربية للتعبئة التلقائية
-          </span>
+          {previewItems.some(({block}) => block.shared) && (
+            <button
+              type="button"
+              onClick={handleResetAllBlocks}
+              className="px-3 py-1.5 min-h-[38px] text-xs font-extrabold rounded-xl bg-[#6b102e]/10 hover:bg-[#6b102e]/20 text-[#6b102e] dark:bg-amber-400/15 dark:text-amber-300 inline-flex items-center gap-1.5 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>إنهاء وتصفير البلوكات</span>
+            </button>
+          )}
         </div>
 
-        {linkedVehicles.length === 0 ? (
-          <p className="p-4 text-center text-xs font-bold text-[#6B625C] dark:text-[#A89E96] bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#3A3035]">
-            تظهر هنا تلقائياً كل عربية ارتبطت بسائق بمجرد حفظ أو نشر أول تحرك، لاختيارها لاحقاً بضغطة واحدة.
-          </p>
+        {previewItems.length === 0 ? (
+          <div className="p-4 text-center rounded-2xl bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] text-xs sm:text-sm font-bold text-[#6B625C] dark:text-[#A89E96]">
+            أدخل بيانات أي عربية في البلوكات أعلاه لتظهر بطاقة المعاينة المستقلة وزر «حفظ ومشاركة» هنا.
+          </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
-            {linkedVehicles.map((v) => (
-              <div
-                key={v.vehicleNumber}
-                className="min-w-0 p-2 sm:p-3 rounded-xl sm:rounded-2xl border-2 border-indigo-500/75 dark:border-indigo-400/60 bg-white dark:bg-[#161214] flex items-start justify-between gap-1 sm:gap-2 shadow-xs"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleVehicleNumberChange(v.vehicleNumber);
-                    window.scrollTo({top: 0, behavior: 'smooth'});
-                  }}
-                  className="text-start flex-1 min-w-0 space-y-0.5"
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {previewItems.map(({block, indexNum}) => {
+              const msg = buildBlockMessage(block);
+              const hasRep = block.repName.trim().length > 0;
+              return (
+                <article
+                  key={`preview_${block.id}`}
+                  className={`p-3.5 sm:p-4 rounded-2xl bg-gradient-to-l from-[#2B0713] to-[#4A0D20] text-white space-y-2.5 shadow-sm border-2 ${
+                    block.shared
+                      ? 'border-emerald-400'
+                      : 'border-[#6b102e]/40 dark:border-amber-400/30'
+                  }`}
                 >
-                  <strong className="block text-xs sm:text-sm font-extrabold text-[#6b102e] dark:text-amber-300 truncate">
-                    {v.vehicleType ? `${v.vehicleType} ` : ''}
-                    {v.vehicleNumber}
-                  </strong>
-                  <span className="block text-[11px] sm:text-xs font-bold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
-                    سائق: {v.driverName}
-                  </span>
-                  <span className="block text-[10px] sm:text-[11px] font-mono-tabular text-[#6B625C] dark:text-[#A89E96] truncate">
-                    {v.driverPhone}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveSavedVehicle(v.vehicleNumber)}
-                  aria-label="حذف السيارة"
-                  className="p-1.5 sm:p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg sm:rounded-xl shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                </button>
-              </div>
-            ))}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs sm:text-sm font-extrabold text-amber-300 truncate">
+                        بطاقة عربية {indexNum}
+                        {block.vehicleNumber.trim() ? ` · ${block.vehicleNumber.trim()}` : ''}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {block.shared ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-300">
+                          <Check className="w-4 h-4 shrink-0" />
+                          <span>تم المشاركة</span>
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-bold text-white/75">
+                          {hasRep ? 'سائق + مندوب' : 'سائق فقط'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <pre className="p-3 rounded-xl bg-black/25 border border-white/10 text-xs sm:text-sm font-sans whitespace-pre-wrap leading-relaxed text-white">
+                    {msg}
+                  </pre>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCardShareClick(block, indexNum)}
+                    className={`w-full py-2.5 px-4 min-h-[46px] text-sm font-extrabold rounded-xl inline-flex items-center justify-center gap-2 shadow-sm transition-colors active:scale-[0.99] ${
+                      block.shared
+                        ? 'bg-emerald-500 hover:bg-emerald-400 text-[#0A2618]'
+                        : 'bg-amber-400 hover:bg-amber-300 text-[#1E1A18]'
+                    }`}
+                  >
+                    {block.shared ? (
+                      <>
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>تم المشاركة · حفظ ومشاركة مرة أخرى</span>
+                      </>
+                    ) : (
+                      <>
+                        <Share2 className="w-4 h-4 shrink-0" />
+                        <span>حفظ ومشاركة</span>
+                      </>
+                    )}
+                  </button>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
+
+      {/* Duplicate Share Confirmation Modal */}
+      {duplicateConfirmEntry && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#181215] border-2 border-amber-500 p-5 space-y-4 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                  تنبيه: تمت مشاركة هذه البطاقة مسبقاً
+                </h3>
+                <p className="text-xs sm:text-sm font-semibold text-[#5E554F] dark:text-[#B5ABA4] leading-relaxed">
+                  تم حفظ ومشاركة «عربية {duplicateConfirmEntry.indexNum}» (
+                  {duplicateConfirmEntry.block.vehicleNumber.trim() || 'بدون رقم'}) بالفعل لتجنب
+                  التكرار. هل تريد إعادة المشاركة مرة أخرى؟
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDuplicateConfirmBlockId(null)}
+                className="px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-extrabold rounded-xl border border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#141012] text-[#1E1A18] dark:text-[#F5F2F0]"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = duplicateConfirmEntry;
+                  setDuplicateConfirmBlockId(null);
+                  void executeBlockSaveAndShare(target.block, target.indexNum);
+                }}
+                className="px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-extrabold rounded-xl bg-amber-400 hover:bg-amber-300 text-[#1E1A18] inline-flex items-center gap-1.5"
+              >
+                <Share2 className="w-4 h-4 shrink-0" />
+                <span>نعم، إعادة المشاركة</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Vehicle Modal ("إضافة عربية") */}
+      {addVehicleModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white dark:bg-[#181215] border-2 border-indigo-600 dark:border-indigo-400 p-4 sm:p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#EFEAE3] dark:border-[#2C2428]">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-indigo-700 text-white flex items-center justify-center shrink-0">
+                  <Truck className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                    {editingVehicleOriginalKey
+                      ? 'تعديل بيانات العربية والسائق'
+                      : 'إضافة عربية وربطها بسائق'}
+                  </h3>
+                  <p className="text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
+                    تُحفظ للربط التلقائي عند كتابة اسم السائق أو رقم العربية
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeVehicleModal}
+                aria-label="إغلاق"
+                className="p-2 min-h-[40px] min-w-[40px] rounded-xl text-[#6B625C] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {allVehicleTypes.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setNewVehicleType(t)}
+                      className={`px-3 py-1.5 min-h-[36px] text-xs font-extrabold rounded-lg border transition-colors ${
+                        newVehicleType === t
+                          ? 'bg-indigo-700 text-white border-indigo-700'
+                          : 'bg-white dark:bg-[#141012] border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0]'
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setNewVehicleType('')}
+                    className={`px-3 py-1.5 min-h-[36px] text-xs font-extrabold rounded-lg border transition-colors ${
+                      newVehicleType === ''
+                        ? 'bg-indigo-700 text-white border-indigo-700'
+                        : 'bg-white dark:bg-[#141012] border-[#DDD4CA] dark:border-[#3A3035] text-[#6B625C] dark:text-[#A89E96]'
+                    }`}
+                  >
+                    بدون
+                  </button>
+                </div>
+
+                {/* Add / Edit Custom Vehicle Types */}
+                <div className="p-2.5 rounded-xl bg-[#FAF8F5] dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#30262A] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold text-[#6B625C] dark:text-[#A89E96]">
+                      {editingCustomTypeOriginal !== null
+                        ? `تعديل مسمى النوع: ${editingCustomTypeOriginal}`
+                        : 'إضافة مسمى نوع عربية جديد (مثل: فنطاس 35 طن، فنطاس 50 طن)'}
+                    </span>
+                    {editingCustomTypeOriginal !== null && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCustomTypeOriginal(null);
+                          setCustomVehicleTypeInput('');
+                        }}
+                        className="text-[11px] font-extrabold text-[#6b102e] dark:text-amber-300 hover:underline"
+                      >
+                        إلغاء التعديل
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={customVehicleTypeInput}
+                      onChange={(e) => setCustomVehicleTypeInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSaveCustomVehicleType();
+                        }
+                      }}
+                      placeholder="مثال: فنطاس 35 طن"
+                      className="flex-1 min-w-0 px-3 py-2 min-h-[38px] text-xs font-bold bg-white dark:bg-[#181215] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-indigo-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveCustomVehicleType}
+                      className="px-3 py-2 min-h-[38px] text-xs font-extrabold rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white shrink-0 inline-flex items-center gap-1"
+                    >
+                      {editingCustomTypeOriginal !== null ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                          <span>تحديث</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span>إضافة نوع</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {customVehicleTypes.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {customVehicleTypes.map((ct) => (
+                        <div
+                          key={ct}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#181215] border border-indigo-400/50 text-[11px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setNewVehicleType(ct)}
+                            className="hover:text-indigo-700 dark:hover:text-amber-300"
+                          >
+                            {ct}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingCustomTypeOriginal(ct);
+                              setCustomVehicleTypeInput(ct);
+                            }}
+                            aria-label={`تعديل ${ct}`}
+                            title={`تعديل ${ct}`}
+                            className="p-0.5 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomVehicleType(ct)}
+                            aria-label={`حذف ${ct}`}
+                            title={`حذف ${ct}`}
+                            className="p-0.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="addVehPlateInput"
+                  className="block text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                >
+                  رقم العربية *
+                </label>
+                <input
+                  id="addVehPlateInput"
+                  type="text"
+                  value={newVehicleNumber}
+                  onChange={(e) => setNewVehicleNumber(e.target.value)}
+                  placeholder="مثال: ر.ل.ا 3294"
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="addVehDriverInput"
+                    className="block text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                  >
+                    اسم السائق *
+                  </label>
+                  <input
+                    id="addVehDriverInput"
+                    type="text"
+                    value={newVehicleDriverName}
+                    onChange={(e) => setNewVehicleDriverName(e.target.value)}
+                    placeholder="مثال: محمد حاتم"
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="addVehPhoneInput"
+                    className="block text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                  >
+                    رقم تليفون السائق *
+                  </label>
+                  <input
+                    id="addVehPhoneInput"
+                    type="tel"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={newVehicleDriverPhone}
+                    onChange={(e) => setNewVehicleDriverPhone(e.target.value)}
+                    onBlur={() =>
+                      setNewVehicleDriverPhone((prev) => formatPhoneWithLeadingZero(prev))
+                    }
+                    placeholder="01000000000"
+                    className={`${inputClass} text-start font-mono-tabular`}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={closeVehicleModal}
+                  className="px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-extrabold rounded-xl border border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#141012]"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveNewRegisteredVehicle}
+                  className="px-5 py-2.5 min-h-[44px] text-xs sm:text-sm font-extrabold rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white inline-flex items-center gap-1.5"
+                >
+                  <Check className="w-4 h-4 shrink-0" />
+                  <span>
+                    {editingVehicleOriginalKey ? 'حفظ التعديلات' : 'حفظ العربية والسائق'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {linkedVehicles.length > 0 && (
+              <div className="pt-3 border-t border-[#EFEAE3] dark:border-[#2C2428] space-y-2">
+                <h4 className="text-xs font-extrabold text-[#6B625C] dark:text-[#A89E96]">
+                  العربيات المسجلة للربط التلقائي ({linkedVehicles.length})
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pe-0.5">
+                  {linkedVehicles.map((v) => (
+                    <div
+                      key={v.vehicleNumber}
+                      className="p-2 rounded-xl border border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#141012] flex items-center justify-between gap-1.5"
+                    >
+                      <div className="min-w-0">
+                        <strong className="block text-xs font-extrabold text-[#6b102e] dark:text-amber-300 truncate">
+                          {v.vehicleType ? `${v.vehicleType} ` : ''}
+                          {v.vehicleNumber}
+                        </strong>
+                        <span className="block text-[11px] font-semibold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+                          {v.driverName} · <span className="font-mono-tabular">{v.driverPhone}</span>
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditSavedVehicleInModal(v)}
+                          aria-label={`تعديل ${v.vehicleNumber}`}
+                          title="تعديل"
+                          className="p-1.5 min-h-[36px] min-w-[36px] text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 rounded-lg inline-flex items-center justify-center"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSavedVehicle(v.vehicleNumber)}
+                          aria-label={`حذف ${v.vehicleNumber}`}
+                          title="حذف"
+                          className="p-1.5 min-h-[36px] min-w-[36px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg inline-flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <ShareAppModal
         payload={shareModalPayload}

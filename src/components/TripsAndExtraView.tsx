@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -47,6 +47,66 @@ interface TripFormViewProps {
   onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
 }
 
+const TRIP_DRAFT_STORAGE_KEY = 'tagaddod_trip_draft_v1';
+const EXTRA_DRAFT_STORAGE_KEY = 'tagaddod_extra_draft_v1';
+
+interface TripDraftState {
+  date: string;
+  repPhone: string;
+  place: string;
+  client: string;
+}
+
+function loadTripDraft(defaultPhone: string): TripDraftState {
+  const defaults: TripDraftState = {
+    date: getTodayDateString(),
+    repPhone: defaultPhone,
+    place: '',
+    client: '',
+  };
+  try {
+    const raw = localStorage.getItem(TRIP_DRAFT_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    return {
+      date: typeof parsed.date === 'string' && parsed.date ? parsed.date : defaults.date,
+      repPhone: typeof parsed.repPhone === 'string' && parsed.repPhone ? parsed.repPhone : defaultPhone,
+      place: typeof parsed.place === 'string' ? parsed.place : '',
+      client: typeof parsed.client === 'string' ? parsed.client : '',
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+interface ExtraDraftState {
+  date: string;
+  repPhone: string;
+  reason: string;
+}
+
+function loadExtraDraft(defaultPhone: string): ExtraDraftState {
+  const defaults: ExtraDraftState = {
+    date: getTodayDateString(),
+    repPhone: defaultPhone,
+    reason: '',
+  };
+  try {
+    const raw = localStorage.getItem(EXTRA_DRAFT_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    return {
+      date: typeof parsed.date === 'string' && parsed.date ? parsed.date : defaults.date,
+      repPhone: typeof parsed.repPhone === 'string' && parsed.repPhone ? parsed.repPhone : defaultPhone,
+      reason: typeof parsed.reason === 'string' ? parsed.reason : '',
+    };
+  } catch {
+    return defaults;
+  }
+}
+
 export function TripFormView({
   user,
   isAdmin,
@@ -61,11 +121,33 @@ export function TripFormView({
   onEnqueueTrip,
   onToast,
 }: TripFormViewProps) {
-  const [date, setDate] = useState(getTodayDateString);
-  const [repPhone, setRepPhone] = useState(user.phone);
-  const [place, setPlace] = useState('');
-  const [client, setClient] = useState('');
+  const [initialDraft] = useState<TripDraftState>(() => loadTripDraft(user.phone));
+  const [date, setDate] = useState(initialDraft.date);
+  const [repPhone, setRepPhone] = useState(isAdmin ? initialDraft.repPhone : user.phone);
+  const [place, setPlace] = useState(initialDraft.place);
+  const [client, setClient] = useState(initialDraft.client);
   const [busy, setBusy] = useState(false);
+  const isFirstDraftRenderRef = useRef(true);
+  const skipNextDraftPersistRef = useRef(false);
+
+  useEffect(() => {
+    if (isFirstDraftRenderRef.current) {
+      isFirstDraftRenderRef.current = false;
+      return;
+    }
+    if (skipNextDraftPersistRef.current) {
+      skipNextDraftPersistRef.current = false;
+      return;
+    }
+    try {
+      localStorage.setItem(
+        TRIP_DRAFT_STORAGE_KEY,
+        JSON.stringify({date, repPhone, place, client})
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [date, repPhone, place, client]);
 
   const reps = isAdmin ? accounts : [user];
 
@@ -133,6 +215,12 @@ export function TripFormView({
       if (ok) {
         recordFieldSuggestion('trip:place', place.trim());
         recordFieldSuggestion('trip:client', client.trim());
+        skipNextDraftPersistRef.current = true;
+        try {
+          localStorage.removeItem(TRIP_DRAFT_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors
+        }
         setPlace('');
         setClient('');
       }
@@ -339,11 +427,33 @@ export function ExtraDayFormView({
   onEnqueueExtraDay,
   onToast,
 }: ExtraDayFormViewProps) {
-  const [date, setDate] = useState(getTodayDateString);
-  const [repPhone, setRepPhone] = useState(user.phone);
-  const [reason, setReason] = useState('');
+  const [initialDraft] = useState<ExtraDraftState>(() => loadExtraDraft(user.phone));
+  const [date, setDate] = useState(initialDraft.date);
+  const [repPhone, setRepPhone] = useState(isAdmin ? initialDraft.repPhone : user.phone);
+  const [reason, setReason] = useState(initialDraft.reason);
   const [proofFile, setProofFile] = useState<File | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const isFirstDraftRenderRef = useRef(true);
+  const skipNextDraftPersistRef = useRef(false);
+
+  useEffect(() => {
+    if (isFirstDraftRenderRef.current) {
+      isFirstDraftRenderRef.current = false;
+      return;
+    }
+    if (skipNextDraftPersistRef.current) {
+      skipNextDraftPersistRef.current = false;
+      return;
+    }
+    try {
+      localStorage.setItem(
+        EXTRA_DRAFT_STORAGE_KEY,
+        JSON.stringify({date, repPhone, reason})
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [date, repPhone, reason]);
 
   const reps = isAdmin ? accounts : [user];
   const targetPhone = isAdmin ? repPhone || user.phone : user.phone;
@@ -419,6 +529,12 @@ export function ExtraDayFormView({
         proofType: proof.type,
       });
       if (ok) {
+        skipNextDraftPersistRef.current = true;
+        try {
+          localStorage.removeItem(EXTRA_DRAFT_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors
+        }
         setReason('');
         setProofFile(undefined);
       }

@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertTriangle,
   ExternalLink,
@@ -47,6 +47,44 @@ interface LocationsViewProps {
   onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
 }
 
+const LOCATION_DRAFT_STORAGE_KEY = 'tagaddod_location_draft_v1';
+
+interface LocationDraftState {
+  clientName: string;
+  place: string;
+  mapsUrl: string;
+  notes: string;
+  lat: string;
+  lng: string;
+}
+
+function loadLocationDraft(): LocationDraftState {
+  const defaults: LocationDraftState = {
+    clientName: '',
+    place: '',
+    mapsUrl: '',
+    notes: '',
+    lat: '',
+    lng: '',
+  };
+  try {
+    const raw = localStorage.getItem(LOCATION_DRAFT_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    return {
+      clientName: typeof parsed.clientName === 'string' ? parsed.clientName : '',
+      place: typeof parsed.place === 'string' ? parsed.place : '',
+      mapsUrl: typeof parsed.mapsUrl === 'string' ? parsed.mapsUrl : '',
+      notes: typeof parsed.notes === 'string' ? parsed.notes : '',
+      lat: typeof parsed.lat === 'string' ? parsed.lat : '',
+      lng: typeof parsed.lng === 'string' ? parsed.lng : '',
+    };
+  } catch {
+    return defaults;
+  }
+}
+
 export function LocationsView({
   user,
   isAdmin,
@@ -62,13 +100,35 @@ export function LocationsView({
   onSyncNow,
   onToast,
 }: LocationsViewProps) {
-  const [clientName, setClientName] = useState('');
-  const [place, setPlace] = useState('');
-  const [mapsUrl, setMapsUrl] = useState('');
-  const [notes, setNotes] = useState('');
-  const [lat, setLat] = useState('');
-  const [lng, setLng] = useState('');
+  const [initialDraft] = useState<LocationDraftState>(loadLocationDraft);
+  const [clientName, setClientName] = useState(initialDraft.clientName);
+  const [place, setPlace] = useState(initialDraft.place);
+  const [mapsUrl, setMapsUrl] = useState(initialDraft.mapsUrl);
+  const [notes, setNotes] = useState(initialDraft.notes);
+  const [lat, setLat] = useState(initialDraft.lat);
+  const [lng, setLng] = useState(initialDraft.lng);
   const [search, setSearch] = useState('');
+  const isFirstDraftRenderRef = useRef(true);
+  const skipNextDraftPersistRef = useRef(false);
+
+  useEffect(() => {
+    if (isFirstDraftRenderRef.current) {
+      isFirstDraftRenderRef.current = false;
+      return;
+    }
+    if (skipNextDraftPersistRef.current) {
+      skipNextDraftPersistRef.current = false;
+      return;
+    }
+    try {
+      localStorage.setItem(
+        LOCATION_DRAFT_STORAGE_KEY,
+        JSON.stringify({clientName, place, mapsUrl, notes, lat, lng})
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [clientName, place, mapsUrl, notes, lat, lng]);
   const [gpsBusy, setGpsBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
@@ -203,6 +263,12 @@ export function LocationsView({
         recordFieldSuggestion('location:client', trimmedName);
         if (place.trim()) {
           recordFieldSuggestion('location:place', place.trim());
+        }
+        skipNextDraftPersistRef.current = true;
+        try {
+          localStorage.removeItem(LOCATION_DRAFT_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors
         }
         setClientName('');
         setPlace('');

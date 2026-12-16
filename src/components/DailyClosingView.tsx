@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Building2,
   Calendar,
@@ -52,6 +52,45 @@ interface DailyClosingViewProps {
 const CLOSING_BANNER_IMG =
   '/src/assets/images/telecom_closing_card_1796847735212.jpg';
 const SAVED_TRUCKS_KEY = 'tagaddod_saved_truck_owners_v1';
+const CLOSING_DRAFT_STORAGE_KEY = 'tagaddod_closing_draft_v1';
+
+interface ClosingDraftState {
+  date: string;
+  clientName: string;
+  quantity: string;
+  orderedQuantity: string;
+  truckOwner: string;
+  invoicePhotos: ProofPhotoItem[];
+}
+
+function loadClosingDraft(): ClosingDraftState {
+  const defaults: ClosingDraftState = {
+    date: getTodayDateString(),
+    clientName: '',
+    quantity: '',
+    orderedQuantity: '',
+    truckOwner: '',
+    invoicePhotos: [],
+  };
+  try {
+    const raw = localStorage.getItem(CLOSING_DRAFT_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    return {
+      date: typeof parsed.date === 'string' && parsed.date ? parsed.date : defaults.date,
+      clientName: typeof parsed.clientName === 'string' ? parsed.clientName : '',
+      quantity: typeof parsed.quantity === 'string' ? parsed.quantity : '',
+      orderedQuantity: typeof parsed.orderedQuantity === 'string' ? parsed.orderedQuantity : '',
+      truckOwner: typeof parsed.truckOwner === 'string' ? parsed.truckOwner : '',
+      invoicePhotos: Array.isArray(parsed.invoicePhotos)
+        ? parsed.invoicePhotos.filter((p: any) => p && typeof p.dataUrl === 'string')
+        : [],
+    };
+  } catch {
+    return defaults;
+  }
+}
 
 function loadSavedTruckOwners(): string[] {
   try {
@@ -110,13 +149,49 @@ export function DailyClosingView({
   onDeleteRecord,
   onToast,
 }: DailyClosingViewProps) {
-  const [date, setDate] = useState(getTodayDateString);
-  const [clientName, setClientName] = useState('');
-  const [quantity, setQuantity] = useState('');
-  const [orderedQuantity, setOrderedQuantity] = useState('');
-  const [truckOwner, setTruckOwner] = useState('');
+  const [initialDraft] = useState<ClosingDraftState>(loadClosingDraft);
+  const [date, setDate] = useState(initialDraft.date);
+  const [clientName, setClientName] = useState(initialDraft.clientName);
+  const [quantity, setQuantity] = useState(initialDraft.quantity);
+  const [orderedQuantity, setOrderedQuantity] = useState(initialDraft.orderedQuantity);
+  const [truckOwner, setTruckOwner] = useState(initialDraft.truckOwner);
   const [savedTruckOwners, setSavedTruckOwners] = useState<string[]>(loadSavedTruckOwners);
-  const [invoicePhotos, setInvoicePhotos] = useState<ProofPhotoItem[]>([]);
+  const [invoicePhotos, setInvoicePhotos] = useState<ProofPhotoItem[]>(initialDraft.invoicePhotos);
+  const isFirstDraftRenderRef = useRef(true);
+  const skipNextDraftPersistRef = useRef(false);
+
+  useEffect(() => {
+    if (isFirstDraftRenderRef.current) {
+      isFirstDraftRenderRef.current = false;
+      return;
+    }
+    if (skipNextDraftPersistRef.current) {
+      skipNextDraftPersistRef.current = false;
+      return;
+    }
+    const baseDraft = {
+      date,
+      clientName,
+      quantity,
+      orderedQuantity,
+      truckOwner,
+    };
+    try {
+      localStorage.setItem(
+        CLOSING_DRAFT_STORAGE_KEY,
+        JSON.stringify({...baseDraft, invoicePhotos})
+      );
+    } catch {
+      try {
+        localStorage.setItem(
+          CLOSING_DRAFT_STORAGE_KEY,
+          JSON.stringify({...baseDraft, invoicePhotos: []})
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  }, [date, clientName, quantity, orderedQuantity, truckOwner, invoicePhotos]);
   const [busy, setBusy] = useState(false);
   const [bannerErr, setBannerErr] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
@@ -330,6 +405,12 @@ export function DailyClosingView({
         });
       }
       onToast('تم حفظ تقفيل اليوم تلقائياً وجاري تجهيز المشاركة.', 'success');
+      skipNextDraftPersistRef.current = true;
+      try {
+        localStorage.removeItem(CLOSING_DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
       setClientName('');
       setQuantity('');
       setOrderedQuantity('');

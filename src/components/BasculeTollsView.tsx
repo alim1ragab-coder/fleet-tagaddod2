@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Camera,
   Plus,
@@ -81,6 +81,69 @@ function createEmptyTollRow(): DraftTollRow {
     amountStr: '',
     proofs: [],
   };
+}
+
+const BASCULE_DRAFT_STORAGE_KEY = 'tagaddod_bascule_draft_v1';
+
+interface BasculeDraftState {
+  date: string;
+  basculeRows: DraftBasculeRow[];
+  tollRows: DraftTollRow[];
+  notes: string;
+}
+
+function sanitizeProofs(raw: unknown): ProofPhotoItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((p: any) => p && typeof p.dataUrl === 'string')
+    .map((p: any, idx: number) => ({
+      id: typeof p.id === 'string' && p.id ? p.id : `ph_${Date.now()}_${idx}`,
+      dataUrl: p.dataUrl,
+      name: typeof p.name === 'string' && p.name ? p.name : 'proof.jpg',
+    }));
+}
+
+function loadBasculeDraft(): BasculeDraftState {
+  const defaults: BasculeDraftState = {
+    date: getTodayDateString(),
+    basculeRows: [createEmptyBasculeRow()],
+    tollRows: [],
+    notes: '',
+  };
+  try {
+    const raw = localStorage.getItem(BASCULE_DRAFT_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    const bRows: DraftBasculeRow[] = Array.isArray(parsed.basculeRows)
+      ? parsed.basculeRows
+          .filter((r: any) => r && typeof r === 'object')
+          .map((r: any, idx: number) => ({
+            id: typeof r.id === 'string' && r.id ? r.id : `br_${Date.now()}_${idx}`,
+            clientName: typeof r.clientName === 'string' ? r.clientName : '',
+            amountStr: typeof r.amountStr === 'string' ? r.amountStr : '',
+            proofs: sanitizeProofs(r.proofs),
+          }))
+      : [];
+    const tRows: DraftTollRow[] = Array.isArray(parsed.tollRows)
+      ? parsed.tollRows
+          .filter((r: any) => r && typeof r === 'object')
+          .map((r: any, idx: number) => ({
+            id: typeof r.id === 'string' && r.id ? r.id : `tr_${Date.now()}_${idx}`,
+            label: typeof r.label === 'string' ? r.label : '',
+            amountStr: typeof r.amountStr === 'string' ? r.amountStr : '',
+            proofs: sanitizeProofs(r.proofs),
+          }))
+      : [];
+    return {
+      date: typeof parsed.date === 'string' && parsed.date ? parsed.date : defaults.date,
+      basculeRows: bRows.length > 0 ? bRows : defaults.basculeRows,
+      tollRows: tRows,
+      notes: typeof parsed.notes === 'string' ? parsed.notes : '',
+    };
+  } catch {
+    return defaults;
+  }
 }
 
 function formatMoney(n: number): string {
@@ -222,12 +285,44 @@ export function BasculeTollsView({
   onDeleteEntry,
   onToast,
 }: BasculeTollsViewProps) {
-  const [date, setDate] = useState(getTodayDateString);
-  const [basculeRows, setBasculeRows] = useState<DraftBasculeRow[]>(() => [
-    createEmptyBasculeRow(),
-  ]);
-  const [tollRows, setTollRows] = useState<DraftTollRow[]>([]);
-  const [notes, setNotes] = useState('');
+  const [initialDraft] = useState<BasculeDraftState>(loadBasculeDraft);
+  const [date, setDate] = useState(initialDraft.date);
+  const [basculeRows, setBasculeRows] = useState<DraftBasculeRow[]>(initialDraft.basculeRows);
+  const [tollRows, setTollRows] = useState<DraftTollRow[]>(initialDraft.tollRows);
+  const [notes, setNotes] = useState(initialDraft.notes);
+  const isFirstDraftRenderRef = useRef(true);
+  const skipNextDraftPersistRef = useRef(false);
+
+  useEffect(() => {
+    if (isFirstDraftRenderRef.current) {
+      isFirstDraftRenderRef.current = false;
+      return;
+    }
+    if (skipNextDraftPersistRef.current) {
+      skipNextDraftPersistRef.current = false;
+      return;
+    }
+    try {
+      localStorage.setItem(
+        BASCULE_DRAFT_STORAGE_KEY,
+        JSON.stringify({date, basculeRows, tollRows, notes})
+      );
+    } catch {
+      try {
+        localStorage.setItem(
+          BASCULE_DRAFT_STORAGE_KEY,
+          JSON.stringify({
+            date,
+            basculeRows: basculeRows.map((r) => ({...r, proofs: []})),
+            tollRows: tollRows.map((r) => ({...r, proofs: []})),
+            notes,
+          })
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  }, [date, basculeRows, tollRows, notes]);
 
   const [custodyEditOpen, setCustodyEditOpen] = useState(false);
   const [custodyAmountInput, setCustodyAmountInput] = useState(
@@ -555,6 +650,12 @@ export function BasculeTollsView({
   };
 
   const resetFormAfterSave = () => {
+    skipNextDraftPersistRef.current = true;
+    try {
+      localStorage.removeItem(BASCULE_DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     setBasculeRows([createEmptyBasculeRow()]);
     setTollRows([]);
     setNotes('');
