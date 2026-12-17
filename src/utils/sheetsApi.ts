@@ -5,7 +5,7 @@ export const APP_CONFIG = {
   justUpdatedKey: 'tagaddod_just_updated_version_v1',
   sheetUrlVersionKey: 'tagaddod_sheet_url_v1',
   sheetUrl:
-    'https://script.google.com/macros/s/AKfycbwk4umaDomd2Krr-u3tdeCBYHTRLY8MM9o-wsiwurgwiTbQiqh-ABIsMqBkeqFdT5D1Yw/exec',
+    'https://script.google.com/macros/s/AKfycbzJ7556QIAnGH_kGbXF_aTyaQQZjvxXKlfcjDEas_qXdvFOhj8OoVGVvXO4H9-_4enE2w/exec',
   xlsxUrl: 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js',
   sessionKey: 'delta_session_token_v5',
   cacheKey: 'delta_state_cache_v5',
