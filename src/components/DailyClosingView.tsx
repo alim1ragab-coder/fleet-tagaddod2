@@ -4,6 +4,8 @@ import {
   Calendar,
   Camera,
   ClipboardList,
+  ExternalLink,
+  Eye,
   Scale,
   Share2,
   ShieldCheck,
@@ -118,13 +120,98 @@ function buildOrderedShareText(
   ].join('\n');
 }
 
+interface LightboxImageState {
+  src: string;
+  externalUrl?: string;
+  title?: string;
+}
+
+function extractGoogleDriveFileId(rawUrl?: string): string {
+  const url = String(rawUrl || '').trim();
+  if (!url) return '';
+  const dMatch = url.match(/\/d\/([a-zA-Z0-9_-]{10,})/);
+  if (dMatch) return dMatch[1];
+  const idMatch = url.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  if (idMatch) return idMatch[1];
+  return '';
+}
+
+function getPhotoThumbnailSrc(photo: ProofPhotoItem): string {
+  if (photo.dataUrl) return photo.dataUrl;
+  const fileId = extractGoogleDriveFileId(photo.url);
+  if (fileId) return `https://drive.google.com/thumbnail?id=${fileId}&sz=w400`;
+  return photo.url || '';
+}
+
+function getPhotoFullSrc(photo: ProofPhotoItem): string {
+  if (photo.dataUrl) return photo.dataUrl;
+  const fileId = extractGoogleDriveFileId(photo.url);
+  if (fileId) return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1600`;
+  return photo.url || '';
+}
+
+function InvoiceThumbButton({
+  photo,
+  label,
+  onPreview,
+}: {
+  photo: ProofPhotoItem;
+  label: string;
+  onPreview: (img: LightboxImageState) => void;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const thumbSrc = getPhotoThumbnailSrc(photo);
+  const fullSrc = getPhotoFullSrc(photo);
+
+  if (!thumbSrc || imgFailed) {
+    if (photo.url) {
+      return (
+        <a
+          href={photo.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border border-[#6b102e]/30 text-[11px] font-extrabold hover:opacity-90"
+          title={label}
+        >
+          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+          <span>{label}</span>
+        </a>
+      );
+    }
+    return null;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        onPreview({
+          src: fullSrc,
+          externalUrl: photo.url,
+          title: label,
+        })
+      }
+      className="w-10 h-10 rounded-xl overflow-hidden border-2 border-[#DDD4CA] dark:border-[#3A3035] hover:border-[#6b102e] dark:hover:border-amber-400 shrink-0 transition-colors cursor-zoom-in"
+      title={label}
+    >
+      <img
+        src={thumbSrc}
+        alt={label}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className="w-full h-full object-cover"
+      />
+    </button>
+  );
+}
+
 function getClosingPhotos(rec: {
   invoicePhotos?: ProofPhotoItem[];
   invoiceDataUrl?: string;
   invoiceName?: string;
 }): ProofPhotoItem[] {
   if (Array.isArray(rec.invoicePhotos) && rec.invoicePhotos.length > 0) {
-    return rec.invoicePhotos.filter((p) => Boolean(p?.dataUrl));
+    return rec.invoicePhotos.filter((p) => Boolean(p?.dataUrl || p?.url));
   }
   if (rec.invoiceDataUrl) {
     return [
@@ -194,21 +281,54 @@ export function DailyClosingView({
   }, [date, clientName, quantity, orderedQuantity, truckOwner, invoicePhotos]);
   const [busy, setBusy] = useState(false);
   const [bannerErr, setBannerErr] = useState(false);
-  const [lightboxImg, setLightboxImg] = useState<string | null>(null);
+  const [lightboxImg, setLightboxImg] = useState<LightboxImageState | null>(null);
+  const [lightboxImgError, setLightboxImgError] = useState(false);
   const [shareModalPayload, setShareModalPayload] =
     useState<SharePayload | null>(null);
+
+  const openLightbox = (img: LightboxImageState) => {
+    setLightboxImgError(false);
+    setLightboxImg(img);
+  };
 
   const [adminSelectedDate, setAdminSelectedDate] = useState(getTodayDateString);
 
   const mergedAdminRecords = useMemo(() => {
     const byId = new Set<string>();
     const bySignature = new Set<string>();
+    const localById = new Map<string, DailyClosingRecord>();
+    const localBySignature = new Map<string, DailyClosingRecord>();
+
+    for (const r of records) {
+      if (r.id) localById.set(r.id, r);
+      const sig = `${r.date}|${r.clientName || ''}|${Number(r.quantity) || 0}|${r.truckOwner || ''}`;
+      if (!localBySignature.has(sig)) localBySignature.set(sig, r);
+    }
+
     const combined: (DailyClosingRecord & {syncedInSheet?: boolean})[] = [];
 
     for (const s of sheetCloseDays) {
       const id = String(s.id || '');
+      const sig = `${s.date}|${s.client}|${s.receivedQty}|${s.vehicle}`;
       if (id) byId.add(id);
-      bySignature.add(`${s.date}|${s.client}|${s.receivedQty}|${s.vehicle}`);
+      bySignature.add(sig);
+
+      const sheetPhotos: ProofPhotoItem[] = Array.isArray(s.invoiceImages)
+        ? s.invoiceImages
+            .filter((img) => Boolean(img?.url))
+            .map((img, idx) => ({
+              id: `sheet_inv_${id || sig}_${idx}`,
+              dataUrl: '',
+              url: img.url,
+              name: img.name || `فاتورة ${idx + 1}`,
+            }))
+        : [];
+
+      const localMatch = (id ? localById.get(id) : undefined) || localBySignature.get(sig);
+      const fallbackLocalPhotos =
+        sheetPhotos.length === 0 && localMatch ? getClosingPhotos(localMatch) : [];
+      const resolvedPhotos = sheetPhotos.length > 0 ? sheetPhotos : fallbackLocalPhotos;
+
       combined.push({
         id: id || `sheet_${s.date}_${s.client}_${s.receivedQty}`,
         date: s.date,
@@ -218,9 +338,9 @@ export function DailyClosingView({
         truckOwner: s.vehicle,
         repName: s.repName,
         repPhone: s.ownerPhone,
-        invoiceDataUrl: '',
-        invoiceName: '',
-        invoicePhotos: [],
+        invoiceDataUrl: resolvedPhotos[0]?.dataUrl || '',
+        invoiceName: resolvedPhotos[0]?.name || '',
+        invoicePhotos: resolvedPhotos,
         createdAt: s.createdAt || s.timestamp || s.date,
         syncedInSheet: true,
       });
@@ -616,7 +736,7 @@ export function DailyClosingView({
                 photos={invoicePhotos}
                 onFilesSelected={handleFilesAppend}
                 onRemovePhoto={removePhoto}
-                onPreviewPhoto={setLightboxImg}
+                onPreviewPhoto={(url) => openLightbox({src: url, title: 'صورة الفاتورة'})}
                 accent="burgundy"
                 compact
               />
@@ -650,7 +770,7 @@ export function DailyClosingView({
                   متابعة المشرف للأوردرات المقفلة
                 </h3>
                 <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
-                  اختر يوماً معيناً لعرض المندوب، عربية مين، الكمية المستلمة، وكمية الأوردر النازلة
+                  اختر يوماً معيناً لعرض المندوب، عربية مين، الكمية المستلمة، كمية الأوردر، وصور الفواتير
                 </p>
               </div>
             </div>
@@ -703,47 +823,84 @@ export function DailyClosingView({
             <>
               {/* Mobile Vertical Cards */}
               <div className="block md:hidden space-y-3">
-                {adminDayRecords.map((rec) => (
-                  <div
-                    key={`adm_mob_${rec.id}`}
-                    className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#161214] border-2 border-sky-500/75 dark:border-sky-400/60 space-y-2 text-xs shadow-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-extrabold text-sm text-[#1E1A18] dark:text-[#F5F2F0]">
-                        {rec.repName || rec.truckOwner || 'غير محدد'}
-                      </span>
-                      <span className="font-mono-tabular font-bold text-[#6b102e] dark:text-amber-400">
-                        {formatShareDate(rec.date)}
-                      </span>
+                {adminDayRecords.map((rec) => {
+                  const photos = getClosingPhotos(rec);
+                  return (
+                    <div
+                      key={`adm_mob_${rec.id}`}
+                      className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#161214] border-2 border-sky-500/75 dark:border-sky-400/60 space-y-2.5 text-xs shadow-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-sm text-[#1E1A18] dark:text-[#F5F2F0]">
+                          {rec.repName || rec.truckOwner || 'غير محدد'}
+                        </span>
+                        <span className="font-mono-tabular font-bold text-[#6b102e] dark:text-amber-400">
+                          {formatShareDate(rec.date)}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                        <div>
+                          <span className="text-[#6B625C] dark:text-[#A89E96]">عربية: </span>
+                          <strong className="text-[#1E1A18] dark:text-[#F5F2F0]">
+                            {rec.truckOwner}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-[#6B625C] dark:text-[#A89E96]">العميل: </span>
+                          <strong className="text-[#1E1A18] dark:text-[#F5F2F0]">
+                            {rec.clientName || '-'}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-[#6B625C] dark:text-[#A89E96]">الكمية المستلمة: </span>
+                          <strong className="font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                            {rec.quantity}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-[#6B625C] dark:text-[#A89E96]">نازل بالأوردر: </span>
+                          <strong className="font-mono-tabular text-amber-700 dark:text-amber-300">
+                            {rec.orderedQuantity || '—'}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-[#EFEAE3] dark:border-[#261F23] flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
+                          الفواتير ({photos.length}):
+                        </span>
+                        {photos.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {photos.map((photo, idx) => (
+                              <InvoiceThumbButton
+                                key={`adm_mob_img_${rec.id}_${idx}`}
+                                photo={photo}
+                                label={`فاتورة ${rec.clientName || rec.repName || ''} (${idx + 1})`}
+                                onPreview={openLightbox}
+                              />
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openLightbox({
+                                  src: getPhotoFullSrc(photos[0]),
+                                  externalUrl: photos[0].url,
+                                  title: `فاتورة ${rec.clientName || rec.repName || ''}`,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border border-[#6b102e]/30 text-[11px] font-extrabold inline-flex items-center gap-1"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>عرض الفاتورة</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-[#857A72]">لا توجد صورة مرفوعة</span>
+                        )}
+                      </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
-                      <div>
-                        <span className="text-[#6B625C] dark:text-[#A89E96]">عربية: </span>
-                        <strong className="text-[#1E1A18] dark:text-[#F5F2F0]">
-                          {rec.truckOwner}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-[#6B625C] dark:text-[#A89E96]">العميل: </span>
-                        <strong className="text-[#1E1A18] dark:text-[#F5F2F0]">
-                          {rec.clientName || '-'}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-[#6B625C] dark:text-[#A89E96]">الكمية المستلمة: </span>
-                        <strong className="font-mono-tabular text-emerald-700 dark:text-emerald-400">
-                          {rec.quantity}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-[#6B625C] dark:text-[#A89E96]">نازل بالأوردر: </span>
-                        <strong className="font-mono-tabular text-amber-700 dark:text-amber-300">
-                          {rec.orderedQuantity || '—'}
-                        </strong>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Desktop Table */}
@@ -757,34 +914,54 @@ export function DailyClosingView({
                       <th className="py-2.5 px-3 text-start">اسم العميل</th>
                       <th className="py-2.5 px-3 text-start">الكمية المطلوبة في الأوردر</th>
                       <th className="py-2.5 px-3 text-start">الكمية المستلمة</th>
+                      <th className="py-2.5 px-3 text-start">الفواتير</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
-                    {adminDayRecords.map((rec) => (
-                      <tr
-                        key={`adm_${rec.id}`}
-                        className="hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B]/60"
-                      >
-                        <td className="py-2.5 px-3 font-mono-tabular whitespace-nowrap">
-                          {formatShareDate(rec.date)}
-                        </td>
-                        <td className="py-2.5 px-3 font-bold text-[#1E1A18] dark:text-[#F5F2F0] whitespace-nowrap">
-                          {rec.repName || rec.truckOwner || 'غير محدد'}
-                        </td>
-                        <td className="py-2.5 px-3 font-semibold whitespace-nowrap">
-                          {rec.truckOwner}
-                        </td>
-                        <td className="py-2.5 px-3 font-semibold text-[#3D3631] dark:text-[#D5CCC4] whitespace-nowrap">
-                          {rec.clientName || '-'}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono-tabular font-bold text-amber-700 dark:text-amber-300 whitespace-nowrap">
-                          {rec.orderedQuantity || '—'}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono-tabular font-extrabold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                          {rec.quantity}
-                        </td>
-                      </tr>
-                    ))}
+                    {adminDayRecords.map((rec) => {
+                      const photos = getClosingPhotos(rec);
+                      return (
+                        <tr
+                          key={`adm_${rec.id}`}
+                          className="hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B]/60"
+                        >
+                          <td className="py-2.5 px-3 font-mono-tabular whitespace-nowrap">
+                            {formatShareDate(rec.date)}
+                          </td>
+                          <td className="py-2.5 px-3 font-bold text-[#1E1A18] dark:text-[#F5F2F0] whitespace-nowrap">
+                            {rec.repName || rec.truckOwner || 'غير محدد'}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold whitespace-nowrap">
+                            {rec.truckOwner}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold text-[#3D3631] dark:text-[#D5CCC4] whitespace-nowrap">
+                            {rec.clientName || '-'}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono-tabular font-bold text-amber-700 dark:text-amber-300 whitespace-nowrap">
+                            {rec.orderedQuantity || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono-tabular font-extrabold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                            {rec.quantity}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {photos.length > 0 ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {photos.map((photo, idx) => (
+                                  <InvoiceThumbButton
+                                    key={`adm_desk_img_${rec.id}_${idx}`}
+                                    photo={photo}
+                                    label={`فاتورة ${rec.clientName || rec.repName || ''} (${idx + 1})`}
+                                    onPreview={openLightbox}
+                                  />
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-[#857A72]">لا توجد</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -821,19 +998,12 @@ export function DailyClosingView({
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-[130px]">
                       {photos.length > 0 ? (
                         photos.map((photo, idx) => (
-                          <button
+                          <InvoiceThumbButton
                             key={`${rec.id}_img_${idx}`}
-                            type="button"
-                            onClick={() => setLightboxImg(photo.dataUrl)}
-                            className="w-12 h-12 rounded-xl overflow-hidden border border-[#DDD4CA] shrink-0"
-                            title={`صورة ${idx + 1}`}
-                          >
-                            <img
-                              src={photo.dataUrl}
-                              alt={`صورة الفاتورة ${idx + 1}`}
-                              className="w-full h-full object-cover"
-                            />
-                          </button>
+                            photo={photo}
+                            label={`صورة الفاتورة ${idx + 1}`}
+                            onPreview={openLightbox}
+                          />
                         ))
                       ) : (
                         <div className="w-12 h-12 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] flex items-center justify-center text-[#857A72] shrink-0">
@@ -905,21 +1075,50 @@ export function DailyClosingView({
           onClick={() => setLightboxImg(null)}
         >
           <div
-            className="relative max-w-2xl w-full bg-white dark:bg-[#161214] rounded-2xl p-3"
+            className="relative max-w-2xl w-full bg-white dark:bg-[#161214] rounded-2xl p-3 space-y-2.5"
             onClick={(e) => e.stopPropagation()}
           >
-            <button
-              type="button"
-              onClick={() => setLightboxImg(null)}
-              className="absolute top-4 end-4 w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <img
-              src={lightboxImg}
-              alt="الفاتورة"
-              className="w-full max-h-[78vh] object-contain rounded-xl"
-            />
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+                {lightboxImg.title || 'صورة الفاتورة'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLightboxImg(null)}
+                aria-label="إغلاق المعاينة"
+                className="w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {!lightboxImgError && lightboxImg.src ? (
+              <img
+                src={lightboxImg.src}
+                alt={lightboxImg.title || 'الفاتورة'}
+                referrerPolicy="no-referrer"
+                onError={() => setLightboxImgError(true)}
+                className="w-full max-h-[75vh] object-contain rounded-xl bg-black/5 dark:bg-black/30"
+              />
+            ) : (
+              <div className="py-10 px-4 text-center space-y-2 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428]">
+                <p className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+                  تعذر عرض معاينة الصورة مباشرة داخل النافذة.
+                </p>
+              </div>
+            )}
+            {lightboxImg.externalUrl && (
+              <div className="flex justify-end">
+                <a
+                  href={lightboxImg.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2 rounded-xl bg-[#6b102e] hover:bg-[#881337] text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>فتح الفاتورة في Google Drive</span>
+                </a>
+              </div>
+            )}
           </div>
         </div>
       )}

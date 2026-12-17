@@ -211,19 +211,6 @@ function loadBasculeLedger(phone?: string): BasculeTollLedger {
 }
 
 const NAV_STATE_STORAGE_KEY = 'tagaddod_last_nav_state_v1';
-const VALID_TABS: ReadonlySet<TabId> = new Set<TabId>([
-  'homeTab',
-  'analysisTab',
-  'dailyClosingTab',
-  'basculeTollsTab',
-  'newTripTab',
-  'extraDayTab',
-  'locationsTab',
-  'recordsTab',
-  'settlementTab',
-  'dispatchTab',
-  'adminTab',
-]);
 
 function loadSavedNavState(cachedUser: AppState['user']): {
   view: 'app' | 'profile';
@@ -241,19 +228,14 @@ function loadSavedNavState(cachedUser: AppState['user']): {
     const raw = localStorage.getItem(NAV_STATE_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
-    const savedTab = parsed?.activeTab as TabId;
-    let activeTab: TabId = VALID_TABS.has(savedTab) ? savedTab : 'homeTab';
-    if (
-      (activeTab === 'adminTab' || activeTab === 'dispatchTab') &&
-      cachedUser.role !== 'admin'
-    ) {
-      activeTab = 'homeTab';
+    if (parsed?.view === 'app' && parsed?.activeTab === 'analysisTab') {
+      return {
+        view: 'app',
+        activeTab: 'analysisTab',
+        recordsSubView: 'home',
+      };
     }
-    const view: 'app' | 'profile' = parsed?.view === 'profile' ? 'profile' : 'app';
-    const subRaw = parsed?.recordsSubView;
-    const recordsSubView: RecordsSubView =
-      subRaw === 'trips' || subRaw === 'extra' || subRaw === 'home' ? subRaw : 'home';
-    return {view, activeTab, recordsSubView};
+    return fallback;
   } catch {
     return fallback;
   }
@@ -365,16 +347,18 @@ function AppContent() {
         localStorage.removeItem(NAV_STATE_STORAGE_KEY);
         return;
       }
-      if (view === 'app' || view === 'profile') {
+      if (view === 'app' && activeTab === 'analysisTab') {
         localStorage.setItem(
           NAV_STATE_STORAGE_KEY,
-          JSON.stringify({view, activeTab, recordsSubView})
+          JSON.stringify({view: 'app', activeTab: 'analysisTab', recordsSubView: 'home'})
         );
+      } else {
+        localStorage.removeItem(NAV_STATE_STORAGE_KEY);
       }
     } catch {
       // Ignore storage quota failures
     }
-  }, [state.user, view, activeTab, recordsSubView]);
+  }, [state.user, view, activeTab]);
 
   useEffect(() => {
     queueRef.current = mutationQueue;
@@ -771,6 +755,10 @@ function AppContent() {
           getQueuedActionActiveLabel(item.action, item.payload)
         );
         try {
+          const hasCloseDayImages =
+            item.action === 'add_close_day' &&
+            Array.isArray(item.payload?.invoiceImages) &&
+            item.payload.invoiceImages.length > 0;
           const isCustodyWithImages =
             item.action === 'add_settlement' &&
             item.payload?.isCustody === true &&
@@ -796,7 +784,7 @@ function AppContent() {
               payloadToSend,
               token,
               item.requestId,
-              isCustodyWithImages
+              isCustodyWithImages || hasCloseDayImages
                 ? {sendTimeoutMs: 45000, maxPollAttempts: 45}
                 : undefined
             )
@@ -1422,7 +1410,7 @@ function AppContent() {
             const additions = diff.newBasculeEntries.filter((e) => !existingIds.has(e.id));
             const localLedger = backup.localData?.basculeLedger;
             const nextFixed =
-              prev.fixedCustody > 0
+              prev.fixedCustody !== 0
                 ? prev.fixedCustody
                 : Number(localLedger?.fixedCustody || 0);
             return {
@@ -1577,7 +1565,7 @@ function AppContent() {
             const existingIds = new Set(prev.entries.map((e) => e.id));
             const additions = diff.newBasculeEntries.filter((e) => !existingIds.has(e.id));
             const nextFixed =
-              prev.fixedCustody > 0 ? prev.fixedCustody : backup.basculeLedger.fixedCustody;
+              prev.fixedCustody !== 0 ? prev.fixedCustody : backup.basculeLedger.fixedCustody;
             return {
               fixedCustody: nextFixed,
               currentBalance: prev.currentBalance,
@@ -2777,6 +2765,27 @@ function AppContent() {
                   onSaveRecord={(record) => {
                     setDailyClosings((prev) => [record, ...prev]);
                     if (state.user) {
+                      const invoiceImages = (
+                        Array.isArray(record.invoicePhotos) && record.invoicePhotos.length > 0
+                          ? record.invoicePhotos
+                          : record.invoiceDataUrl
+                            ? [
+                                {
+                                  id: 'legacy_invoice',
+                                  dataUrl: record.invoiceDataUrl,
+                                  name: record.invoiceName || 'invoice.jpg',
+                                },
+                              ]
+                            : []
+                      )
+                        .filter((p) => Boolean(p?.dataUrl))
+                        .slice(0, 10)
+                        .map((p) => ({
+                          dataUrl: p.dataUrl,
+                          name: p.name || 'invoice.jpg',
+                          type: 'image/jpeg',
+                        }));
+
                       enqueueMutation('add_close_day', {
                         id: record.id,
                         repPhone: state.user.phone,
@@ -2790,6 +2799,7 @@ function AppContent() {
                             ((Number(record.orderedQuantity) || 0) + Number.EPSILON) * 1000
                           ) / 1000,
                         vehicle: record.truckOwner,
+                        invoiceImages,
                       });
                     }
                   }}
@@ -2818,8 +2828,8 @@ function AppContent() {
                         date: getTodayDateString(),
                         repPhone: state.user.phone,
                         repName: state.user.name,
-                        receivedToday: amount,
-                        priorBalance: 0,
+                        receivedToday: amount >= 0 ? amount : 0,
+                        priorBalance: amount >= 0 ? 0 : amount,
                         expenses: [],
                         isCustody: true,
                       });

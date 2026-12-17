@@ -113,6 +113,11 @@ export interface Settlement {
   localQueueItem?: QueuedMutation | null;
 }
 
+export interface CloseDayInvoiceImage {
+  name: string;
+  url: string;
+}
+
 export interface CloseDaySheetRecord {
   id: string;
   ownerPhone: string;
@@ -124,6 +129,7 @@ export interface CloseDaySheetRecord {
   orderQty: number;
   vehicle: string;
   createdAt?: string;
+  invoiceImages?: CloseDayInvoiceImage[];
 }
 
 export interface MonthlySummaryRow {
@@ -211,6 +217,7 @@ export interface ProofPhotoItem {
   id: string;
   dataUrl: string;
   name: string;
+  url?: string;
 }
 
 export interface BasculeClientItem {

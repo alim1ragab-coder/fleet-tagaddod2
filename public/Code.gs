@@ -23,7 +23,7 @@ const CONFIG = {
 const ACCOUNT_HEADERS = ['id','name','phone','role','passwordSalt','passwordHash','avatar','createdAt'];
 const TRIP_HEADERS = ['id','ownerPhone','repName','timestamp','date','place','client','allowance','createdAt','status','reviewedBy','reviewedAt'];
 const EXTRA_HEADERS = ['id','ownerPhone','repName','timestamp','date','reason','proofUrl','createdAt','status','reviewedBy','reviewedAt'];
-const CLOSE_DAY_HEADERS = ['id','ownerPhone','repName','timestamp','date','client','receivedQty','orderQty','vehicle','createdAt'];
+const CLOSE_DAY_HEADERS = ['id','ownerPhone','repName','timestamp','date','client','receivedQty','orderQty','vehicle','createdAt','invoiceImagesJson'];
 const SETTLEMENT_HEADERS = ['id','ownerPhone','repName','date','receivedToday','priorBalance','totalCash','expensesJson','spent','remaining','createdAt','isCustody'];
 const LOCATION_HEADERS = ['id','clientName','place','mapsUrl','lat','lng','notes','createdByPhone','createdByName','createdAt'];
 const DISPATCH_HEADERS = ['id','vehicleType','vehicleNumber','routeFrom','routeTo','driverName','driverPhone','hasRep','repName','repPhone','message','createdByPhone','createdByName','createdAt'];
@@ -302,9 +302,19 @@ function handleAction_(request) {
       if (!Number.isFinite(receivedQty) || receivedQty <= 0 || !Number.isFinite(orderQty) || orderQty <= 0) {
         throw new Error('أدخل كميتي المستلم والأوردر كأرقام صحيحة أو عشرية أكبر من صفر.');
       }
+      const rawInvoiceImages = Array.isArray(payload.invoiceImages) ? payload.invoiceImages : [];
+      if (rawInvoiceImages.length > 10) throw new Error('يمكن إرفاق 10 صور فاتورة كحد أقصى.');
       const id = safeId_(payload.id || (request.requestId ? 'close_' + request.requestId : 'close_' + Utilities.getUuid()));
       const existing = getCloseDays_().find(item => item.id === id);
       if (existing) return {ok:true,closeDayId:existing.id,duplicateRequest:true};
+      const invoiceImages = rawInvoiceImages.map((image, idx) => {
+        if (!image || !/^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(String(image.dataUrl || ''))) {
+          throw new Error('صيغة صورة الفاتورة غير صحيحة.');
+        }
+        const imgName = String(image.name || ('invoice_' + (idx + 1) + '.jpg')).slice(0,120);
+        const url = saveProofImage_(image.dataUrl,imgName,String(image.type || 'image/jpeg'),'TAGADDOD Daily Closings');
+        return {name:imgName,url};
+      });
       const record = {
         id,
         ownerPhone:owner.phone,
@@ -315,9 +325,13 @@ function handleAction_(request) {
         receivedQty:roundQty(receivedQty),
         orderQty:roundQty(orderQty),
         vehicle,
-        createdAt:new Date().toISOString()
+        createdAt:new Date().toISOString(),
+        invoiceImagesJson:JSON.stringify(invoiceImages)
       };
-      getSheet_(CONFIG.CLOSE_DAYS_SHEET,CLOSE_DAY_HEADERS).appendRow(CLOSE_DAY_HEADERS.map(key => record[key] === undefined ? '' : record[key]));
+      const sh = getSheet_(CONFIG.CLOSE_DAYS_SHEET,CLOSE_DAY_HEADERS);
+      ensureCloseDayInvoiceHeader_(sh);
+      const shHeaders = sh.getRange(1,1,1,Math.max(sh.getLastColumn(),1)).getValues()[0].map(value => String(value || '').trim());
+      sh.appendRow(shHeaders.map(key => record[key] === undefined ? '' : record[key]));
       invalidateCache_('closeDays');
       return {ok:true,closeDayId:record.id};
     }
@@ -617,13 +631,14 @@ function getState_(phone,payload) {
 
 function ensureSheets_() {
   const scriptCache = CacheService.getScriptCache();
-  if (scriptCache.get('sheets_ready_v5') === '1') return;
+  if (scriptCache.get('sheets_ready_v6') === '1') return;
 
   const ss = getSpreadsheet_();
   const accounts = getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS);
   const trips = getSheet_(CONFIG.TRIPS_SHEET,TRIP_HEADERS);
   const extraDays = getSheet_(CONFIG.EXTRA_DAYS_SHEET,EXTRA_HEADERS);
   const closeDays = getSheet_(CONFIG.CLOSE_DAYS_SHEET,CLOSE_DAY_HEADERS);
+  ensureCloseDayInvoiceHeader_(closeDays);
   const settlements = getSheet_(CONFIG.SETTLEMENTS_SHEET,SETTLEMENT_HEADERS);
   ensureSettlementCategoryHeader_(settlements);
   const locations = getSheet_(CONFIG.CLIENT_LOCATIONS_SHEET,LOCATION_HEADERS);
@@ -658,7 +673,24 @@ function ensureSheets_() {
     invalidateCache_('settings');
   }
   migrateJourneysSheet_(ss,trips);
-  scriptCache.put('sheets_ready_v5', '1', 21600);
+  scriptCache.put('sheets_ready_v6', '1', 21600);
+}
+
+function ensureCloseDayInvoiceHeader_(sheet) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const lastColumn = Math.max(sheet.getLastColumn(), 1);
+    const headers = sheet.getRange(1,1,1,lastColumn).getValues()[0].map(value => String(value || '').trim());
+    if (headers.includes('invoiceImagesJson')) return;
+    const column = lastColumn + 1;
+    sheet.getRange(1,column).setValue('invoiceImagesJson')
+      .setFontWeight('bold')
+      .setBackground('#991b1b')
+      .setFontColor('#ffffff');
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function ensureSettlementCategoryHeader_(sheet) {
@@ -895,18 +927,43 @@ function getCloseDays_() {
   const values = sh.getDataRange().getValues();
   const headers = values[0].map(value => String(value || '').trim());
   const column = name => headers.indexOf(name);
-  REQ_CACHE_.closeDays = values.slice(1).filter(row => row[column('id')]).map(row => ({
-    id:String(row[column('id')] || ''),
-    ownerPhone:normalizePhone_(row[column('ownerPhone')]),
-    repName:String(row[column('repName')] || ''),
-    timestamp:String(row[column('timestamp')] || ''),
-    date:formatDate_(row[column('date')]),
-    client:String(row[column('client')] || ''),
-    receivedQty:Number(row[column('receivedQty')]) || 0,
-    orderQty:Number(row[column('orderQty')]) || 0,
-    vehicle:String(row[column('vehicle')] || ''),
-    createdAt:String(row[column('createdAt')] || '')
-  }));
+  const invoiceCol = column('invoiceImagesJson');
+  REQ_CACHE_.closeDays = values.slice(1).filter(row => row[column('id')]).map(row => {
+    let invoiceImages = [];
+    if (invoiceCol >= 0) {
+      const rawInv = String(row[invoiceCol] || '').trim();
+      if (rawInv) {
+        try {
+          const parsed = JSON.parse(rawInv);
+          if (Array.isArray(parsed)) {
+            invoiceImages = parsed
+              .filter(item => item && item.url)
+              .map((item, idx) => ({
+                name: String(item.name || ('فاتورة ' + (idx + 1))),
+                url: String(item.url || '')
+              }));
+          }
+        } catch (_) {
+          if (/^https?:\/\//i.test(rawInv)) {
+            invoiceImages = [{name:'فاتورة',url:rawInv}];
+          }
+        }
+      }
+    }
+    return {
+      id:String(row[column('id')] || ''),
+      ownerPhone:normalizePhone_(row[column('ownerPhone')]),
+      repName:String(row[column('repName')] || ''),
+      timestamp:String(row[column('timestamp')] || ''),
+      date:formatDate_(row[column('date')]),
+      client:String(row[column('client')] || ''),
+      receivedQty:Number(row[column('receivedQty')]) || 0,
+      orderQty:Number(row[column('orderQty')]) || 0,
+      vehicle:String(row[column('vehicle')] || ''),
+      createdAt:String(row[column('createdAt')] || ''),
+      invoiceImages
+    };
+  });
   return REQ_CACHE_.closeDays;
 }
 

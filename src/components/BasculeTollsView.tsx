@@ -326,7 +326,7 @@ export function BasculeTollsView({
 
   const [custodyEditOpen, setCustodyEditOpen] = useState(false);
   const [custodyAmountInput, setCustodyAmountInput] = useState(
-    ledger.currentBalance > 0 ? String(ledger.currentBalance) : ''
+    ledger.currentBalance !== 0 ? String(ledger.currentBalance) : ''
   );
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -432,8 +432,9 @@ export function BasculeTollsView({
 
   const handleCustodySave = (e: React.FormEvent) => {
     e.preventDefault();
-    const val = Number(custodyAmountInput);
-    if (!Number.isFinite(val) || val < 0) {
+    const trimmed = custodyAmountInput.trim();
+    const val = Number(trimmed);
+    if (!trimmed || !Number.isFinite(val)) {
       onToast('أدخل مبلغاً صحيحاً.', 'warning');
       return;
     }
@@ -754,7 +755,7 @@ export function BasculeTollsView({
             onClick={() => {
               setCustodyEditOpen((prev) => !prev);
               setCustodyAmountInput(
-                currentBalance > 0 ? String(currentBalance) : ''
+                currentBalance !== 0 ? String(currentBalance) : ''
               );
             }}
             className="px-4 py-2.5 min-h-[42px] rounded-xl bg-[#F4B400] hover:bg-[#e5a800] text-[#1E1A18] text-xs sm:text-sm font-extrabold transition-colors shadow-xs whitespace-nowrap shrink-0"
@@ -790,7 +791,6 @@ export function BasculeTollsView({
 
               <input
                 type="number"
-                min="0"
                 step="any"
                 dir="ltr"
                 required
@@ -1384,7 +1384,10 @@ export function BasculeTollsView({
                       ))}
                       <span className="text-[11px] text-[#7A6F67] dark:text-[#A89E96] font-mono-tabular">
                         {formatTimestamp(entry.createdAt)} · كان معه{' '}
-                        {formatMoney(entry.balanceBefore)} ج
+                        <span dir="ltr" className="inline-block">
+                          {formatMoney(entry.balanceBefore)}
+                        </span>{' '}
+                        ج
                       </span>
                     </div>
 
