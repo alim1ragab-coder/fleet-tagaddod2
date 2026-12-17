@@ -82,11 +82,13 @@ import {
   apiGet,
   apiPost,
   compareAppVersions,
+  extractLatLngFromMapsUrl,
+  getBackgroundGpsCoordinates,
   getCurrentAppVersion,
-  getCurrentGpsCoordinates,
   getTodayDateString,
   newRequestId,
   normalizePhone,
+  reverseGeocodePlace,
   sleep,
   syncSheetUrlSessionScope,
 } from './utils/sheetsApi';
@@ -766,7 +768,7 @@ function AppContent() {
             item.payload.expenses.some(
               (exp: any) => Array.isArray(exp?.proofImages) && exp.proofImages.length > 0
             );
-          const payloadToSend =
+          let payloadToSend =
             item.action === 'add_dispatch'
               ? {
                   ...item.payload,
@@ -778,6 +780,38 @@ function AppContent() {
                     String(item.payload?.routeFrom || '').trim(),
                 }
               : item.payload;
+
+          if (
+            item.action === 'add_location' &&
+            !String(payloadToSend?.place || '').trim()
+          ) {
+            const rawLat = Number(payloadToSend?.lat);
+            const rawLng = Number(payloadToSend?.lng);
+            const coords =
+              Number.isFinite(rawLat) &&
+              Number.isFinite(rawLng) &&
+              payloadToSend?.lat !== '' &&
+              payloadToSend?.lng !== ''
+                ? {lat: rawLat, lng: rawLng}
+                : extractLatLngFromMapsUrl(payloadToSend?.mapsUrl);
+            if (coords) {
+              const resolvedPlace = await reverseGeocodePlace(coords.lat, coords.lng).catch(
+                () => ''
+              );
+              if (resolvedPlace) {
+                const updatedPayload = {
+                  ...payloadToSend,
+                  place: resolvedPlace.slice(0, 150),
+                };
+                payloadToSend = updatedPayload;
+                const updatedQueue = queueRef.current.map((q) =>
+                  q.requestId === item.requestId ? {...q, payload: updatedPayload} : q
+                );
+                queueRef.current = updatedQueue;
+                setMutationQueue(updatedQueue);
+              }
+            }
+          }
           const result = await queueServerMutation(() =>
             apiPost<any>(
               item.action,
@@ -1207,28 +1241,34 @@ function AppContent() {
 
   const handleRegisterCurrentClientLocation = useCallback(
     async (clientName: string): Promise<boolean> => {
-      const name = clientName.trim();
-      if (!name) throw new Error('أدخل اسم العميل أولًا.');
-      if (!state.user) {
-        setView('auth');
+      try {
+        const name = clientName.trim();
+        if (!name) return false;
+        if (!stateRef.current.user) return false;
+        if (hasSavedClientLocation(name)) return false;
+
+        const coords = await getBackgroundGpsCoordinates();
+        if (!coords) return false;
+
+        const {lat, lng} = coords;
+        const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+        const resolvedPlace = await reverseGeocodePlace(lat, lng).catch(() => '');
+
+        if (hasSavedClientLocation(name)) return false;
+
+        return enqueueMutation('add_location', {
+          clientName: name,
+          place: resolvedPlace.slice(0, 150),
+          mapsUrl,
+          lat: String(lat),
+          lng: String(lng),
+          notes: '',
+        });
+      } catch {
         return false;
       }
-      if (hasSavedClientLocation(name)) {
-        showToast('هذا العميل مسجل بالفعل في دليل المواقع.', 'warning');
-        return false;
-      }
-      const {lat, lng} = await getCurrentGpsCoordinates();
-      const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
-      return enqueueMutation('add_location', {
-        clientName: name,
-        place: '',
-        mapsUrl,
-        lat: String(lat),
-        lng: String(lng),
-        notes: '',
-      });
     },
-    [enqueueMutation, hasSavedClientLocation, showToast, state.user]
+    [enqueueMutation, hasSavedClientLocation]
   );
 
   const fetchAllTrips = useCallback(

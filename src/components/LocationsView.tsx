@@ -12,8 +12,10 @@ import {Account, ClientLocation, QueuedMutation} from '../types';
 import {SharePayload, triggerUniversalShare} from '../utils/shareHelper';
 import {
   checkGeolocationPermission,
+  extractLatLngFromMapsUrl,
   getCurrentGpsCoordinates,
   normalizePhone,
+  reverseGeocodePlace,
 } from '../utils/sheetsApi';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
 import {ClientGpsIcon} from './FleetIcons';
@@ -210,6 +212,12 @@ export function LocationsView({
       setLat(String(coords.lat));
       setLng(String(coords.lng));
       setMapsUrl(`https://www.google.com/maps?q=${coords.lat},${coords.lng}`);
+      if (!place.trim()) {
+        const resolved = await reverseGeocodePlace(coords.lat, coords.lng).catch(() => '');
+        if (resolved) {
+          setPlace((prev) => prev.trim() || resolved);
+        }
+      }
       onToast('تم التقاط موقعك الحالي بنجاح.', 'success');
     } catch (error: any) {
       const msg =
@@ -249,11 +257,29 @@ export function LocationsView({
         finalUrl = `https://www.google.com/maps?q=${coords.lat},${coords.lng}`;
       } else if (!finalUrl && finalLat && finalLng) {
         finalUrl = `https://www.google.com/maps?q=${finalLat},${finalLng}`;
+      } else if (finalUrl && (!finalLat || !finalLng)) {
+        const extracted = extractLatLngFromMapsUrl(finalUrl);
+        if (extracted) {
+          finalLat = String(extracted.lat);
+          finalLng = String(extracted.lng);
+        }
+      }
+
+      let finalPlace = place.trim();
+      if (!finalPlace && finalLat && finalLng) {
+        const latNum = Number(finalLat);
+        const lngNum = Number(finalLng);
+        if (Number.isFinite(latNum) && Number.isFinite(lngNum)) {
+          const resolved = await reverseGeocodePlace(latNum, lngNum).catch(() => '');
+          if (resolved) {
+            finalPlace = resolved.slice(0, 150);
+          }
+        }
       }
 
       const ok = onEnqueueLocation({
         clientName: trimmedName,
-        place: place.trim(),
+        place: finalPlace,
         mapsUrl: finalUrl,
         lat: finalLat,
         lng: finalLng,
@@ -261,8 +287,8 @@ export function LocationsView({
       });
       if (ok) {
         recordFieldSuggestion('location:client', trimmedName);
-        if (place.trim()) {
-          recordFieldSuggestion('location:place', place.trim());
+        if (finalPlace) {
+          recordFieldSuggestion('location:place', finalPlace);
         }
         skipNextDraftPersistRef.current = true;
         try {

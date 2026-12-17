@@ -486,6 +486,186 @@ export function getCurrentGpsCoordinates(): Promise<{lat: number; lng: number}> 
   });
 }
 
+export async function getBackgroundGpsCoordinates(): Promise<{lat: number; lng: number} | null> {
+  try {
+    return await getCurrentGpsCoordinates();
+  } catch (err: any) {
+    // If permission was explicitly denied, do not retry
+    if (err?.message && String(err.message).includes('لم يتم السماح')) {
+      return null;
+    }
+  }
+  if (typeof navigator === 'undefined' || !navigator.geolocation || !window.isSecureContext) {
+    return null;
+  }
+  return new Promise((resolve) => {
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (position) =>
+          resolve({
+            lat: Number(position.coords.latitude.toFixed(6)),
+            lng: Number(position.coords.longitude.toFixed(6)),
+          }),
+        () => resolve(null),
+        {enableHighAccuracy: false, timeout: 15000, maximumAge: 300000}
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export function extractLatLngFromMapsUrl(
+  rawUrl?: string
+): {lat: number; lng: number} | null {
+  const url = String(rawUrl || '').trim();
+  if (!url) return null;
+  const patterns = [
+    /[?&](?:q|query|ll)=(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/i,
+    /@(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/i,
+  ];
+  for (const re of patterns) {
+    const match = url.match(re);
+    if (!match) continue;
+    const lat = Number(match[1]);
+    const lng = Number(match[2]);
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      lat >= -90 &&
+      lat <= 90 &&
+      lng >= -180 &&
+      lng <= 180
+    ) {
+      return {lat, lng};
+    }
+  }
+  return null;
+}
+
+function buildConciseRegionLabel(parts: unknown[]): string {
+  const cleaned: string[] = [];
+  for (const raw of parts) {
+    const val = String(raw || '').trim();
+    if (!val || /^\d+$/.test(val)) continue;
+    const norm = val.replace(/\s+/g, ' ').toLowerCase();
+    if (
+      cleaned.some((existing) => {
+        const exNorm = existing.replace(/\s+/g, ' ').toLowerCase();
+        return exNorm === norm || exNorm.includes(norm) || norm.includes(exNorm);
+      })
+    ) {
+      continue;
+    }
+    cleaned.push(val);
+    if (cleaned.length >= 2) break;
+  }
+  return cleaned.join(' - ').slice(0, 140);
+}
+
+export async function reverseGeocodePlace(lat: number, lng: number): Promise<string> {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return '';
+  }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return '';
+  }
+
+  // 1. OpenStreetMap Nominatim (CORS-enabled, full Arabic hierarchy)
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5500);
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+          String(lat)
+        )}&lon=${encodeURIComponent(String(lng))}&accept-language=ar`,
+        {
+          method: 'GET',
+          headers: {Accept: 'application/json'},
+          signal: controller.signal,
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const addr = data?.address || {};
+        const area =
+          addr.village ||
+          addr.town ||
+          addr.county ||
+          addr.city ||
+          addr.city_district ||
+          addr.municipality ||
+          addr.suburb ||
+          addr.neighbourhood ||
+          addr.hamlet ||
+          addr.locality ||
+          '';
+        const cityOrGov =
+          (addr.city && addr.city !== area ? addr.city : '') ||
+          (addr.county && addr.county !== area ? addr.county : '') ||
+          addr.state ||
+          addr.region ||
+          '';
+        const label = buildConciseRegionLabel([area, cityOrGov]);
+        if (label) return label;
+
+        if (typeof data?.display_name === 'string' && data.display_name.trim()) {
+          const fallbackParts = data.display_name
+            .split(',')
+            .map((p: string) => p.trim())
+            .filter(
+              (p: string) =>
+                Boolean(p) &&
+                !/^\d+$/.test(p) &&
+                p !== 'مصر' &&
+                p.toLowerCase() !== 'egypt'
+            );
+          const displayLabel = buildConciseRegionLabel(fallbackParts.slice(-2));
+          if (displayLabel) return displayLabel;
+        }
+      }
+    } finally {
+      window.clearTimeout(timer);
+    }
+  } catch {
+    // Fall back to secondary geocoder
+  }
+
+  // 2. BigDataCloud free browser reverse geocoder fallback
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4500);
+    try {
+      const res = await fetch(
+        `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(
+          String(lat)
+        )}&longitude=${encodeURIComponent(String(lng))}&localityLanguage=ar`,
+        {
+          method: 'GET',
+          headers: {Accept: 'application/json'},
+          signal: controller.signal,
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const label = buildConciseRegionLabel([
+          data?.locality,
+          data?.city,
+          data?.principalSubdivision,
+        ]);
+        if (label) return label;
+      }
+    } finally {
+      window.clearTimeout(timer);
+    }
+  } catch {
+    // Ignore network/timeout errors and fall back to empty place with coordinates
+  }
+
+  return '';
+}
+
 export function compareAppVersions(firstVersion: string, secondVersion: string): number | null {
   const parse = (version: string) => {
     const value = String(version || '').trim().replace(/^v/i, '');

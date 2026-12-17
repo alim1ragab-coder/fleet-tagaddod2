@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {AlertCircle, MapPin, RotateCcw, Share2, X} from 'lucide-react';
 import {LabSampleResult} from '../types';
 import {generateAndShareAnalysisImage} from '../utils/canvasShare';
@@ -132,10 +132,9 @@ export function AnalysisView({
   const [calculatedResult, setCalculatedResult] = useState<LabSampleResult | null>(null);
   const [validationError, setValidationError] = useState('');
   const [shareBusy, setShareBusy] = useState(false);
-  const [gpsWarning, setGpsWarning] = useState('');
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [missingLocationClient, setMissingLocationClient] = useState('');
-  const [bgRegisteringClient, setBgRegisteringClient] = useState('');
+  const bgRegisteringClientsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!missingLocationClient) return;
@@ -280,9 +279,8 @@ export function AnalysisView({
     if (
       trimmedClient &&
       !hasSavedClientLocation(trimmedClient) &&
-      bgRegisteringClient !== trimmedClient
+      !bgRegisteringClientsRef.current.has(trimmedClient)
     ) {
-      setGpsWarning('');
       setMissingLocationClient(trimmedClient);
     } else {
       setMissingLocationClient('');
@@ -328,34 +326,25 @@ export function AnalysisView({
 
   const handleRegisterLocationFromModal = () => {
     const targetClient = missingLocationClient.trim();
-    if (!targetClient) return;
-
-    // Close modal immediately so the user can continue working right away
+    // Close modal immediately so the rep continues without any delay or indicator
     setMissingLocationClient('');
 
-    if (hasSavedClientLocation(targetClient)) {
-      onToast('هذا العميل مسجل بالفعل في دليل المواقع.', 'success');
+    if (!targetClient || hasSavedClientLocation(targetClient)) {
       return;
     }
 
-    setGpsWarning('');
-    setBgRegisteringClient(targetClient);
-    onToast(`جاري تسجيل موقع العميل «${targetClient}» في الخلفية...`, 'info', 3000);
+    if (bgRegisteringClientsRef.current.has(targetClient)) {
+      return;
+    }
 
+    bgRegisteringClientsRef.current.add(targetClient);
     void (async () => {
       try {
         await onRegisterClientLocation(targetClient);
-      } catch (error: any) {
-        const msg =
-          error?.message ||
-          'افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات أو فعّل أذونات الموقع للتطبيق.';
-        setGpsWarning(msg);
-        onToast(msg, 'warning', 7000);
-        if (!hasSavedClientLocation(targetClient)) {
-          setMissingLocationClient(targetClient);
-        }
+      } catch {
+        // Silent background fallback: never interrupt the rep or throw errors to UI
       } finally {
-        setBgRegisteringClient((prev) => (prev === targetClient ? '' : prev));
+        bgRegisteringClientsRef.current.delete(targetClient);
       }
     })();
   };
@@ -371,15 +360,9 @@ export function AnalysisView({
     setCalculatedResult(null);
     setValidationError('');
     setMissingLocationClient('');
-    setGpsWarning('');
     setConfirmClearOpen(false);
     onToast('تم تفريغ حقول التحليل.', 'success');
   };
-
-  const showBgLocationRegistering =
-    Boolean(bgRegisteringClient) &&
-    bgRegisteringClient === clientName.trim() &&
-    !hasSavedClientLocation(bgRegisteringClient);
 
   return (
     <>
@@ -572,16 +555,6 @@ export function AnalysisView({
           </div>
         </div>
 
-        {/* Background Location Registration Indicator */}
-        {showBgLocationRegistering && (
-          <div className="p-3.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300 dark:border-emerald-700/70 text-center">
-            <span className="text-xs sm:text-sm font-extrabold text-emerald-900 dark:text-emerald-200 inline-flex items-center justify-center gap-1.5">
-              <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 animate-pulse" />
-              <span>جاري تسجيل موقع العميل «{bgRegisteringClient}» في الخلفية...</span>
-            </span>
-          </div>
-        )}
-
         {/* Signature */}
         <p
           className="text-center text-[11px] font-bold text-[#4A433E] dark:text-[#A89E96]"
@@ -700,15 +673,6 @@ export function AnalysisView({
               <p className="text-xs sm:text-sm font-bold text-[#5E554F] dark:text-[#B9ADA6]">
                 اضغط على زر التسجيل الآن ليتم حفظ موقع العميل تلقائياً في الخلفية والمتابعة.
               </p>
-
-              {gpsWarning && (
-                <div
-                  role="alert"
-                  className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-bold text-red-700 dark:text-red-300"
-                >
-                  {gpsWarning}
-                </div>
-              )}
 
               <button
                 type="button"
