@@ -274,8 +274,53 @@ function handleAction_(request) {
         createdAt: String(payload.createdAt || new Date().toISOString())
       };
       getSheet_(CONFIG.DISPATCHES_SHEET,DISPATCH_HEADERS).appendRow(DISPATCH_HEADERS.map(key => record[key] === undefined ? '' : record[key]));
+      unDismissDispatchVehicle_(vehicleNumber);
       invalidateCache_('dispatches');
       return {ok:true,dispatchId:record.id};
+    }
+    case 'save_dispatch_vehicle': {
+      requireAdmin_(admin);
+      const vehicleNumber = String(payload.vehicleNumber || '').trim().slice(0,100);
+      const vehicleType = String(payload.vehicleType || '').trim().slice(0,60);
+      const driverName = String(payload.driverName || '').trim().slice(0,120);
+      const driverPhone = normalizePhone_(payload.driverPhone || '').slice(0,30);
+      const oldVehicleNumber = String(payload.oldVehicleNumber || '').trim().slice(0,100);
+      if (!vehicleNumber || !driverName || !driverPhone) {
+        throw new Error('بيانات العربية والسائق غير مكتملة.');
+      }
+      const plateKey = normalizeDispatchVehicleKey_(vehicleNumber);
+      const oldKey = normalizeDispatchVehicleKey_(oldVehicleNumber);
+      const current = getDispatchVehiclesSetting_();
+      let dismissed = current.dismissed.filter(k => k !== plateKey);
+      if (oldKey && oldKey !== plateKey && dismissed.indexOf(oldKey) < 0) {
+        dismissed.unshift(oldKey);
+      }
+      const mapping = {
+        vehicleNumber,
+        vehicleType,
+        driverName,
+        driverPhone,
+        updatedAt: String(payload.updatedAt || new Date().toISOString())
+      };
+      const vehicles = [mapping].concat(
+        current.vehicles.filter(item => {
+          const itemKey = normalizeDispatchVehicleKey_(item.vehicleNumber);
+          return itemKey && itemKey !== plateKey && (!oldKey || itemKey !== oldKey);
+        })
+      );
+      saveDispatchVehiclesSetting_({vehicles,dismissed});
+      return {ok:true};
+    }
+    case 'delete_dispatch_vehicle': {
+      requireAdmin_(admin);
+      const vehicleNumber = String(payload.vehicleNumber || '').trim().slice(0,100);
+      const plateKey = normalizeDispatchVehicleKey_(vehicleNumber);
+      if (!plateKey) throw new Error('حدد رقم العربية أولاً.');
+      const current = getDispatchVehiclesSetting_();
+      const vehicles = current.vehicles.filter(item => normalizeDispatchVehicleKey_(item.vehicleNumber) !== plateKey);
+      const dismissed = current.dismissed.indexOf(plateKey) >= 0 ? current.dismissed : [plateKey].concat(current.dismissed);
+      saveDispatchVehiclesSetting_({vehicles,dismissed});
+      return {ok:true};
     }
     case 'delete_dispatch': {
       requireAdmin_(admin);
@@ -581,9 +626,13 @@ function getState_(phone,payload) {
   const closeDays = getCloseDays_()
     .filter(item => admin || normalizePhone_(item.ownerPhone) === user.phone)
     .sort((a,b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.timestamp || '').localeCompare(String(a.timestamp || '')));
-  const dispatches = admin
-    ? getDispatches_().slice().sort((a,b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0,150)
+  const allDispatches = admin
+    ? getDispatches_().slice().sort((a,b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
     : [];
+  const dispatches = allDispatches.slice(0,300);
+  const dispatchVehicleState = admin
+    ? buildAllDispatchVehicles_(allDispatches)
+    : {vehicles:[],dismissed:[]};
   const custodyBalances = {};
   accounts.forEach(account => {
     const balance = getSetting_('custodyBalance_' + account.phone,null);
@@ -624,6 +673,8 @@ function getState_(phone,payload) {
     custodySettlements,
     closeDays,
     dispatches,
+    dispatchVehicles:dispatchVehicleState.vehicles,
+    dismissedDispatchVehicles:dispatchVehicleState.dismissed,
     custodyBalances,
     allowance:Number(getSetting_('defaultAllowance',CONFIG.DEFAULT_ALLOWANCE))
   };
@@ -1009,6 +1060,82 @@ function getDispatches_() {
     createdAt:String(row[column('createdAt')] || '')
   }));
   return REQ_CACHE_.dispatches;
+}
+
+function normalizeDispatchVehicleKey_(value) {
+  return String(value || '').trim().replace(/\s+/g,' ').toLowerCase();
+}
+
+function getDispatchVehiclesSetting_() {
+  const raw = getSetting_('dispatchVehiclesJson','');
+  if (!raw) return {vehicles:[],dismissed:[]};
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const rawVehicles = Array.isArray(parsed) ? parsed : (Array.isArray(parsed && parsed.vehicles) ? parsed.vehicles : []);
+    const rawDismissed = Array.isArray(parsed && parsed.dismissed) ? parsed.dismissed : [];
+    const vehicles = rawVehicles
+      .filter(v => v && String(v.vehicleNumber || '').trim())
+      .map(v => ({
+        vehicleNumber:String(v.vehicleNumber || '').trim(),
+        vehicleType:String(v.vehicleType || '').trim(),
+        driverName:String(v.driverName || '').trim(),
+        driverPhone:normalizePhone_(v.driverPhone || ''),
+        updatedAt:String(v.updatedAt || '')
+      }));
+    const dismissed = rawDismissed.map(k => normalizeDispatchVehicleKey_(k)).filter(Boolean);
+    return {vehicles,dismissed};
+  } catch (_) {
+    return {vehicles:[],dismissed:[]};
+  }
+}
+
+function saveDispatchVehiclesSetting_(data) {
+  setSetting_('dispatchVehiclesJson',JSON.stringify({
+    vehicles:Array.isArray(data && data.vehicles) ? data.vehicles : [],
+    dismissed:Array.isArray(data && data.dismissed) ? data.dismissed : []
+  }));
+}
+
+function unDismissDispatchVehicle_(vehicleNumber) {
+  const plateKey = normalizeDispatchVehicleKey_(vehicleNumber);
+  if (!plateKey) return;
+  const current = getDispatchVehiclesSetting_();
+  if (current.dismissed.indexOf(plateKey) < 0) return;
+  saveDispatchVehiclesSetting_({
+    vehicles:current.vehicles,
+    dismissed:current.dismissed.filter(k => k !== plateKey)
+  });
+}
+
+function buildAllDispatchVehicles_(sortedDispatches) {
+  const saved = getDispatchVehiclesSetting_();
+  const dismissedSet = {};
+  saved.dismissed.forEach(k => { dismissedSet[k] = true; });
+  const seen = {};
+  const list = [];
+
+  saved.vehicles.forEach(v => {
+    const key = normalizeDispatchVehicleKey_(v.vehicleNumber);
+    if (!key || dismissedSet[key] || seen[key]) return;
+    seen[key] = true;
+    list.push(v);
+  });
+
+  (sortedDispatches || []).forEach(item => {
+    const plate = String(item.vehicleNumber || '').trim();
+    const key = normalizeDispatchVehicleKey_(plate);
+    if (!key || dismissedSet[key] || seen[key]) return;
+    seen[key] = true;
+    list.push({
+      vehicleNumber:plate,
+      vehicleType:String(item.vehicleType || '').trim(),
+      driverName:String(item.driverName || '').trim(),
+      driverPhone:normalizePhone_(item.driverPhone || ''),
+      updatedAt:String(item.createdAt || '')
+    });
+  });
+
+  return {vehicles:list,dismissed:saved.dismissed};
 }
 
 function getSettlements_() {

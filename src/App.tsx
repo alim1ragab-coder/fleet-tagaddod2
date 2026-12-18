@@ -117,6 +117,8 @@ const EMPTY_STATE: AppState = {
   pendingExtraIds: [],
   dispatches: [],
   dispatchesSupported: false,
+  dispatchVehicles: [],
+  dismissedDispatchVehicles: [],
   queueVersion: 0,
   allowance: 50,
 };
@@ -560,6 +562,12 @@ function AppContent() {
             pendingExtraIds: Array.isArray(data.pendingExtraIds) ? data.pendingExtraIds : [],
             dispatches: Array.isArray(data.dispatches) ? data.dispatches : [],
             dispatchesSupported: Array.isArray(data.dispatches),
+            dispatchVehicles: Array.isArray(data.dispatchVehicles)
+              ? data.dispatchVehicles
+              : [],
+            dismissedDispatchVehicles: Array.isArray(data.dismissedDispatchVehicles)
+              ? data.dismissedDispatchVehicles
+              : [],
             queueVersion: Number(data.queueVersion) || 0,
             allowance: Number.isFinite(Number(data.allowance)) ? Number(data.allowance) : 50,
           };
@@ -664,6 +672,8 @@ function AppContent() {
       }
       if (action === 'add_location') return 'جاري حفظ موقع العميل في Google Sheets...';
       if (action === 'add_dispatch') return 'جاري حفظ حركة السيارة في Google Sheets...';
+      if (action === 'save_dispatch_vehicle') return 'جاري حفظ بيانات العربية والسائق في Google Sheets...';
+      if (action === 'delete_dispatch_vehicle') return 'جاري حذف العربية من Google Sheets...';
       return 'جاري إرسال الطلب إلى Google Sheets...';
     },
     []
@@ -684,6 +694,8 @@ function AppContent() {
       }
       if (action === 'add_location') return 'حفظ موقع العميل';
       if (action === 'add_dispatch') return 'حفظ حركة السيارة';
+      if (action === 'save_dispatch_vehicle') return 'حفظ بيانات عربية';
+      if (action === 'delete_dispatch_vehicle') return 'حذف بيانات عربية';
       return 'تنفيذ الإجراء';
     },
     []
@@ -3201,11 +3213,24 @@ function AppContent() {
                   savedClients={weightedClientSuggestions}
                   savedPlaces={weightedPlaceSuggestions}
                   serverDispatches={state.dispatches || []}
+                  serverVehicles={state.dispatchVehicles || []}
+                  serverDismissedVehicleKeys={state.dismissedDispatchVehicles || []}
+                  dispatchVehiclesSupported={Array.isArray(state.dispatchVehicles)}
                   dispatchesSupported={Boolean(state.dispatchesSupported)}
                   onSaveDispatchToSheet={(item) => enqueueMutation('add_dispatch', item)}
                   onDeleteDispatchFromSheet={(id) =>
                     runMutation('delete_dispatch', {id}, 'تم حذف حركة السيارة من Google Sheets.')
                   }
+                  onSaveVehicleToSheet={(payload) => {
+                    if (Array.isArray(stateRef.current.dispatchVehicles)) {
+                      enqueueMutation('save_dispatch_vehicle', payload);
+                    }
+                  }}
+                  onDeleteVehicleFromSheet={(vehicleNumber) => {
+                    if (Array.isArray(stateRef.current.dispatchVehicles)) {
+                      enqueueMutation('delete_dispatch_vehicle', {vehicleNumber});
+                    }
+                  }}
                   onToast={showToast}
                 />
               )}

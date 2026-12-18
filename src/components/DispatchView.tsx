@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import {Account, DispatchHistoryItem, DispatchVehicleMapping} from '../types';
 import {SharePayload, triggerUniversalShare} from '../utils/shareHelper';
-import {recordFieldSuggestion} from '../utils/suggestionStore';
+import {rankFieldSuggestions, recordFieldSuggestion} from '../utils/suggestionStore';
 import {DispatchSendIcon} from './FleetIcons';
 import {handleFormEnterAsNext, handleFormFocusCapture} from './FormAssist';
 import {ShareAppModal} from './ShareAppModal';
@@ -535,9 +535,16 @@ interface DispatchViewProps {
   savedClients: string[];
   savedPlaces: string[];
   serverDispatches?: DispatchHistoryItem[];
+  serverVehicles?: DispatchVehicleMapping[];
+  serverDismissedVehicleKeys?: string[];
+  dispatchVehiclesSupported?: boolean;
   dispatchesSupported?: boolean;
   onSaveDispatchToSheet?: (item: DispatchHistoryItem) => void;
   onDeleteDispatchFromSheet?: (id: string) => void;
+  onSaveVehicleToSheet?: (
+    payload: DispatchVehicleMapping & {oldVehicleNumber?: string}
+  ) => void;
+  onDeleteVehicleFromSheet?: (vehicleNumber: string) => void;
   onToast: (
     msg: string,
     kind?: 'info' | 'success' | 'warning' | 'error',
@@ -550,9 +557,14 @@ export function DispatchView({
   savedClients,
   savedPlaces,
   serverDispatches = [],
+  serverVehicles = [],
+  serverDismissedVehicleKeys = [],
+  dispatchVehiclesSupported = false,
   dispatchesSupported = false,
   onSaveDispatchToSheet,
   onDeleteDispatchFromSheet,
+  onSaveVehicleToSheet,
+  onDeleteVehicleFromSheet,
   onToast,
 }: DispatchViewProps) {
   const [savedVehicles, setSavedVehicles] = useState<DispatchVehicleMapping[]>(loadSavedVehicles);
@@ -578,11 +590,14 @@ export function DispatchView({
   const [editingCustomTypeOriginal, setEditingCustomTypeOriginal] = useState<string | null>(null);
   const [addVehicleModalOpen, setAddVehicleModalOpen] = useState(false);
   const [editingVehicleOriginalKey, setEditingVehicleOriginalKey] = useState<string | null>(null);
+  const [editingVehicleOriginalPlate, setEditingVehicleOriginalPlate] = useState<string>('');
   const [editingVehicleSourceBlockId, setEditingVehicleSourceBlockId] = useState<string | null>(null);
   const [newVehicleType, setNewVehicleType] = useState('فنطاس');
   const [newVehicleNumber, setNewVehicleNumber] = useState('');
   const [newVehicleDriverName, setNewVehicleDriverName] = useState('');
   const [newVehicleDriverPhone, setNewVehicleDriverPhone] = useState('');
+  const [vehicleModalSearch, setVehicleModalSearch] = useState('');
+  const vehicleModalScrollRef = useRef<HTMLDivElement | null>(null);
 
   const allVehicleTypes = useMemo(
     () => [...VEHICLE_TYPES, ...customVehicleTypes],
@@ -636,34 +651,101 @@ export function DispatchView({
   );
 
   const linkedVehicles = useMemo(() => {
-    const dismissedSet = new Set(dismissedVehicleKeys.map((k) => normalizeVehicleKey(k)));
-    const seen = new Set<string>();
-    const list: DispatchVehicleMapping[] = [];
+    const dismissedSet = new Set([
+      ...dismissedVehicleKeys.map((k) => normalizeVehicleKey(k)),
+      ...serverDismissedVehicleKeys.map((k) => normalizeVehicleKey(k)),
+    ]);
+    const byKey = new Map<string, DispatchVehicleMapping>();
+
+    const upsertVehicle = (candidate: DispatchVehicleMapping, preferIfNewer = true) => {
+      const plate = String(candidate.vehicleNumber || '').trim();
+      const key = normalizeVehicleKey(plate);
+      if (!key || dismissedSet.has(key)) return;
+      const cleaned: DispatchVehicleMapping = {
+        vehicleNumber: plate,
+        vehicleType: String(candidate.vehicleType || '').trim(),
+        driverName: stripEdgePunctuation(candidate.driverName || ''),
+        driverPhone: formatPhoneWithLeadingZero(candidate.driverPhone || ''),
+        updatedAt: String(candidate.updatedAt || ''),
+      };
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, cleaned);
+        return;
+      }
+      const existingTime = Date.parse(existing.updatedAt || '') || 0;
+      const nextTime = Date.parse(cleaned.updatedAt || '') || 0;
+      const incomingWins = preferIfNewer && nextTime > existingTime;
+      byKey.set(key, {
+        vehicleNumber: incomingWins ? cleaned.vehicleNumber : existing.vehicleNumber,
+        vehicleType: incomingWins
+          ? cleaned.vehicleType || existing.vehicleType
+          : existing.vehicleType || cleaned.vehicleType,
+        driverName: incomingWins
+          ? cleaned.driverName || existing.driverName
+          : existing.driverName || cleaned.driverName,
+        driverPhone: incomingWins
+          ? cleaned.driverPhone || existing.driverPhone
+          : existing.driverPhone || cleaned.driverPhone,
+        updatedAt: incomingWins ? cleaned.updatedAt : existing.updatedAt || cleaned.updatedAt,
+      });
+    };
 
     for (const v of savedVehicles) {
-      const key = normalizeVehicleKey(v.vehicleNumber);
-      if (!key || dismissedSet.has(key) || seen.has(key)) continue;
-      seen.add(key);
-      list.push(v);
+      upsertVehicle(v, true);
+    }
+
+    for (const v of serverVehicles) {
+      upsertVehicle(v, true);
     }
 
     for (const item of mergedHistory) {
       const plate = String(item.vehicleNumber || '').trim();
-      const dName = String(item.driverName || '').trim();
-      const key = normalizeVehicleKey(plate);
-      if (!key || !dName || dismissedSet.has(key) || seen.has(key)) continue;
-      seen.add(key);
-      list.push({
-        vehicleNumber: plate,
-        vehicleType: String(item.vehicleType || '').trim(),
-        driverName: dName,
-        driverPhone: formatPhoneWithLeadingZero(item.driverPhone || ''),
-        updatedAt: item.createdAt || '',
-      });
+      if (!plate) continue;
+      upsertVehicle(
+        {
+          vehicleNumber: plate,
+          vehicleType: String(item.vehicleType || '').trim(),
+          driverName: String(item.driverName || '').trim(),
+          driverPhone: item.driverPhone || '',
+          updatedAt: item.createdAt || '',
+        },
+        false
+      );
     }
 
-    return list;
-  }, [savedVehicles, mergedHistory, dismissedVehicleKeys]);
+    // Also include any un-dismissed plates stored in suggestionStore so nothing previously entered is missing
+    const storedPlateTerms = rankFieldSuggestions('dispatch:vehicle', []);
+    for (const term of storedPlateTerms) {
+      const plate = term.label.trim();
+      const key = normalizeVehicleKey(plate);
+      if (!key || dismissedSet.has(key) || byKey.has(key)) continue;
+      upsertVehicle(
+        {
+          vehicleNumber: plate,
+          vehicleType: '',
+          driverName: '',
+          driverPhone: '',
+          updatedAt: term.updatedAt ? new Date(term.updatedAt).toISOString() : '',
+        },
+        false
+      );
+    }
+
+    return [...byKey.values()];
+  }, [savedVehicles, serverVehicles, mergedHistory, dismissedVehicleKeys, serverDismissedVehicleKeys]);
+
+  const filteredLinkedVehicles = useMemo(() => {
+    const q = normalizeSearchText(vehicleModalSearch);
+    if (!q) return linkedVehicles;
+    const tokens = q.split(' ').filter(Boolean);
+    return linkedVehicles.filter((v) => {
+      const haystack = normalizeSearchText(
+        [v.vehicleType, v.vehicleNumber, v.driverName, v.driverPhone].join(' ')
+      );
+      return tokens.every((token) => haystack.includes(token));
+    });
+  }, [linkedVehicles, vehicleModalSearch]);
 
   const normalizedClientsSet = useMemo(() => {
     const set = new Set<string>();
@@ -1039,15 +1121,18 @@ export function DispatchView({
         return {...b, vehicleNumber: nextPlate};
       }
       const cleanDrv = stripEdgePunctuation(found.driverName);
-      autoFilledDriverByBlockRef.current.set(blockId, normalizeSearchText(cleanDrv) || null);
-      const preferredPhone =
-        findDriverPhoneByName(cleanDrv) || formatPhoneWithLeadingZero(found.driverPhone);
+      if (cleanDrv) {
+        autoFilledDriverByBlockRef.current.set(blockId, normalizeSearchText(cleanDrv) || null);
+      }
+      const preferredPhone = cleanDrv
+        ? findDriverPhoneByName(cleanDrv) || formatPhoneWithLeadingZero(found.driverPhone)
+        : formatPhoneWithLeadingZero(found.driverPhone);
       return {
         ...b,
         vehicleNumber: found.vehicleNumber || nextPlate,
         vehicleType: found.vehicleType || b.vehicleType,
-        driverName: cleanDrv,
-        driverPhone: preferredPhone,
+        driverName: cleanDrv || b.driverName,
+        driverPhone: preferredPhone || b.driverPhone,
       };
     });
   };
@@ -1248,7 +1333,7 @@ export function DispatchView({
       const next = [
         mapping,
         ...prev.filter((item) => normalizeVehicleKey(item.vehicleNumber) !== plateKey),
-      ].slice(0, 80);
+      ];
       try {
         localStorage.setItem(VEHICLES_STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -1386,7 +1471,7 @@ export function DispatchView({
       createdAt: new Date().toISOString(),
     };
     setHistory((prev) => {
-      const next = [entry, ...prev].slice(0, 150);
+      const next = [entry, ...prev].slice(0, 500);
       try {
         localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -1487,6 +1572,7 @@ export function DispatchView({
 
   const openAddVehicleModalFromTop = () => {
     setEditingVehicleOriginalKey(null);
+    setEditingVehicleOriginalPlate('');
     setEditingVehicleSourceBlockId(null);
     setNewVehicleType('فنطاس');
     setNewVehicleNumber('');
@@ -1503,6 +1589,7 @@ export function DispatchView({
       : undefined;
 
     setEditingVehicleOriginalKey(matchedVeh ? normalizeVehicleKey(matchedVeh.vehicleNumber) : null);
+    setEditingVehicleOriginalPlate(matchedVeh?.vehicleNumber || '');
     setEditingVehicleSourceBlockId(block.id);
     setNewVehicleNumber(rawPlate || matchedVeh?.vehicleNumber || '');
     setNewVehicleType(block.vehicleType || matchedVeh?.vehicleType || 'فنطاس');
@@ -1517,19 +1604,23 @@ export function DispatchView({
 
   const openEditSavedVehicleInModal = (v: DispatchVehicleMapping) => {
     setEditingVehicleOriginalKey(normalizeVehicleKey(v.vehicleNumber));
+    setEditingVehicleOriginalPlate(v.vehicleNumber);
     setEditingVehicleSourceBlockId(null);
     setNewVehicleNumber(v.vehicleNumber);
     setNewVehicleType(v.vehicleType || '');
     setNewVehicleDriverName(v.driverName);
     setNewVehicleDriverPhone(formatPhoneWithLeadingZero(v.driverPhone));
+    vehicleModalScrollRef.current?.scrollTo({top: 0, behavior: 'smooth'});
   };
 
   const closeVehicleModal = () => {
     setAddVehicleModalOpen(false);
     setEditingVehicleOriginalKey(null);
+    setEditingVehicleOriginalPlate('');
     setEditingVehicleSourceBlockId(null);
     setCustomVehicleTypeInput('');
     setEditingCustomTypeOriginal(null);
+    setVehicleModalSearch('');
   };
 
   const persistCustomVehicleTypes = (next: string[]) => {
@@ -1636,11 +1727,12 @@ export function DispatchView({
 
     const plateKey = normalizeVehicleKey(plate);
     const oldPlateKey = editingVehicleOriginalKey;
+    const oldPlateRaw = editingVehicleOriginalPlate;
 
     setDismissedVehicleKeys((prev) => {
       let next = prev.filter((k) => k !== plateKey);
       if (oldPlateKey && oldPlateKey !== plateKey && !next.includes(oldPlateKey)) {
-        next = [oldPlateKey, ...next].slice(0, 120);
+        next = [oldPlateKey, ...next];
       }
       try {
         localStorage.setItem(DISMISSED_VEHICLES_KEY, JSON.stringify(next));
@@ -1683,7 +1775,7 @@ export function DispatchView({
           const itemKey = normalizeVehicleKey(item.vehicleNumber);
           return itemKey !== plateKey && (!oldPlateKey || itemKey !== oldPlateKey);
         }),
-      ].slice(0, 80);
+      ];
       try {
         localStorage.setItem(VEHICLES_STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -1691,6 +1783,15 @@ export function DispatchView({
       }
       return next;
     });
+
+    if (dispatchVehiclesSupported && onSaveVehicleToSheet) {
+      onSaveVehicleToSheet({
+        ...mapping,
+        ...(oldPlateRaw && normalizeVehicleKey(oldPlateRaw) !== plateKey
+          ? {oldVehicleNumber: oldPlateRaw}
+          : {}),
+      });
+    }
 
     // Reflect immediately across matching open blocks and the source block
     const targetDriverNorm = normalizeSearchText(dName);
@@ -1758,7 +1859,7 @@ export function DispatchView({
     const key = normalizeVehicleKey(plate);
     setDismissedVehicleKeys((prev) => {
       if (prev.includes(key)) return prev;
-      const next = [key, ...prev].slice(0, 120);
+      const next = [key, ...prev];
       try {
         localStorage.setItem(DISMISSED_VEHICLES_KEY, JSON.stringify(next));
       } catch {
@@ -1775,6 +1876,9 @@ export function DispatchView({
       }
       return next;
     });
+    if (dispatchVehiclesSupported && onDeleteVehicleFromSheet) {
+      onDeleteVehicleFromSheet(plate);
+    }
     onToast('تم حذف ارتباط العربية من المحفوظات.', 'info');
   };
 
@@ -2569,7 +2673,10 @@ export function DispatchView({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white dark:bg-[#181215] border-2 border-indigo-600 dark:border-indigo-400 p-4 sm:p-5 space-y-4 shadow-xl">
+          <div
+            ref={vehicleModalScrollRef}
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white dark:bg-[#181215] border-2 border-indigo-600 dark:border-indigo-400 p-4 sm:p-5 space-y-4 shadow-xl"
+          >
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#EFEAE3] dark:border-[#2C2428]">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-indigo-700 text-white flex items-center justify-center shrink-0">
@@ -2803,48 +2910,99 @@ export function DispatchView({
             </div>
 
             {linkedVehicles.length > 0 && (
-              <div className="pt-3 border-t border-[#EFEAE3] dark:border-[#2C2428] space-y-2">
-                <h4 className="text-xs font-extrabold text-[#6B625C] dark:text-[#A89E96]">
-                  العربيات المسجلة للربط التلقائي ({linkedVehicles.length})
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pe-0.5">
-                  {linkedVehicles.map((v) => (
-                    <div
-                      key={v.vehicleNumber}
-                      className="p-2 rounded-xl border border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#141012] flex items-center justify-between gap-1.5"
-                    >
-                      <div className="min-w-0">
-                        <strong className="block text-xs font-extrabold text-[#6b102e] dark:text-amber-300 truncate">
-                          {v.vehicleType ? `${v.vehicleType} ` : ''}
-                          {v.vehicleNumber}
-                        </strong>
-                        <span className="block text-[11px] font-semibold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
-                          {v.driverName} · <span className="font-mono-tabular">{v.driverPhone}</span>
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => openEditSavedVehicleInModal(v)}
-                          aria-label={`تعديل ${v.vehicleNumber}`}
-                          title="تعديل"
-                          className="p-1.5 min-h-[36px] min-w-[36px] text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 rounded-lg inline-flex items-center justify-center"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveSavedVehicle(v.vehicleNumber)}
-                          aria-label={`حذف ${v.vehicleNumber}`}
-                          title="حذف"
-                          className="p-1.5 min-h-[36px] min-w-[36px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg inline-flex items-center justify-center"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+              <div className="pt-3 border-t border-[#EFEAE3] dark:border-[#2C2428] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-extrabold text-[#6B625C] dark:text-[#A89E96]">
+                    العربيات المسجلة للربط التلقائي (
+                    {vehicleModalSearch.trim()
+                      ? `${filteredLinkedVehicles.length} من ${linkedVehicles.length}`
+                      : linkedVehicles.length}
+                    )
+                  </h4>
                 </div>
+
+                {linkedVehicles.length > 4 && (
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={vehicleModalSearch}
+                      onChange={(e) => setVehicleModalSearch(e.target.value)}
+                      placeholder="ابحث برقم العربية أو اسم السائق أو التليفون..."
+                      className="w-full ps-9 pe-9 py-2 min-h-[40px] text-xs font-bold bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-indigo-600"
+                    />
+                    {vehicleModalSearch.trim().length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setVehicleModalSearch('')}
+                        aria-label="مسح البحث"
+                        className="absolute top-1/2 -translate-y-1/2 end-2 w-7 h-7 rounded-lg text-[#857A72] hover:text-[#1E1A18] dark:hover:text-white flex items-center justify-center"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {filteredLinkedVehicles.length === 0 ? (
+                  <p className="py-4 text-center text-xs font-bold text-[#6B625C] dark:text-[#A89E96] bg-[#FAF8F5] dark:bg-[#141012] rounded-xl border border-[#DDD4CA] dark:border-[#3A3035]">
+                    لا توجد عربيات مطابقة للبحث.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[44vh] overflow-y-auto pe-0.5">
+                    {filteredLinkedVehicles.map((v) => {
+                      const isEditingThis =
+                        editingVehicleOriginalKey !== null &&
+                        normalizeVehicleKey(v.vehicleNumber) === editingVehicleOriginalKey;
+                      return (
+                        <div
+                          key={normalizeVehicleKey(v.vehicleNumber)}
+                          className={`p-2 rounded-xl border flex items-center justify-between gap-1.5 transition-colors ${
+                            isEditingThis
+                              ? 'border-indigo-600 dark:border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/30'
+                              : 'border-[#DDD4CA] dark:border-[#3A3035] bg-[#FAF8F5] dark:bg-[#141012]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <strong className="block text-xs font-extrabold text-[#6b102e] dark:text-amber-300 truncate">
+                              {v.vehicleType ? `${v.vehicleType} ` : ''}
+                              {v.vehicleNumber}
+                            </strong>
+                            <span className="block text-[11px] font-semibold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+                              {v.driverName || 'سائق غير محدد'}
+                              {v.driverPhone ? (
+                                <>
+                                  {' · '}
+                                  <span className="font-mono-tabular">{v.driverPhone}</span>
+                                </>
+                              ) : null}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openEditSavedVehicleInModal(v)}
+                              aria-label={`تعديل ${v.vehicleNumber}`}
+                              title="تعديل"
+                              className="p-1.5 min-h-[36px] min-w-[36px] text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 rounded-lg inline-flex items-center justify-center"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSavedVehicle(v.vehicleNumber)}
+                              aria-label={`حذف ${v.vehicleNumber}`}
+                              title="حذف"
+                              className="p-1.5 min-h-[36px] min-w-[36px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg inline-flex items-center justify-center"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>

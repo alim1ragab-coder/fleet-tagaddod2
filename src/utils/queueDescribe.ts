@@ -114,6 +114,27 @@ export function describeQueuedMutation(item: QueuedMutation): DescribedQueuedIte
     };
   }
 
+  if (item.action === 'save_dispatch_vehicle') {
+    const parts = [p.vehicleType, p.vehicleNumber, p.driverName].filter(Boolean);
+    return {
+      requestId: item.requestId,
+      title: 'حفظ عربية وسائق',
+      detail: parts.length ? parts.join(' · ') : 'بيانات عربية للربط التلقائي',
+      failed,
+      error,
+    };
+  }
+
+  if (item.action === 'delete_dispatch_vehicle') {
+    return {
+      requestId: item.requestId,
+      title: 'حذف عربية',
+      detail: p.vehicleNumber || 'حذف عربية من المحفوظات',
+      failed,
+      error,
+    };
+  }
+
   if (item.action === 'review_records') {
     return {
       requestId: item.requestId,

@@ -169,6 +169,8 @@ export interface AppState {
   custodyBalances: Record<string, number>;
   dispatches?: DispatchHistoryItem[];
   dispatchesSupported?: boolean;
+  dispatchVehicles?: DispatchVehicleMapping[];
+  dismissedDispatchVehicles?: string[];
   monthlySummary: MonthlySummaryRow[];
   summaryMonth: string;
   adminKpis: AdminKpis | null;
