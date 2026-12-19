@@ -375,50 +375,229 @@ export async function readCompressedAvatar(file?: File): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.55);
 }
 
-export function readProofImage(
-  file?: File
-): Promise<{dataUrl: string; name: string; type: string}> {
-  if (!file) return Promise.resolve({dataUrl: '', name: '', type: ''});
-  if (!file.type.startsWith('image/')) {
-    return Promise.reject(new Error('صورة الإثبات يجب أن تكون ملف صورة.'));
-  }
+const MAX_PROOF_DATA_URL_LENGTH = 600000;
+const IMAGE_EXTENSION_MIME_MAP: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  jfif: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  bmp: 'image/bmp',
+  avif: 'image/avif',
+  heic: 'image/heic',
+  heif: 'image/heif',
+};
+
+function getProofFileExtension(fileName: string): string {
+  const match = String(fileName || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+  return match ? match[1] : '';
+}
+
+function resolveProofImageMime(file: File): string {
+  const rawType = String(file.type || '').trim().toLowerCase();
+  if (rawType.startsWith('image/')) return rawType;
+  const ext = getProofFileExtension(file.name);
+  return IMAGE_EXTENSION_MIME_MAP[ext] || '';
+}
+
+function isHeicLikeFile(file: File, mime: string): boolean {
+  const ext = getProofFileExtension(file.name);
+  return (
+    mime === 'image/heic' ||
+    mime === 'image/heif' ||
+    ext === 'heic' ||
+    ext === 'heif'
+  );
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const image = new Image();
-        image.src = String(reader.result);
-        await image.decode();
-        const scale = Math.min(1, 1280 / Math.max(image.width, image.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(image.width * scale));
-        canvas.height = Math.max(1, Math.round(image.height * scale));
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('تعذر تجهيز صورة الإثبات.');
-        context.fillStyle = '#ffffff';
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        let quality = 0.72;
-        let dataUrl = canvas.toDataURL('image/jpeg', quality);
-        while (dataUrl.length > 600000 && quality > 0.42) {
-          quality -= 0.08;
-          dataUrl = canvas.toDataURL('image/jpeg', quality);
-        }
-        if (dataUrl.length > 600000) {
-          throw new Error('حجم صورة الإثبات كبير. اختر صورة أصغر ثم حاول مرة أخرى.');
-        }
-        resolve({
-          dataUrl,
-          name: `${file.name.replace(/\.[^.]+$/, '')}.jpg`,
-          type: 'image/jpeg',
-        });
-      } catch (error: any) {
-        reject(new Error(error?.message || 'تعذر تجهيز صورة الإثبات.'));
-      }
-    };
+    reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(new Error('تعذر قراءة صورة الإثبات.'));
     reader.readAsDataURL(file);
   });
+}
+
+function normalizeImageDataUrl(rawDataUrl: string, mime: string): string {
+  if (!rawDataUrl) return '';
+  if (/^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(rawDataUrl)) return rawDataUrl;
+  const base64Match = rawDataUrl.match(/^data:[^;]*;base64,(.*)$/);
+  if (base64Match && mime.startsWith('image/')) {
+    return `data:${mime};base64,${base64Match[1]}`;
+  }
+  return rawDataUrl;
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    let settled = false;
+    const finishResolve = () => {
+      if (settled) return;
+      if (!image.naturalWidth || !image.naturalHeight) {
+        settled = true;
+        reject(new Error('DECODE_FAILED'));
+        return;
+      }
+      settled = true;
+      resolve(image);
+    };
+    const finishReject = () => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('DECODE_FAILED'));
+    };
+    image.onload = finishResolve;
+    image.onerror = finishReject;
+    image.src = src;
+    if (image.complete && image.naturalWidth > 0 && image.naturalHeight > 0) {
+      finishResolve();
+    }
+  });
+}
+
+function compressImageSourceToJpeg(
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  fileName: string
+): {dataUrl: string; name: string; type: string} {
+  if (!width || !height) {
+    throw new Error('DECODE_FAILED');
+  }
+  const scale = Math.min(1, 1280 / Math.max(width, height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('CANVAS_FAILED');
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  let quality = 0.72;
+  let dataUrl = canvas.toDataURL('image/jpeg', quality);
+  while (dataUrl.length > MAX_PROOF_DATA_URL_LENGTH && quality > 0.42) {
+    quality -= 0.08;
+    dataUrl = canvas.toDataURL('image/jpeg', quality);
+  }
+  if (dataUrl.length > MAX_PROOF_DATA_URL_LENGTH) {
+    throw new Error('SIZE_TOO_LARGE');
+  }
+  const baseName = String(fileName || 'proof').replace(/\.[^.]+$/, '') || 'proof';
+  return {
+    dataUrl,
+    name: `${baseName}.jpg`,
+    type: 'image/jpeg',
+  };
+}
+
+export async function readProofImage(
+  file?: File
+): Promise<{dataUrl: string; name: string; type: string}> {
+  if (!file) return {dataUrl: '', name: '', type: ''};
+  const resolvedMime = resolveProofImageMime(file);
+  if (!resolvedMime.startsWith('image/')) {
+    throw new Error('صورة الإثبات يجب أن تكون ملف صورة بصيغة JPG أو PNG.');
+  }
+
+  let sizeTooLarge = false;
+
+  // 1. Primary path: createImageBitmap (fast, respects EXIF orientation on modern mobile browsers)
+  if (typeof createImageBitmap === 'function') {
+    let bitmap: ImageBitmap | null = null;
+    try {
+      bitmap = await createImageBitmap(file);
+      return compressImageSourceToJpeg(bitmap, bitmap.width, bitmap.height, file.name);
+    } catch (err: any) {
+      if (err?.message === 'SIZE_TOO_LARGE') {
+        sizeTooLarge = true;
+      }
+      // Fall through to FileReader + Image fallback
+    } finally {
+      try {
+        bitmap?.close?.();
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+
+  // 2. Fallback path: FileReader + HTMLImageElement (using onload/onerror instead of image.decode())
+  let rawDataUrl = '';
+  try {
+    rawDataUrl = normalizeImageDataUrl(await readFileAsDataUrl(file), resolvedMime);
+  } catch {
+    throw new Error('تعذر قراءة صورة الإثبات. يرجى اختيار صورة بصيغة JPG أو PNG.');
+  }
+
+  if (rawDataUrl) {
+    try {
+      const image = await loadImageElement(rawDataUrl);
+      return compressImageSourceToJpeg(
+        image,
+        image.naturalWidth,
+        image.naturalHeight,
+        file.name
+      );
+    } catch (err: any) {
+      if (err?.message === 'SIZE_TOO_LARGE') {
+        sizeTooLarge = true;
+      }
+      // Fall through to ObjectURL fallback
+    }
+  }
+
+  // 3. Fallback path: ObjectURL + HTMLImageElement (handles large Data URL issues on Android WebViews)
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const image = await loadImageElement(objectUrl);
+      return compressImageSourceToJpeg(
+        image,
+        image.naturalWidth,
+        image.naturalHeight,
+        file.name
+      );
+    } catch (err: any) {
+      if (err?.message === 'SIZE_TOO_LARGE') {
+        sizeTooLarge = true;
+      }
+    } finally {
+      try {
+        URL.revokeObjectURL(objectUrl);
+      } catch {
+        // Ignore revoke errors
+      }
+    }
+  }
+
+  // 4. Final fallback: send the original image directly if its size is acceptable
+  if (
+    /^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(rawDataUrl) &&
+    rawDataUrl.length <= MAX_PROOF_DATA_URL_LENGTH
+  ) {
+    return {
+      dataUrl: rawDataUrl,
+      name: file.name || 'proof.jpg',
+      type: resolvedMime,
+    };
+  }
+
+  if (sizeTooLarge) {
+    throw new Error('حجم صورة الإثبات كبير. اختر صورة أصغر ثم حاول مرة أخرى.');
+  }
+
+  if (isHeicLikeFile(file, resolvedMime)) {
+    throw new Error(
+      'تعذر معالجة صورة بصيغة HEIC/HEIF. يرجى اختيار صورة بصيغة JPG أو PNG.'
+    );
+  }
+
+  throw new Error(
+    'تعذر قراءة أو ضغط هذه الصورة. يرجى اختيار صورة أخرى بصيغة JPG أو PNG.'
+  );
 }
 
 export type GpsPermissionStatus = 'granted' | 'prompt' | 'denied' | 'unsupported';
