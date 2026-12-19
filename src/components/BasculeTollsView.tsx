@@ -1,6 +1,8 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Camera,
+  Image as ImageIcon,
+  Loader2,
   Plus,
   Scale,
   Share2,
@@ -290,6 +292,8 @@ export function BasculeTollsView({
   const [basculeRows, setBasculeRows] = useState<DraftBasculeRow[]>(initialDraft.basculeRows);
   const [tollRows, setTollRows] = useState<DraftTollRow[]>(initialDraft.tollRows);
   const [notes, setNotes] = useState(initialDraft.notes);
+  const [convertingProofKeys, setConvertingProofKeys] = useState<Record<string, boolean>>({});
+  const [failedThumbIds, setFailedThumbIds] = useState<Record<string, boolean>>({});
   const isFirstDraftRenderRef = useRef(true);
   const skipNextDraftPersistRef = useRef(false);
 
@@ -474,19 +478,40 @@ export function BasculeTollsView({
     const files = Array.from(fileList || []);
     if (!files.length) return;
 
+    const rowKey = `${kind}:${rowId}`;
     const addedPhotos: ProofPhotoItem[] = [];
     for (const file of files) {
       try {
-        const processed = await readProofImage(file);
-        addedPhotos.push({
-          id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          dataUrl: processed.dataUrl,
-          name: processed.name || file.name || 'proof.jpg',
+        const processed = await readProofImage(file, {
+          allowRawFallback: true,
+          onConvertingChange: (converting) => {
+            setConvertingProofKeys((prev) => {
+              if (Boolean(prev[rowKey]) === converting) return prev;
+              const next = {...prev};
+              if (converting) {
+                next[rowKey] = true;
+              } else {
+                delete next[rowKey];
+              }
+              return next;
+            });
+          },
         });
+        if (processed.warning) {
+          onToast(processed.warning, 'warning', 5500);
+        }
+        if (processed.dataUrl) {
+          addedPhotos.push({
+            id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            dataUrl: processed.dataUrl,
+            name: processed.name || file.name || 'proof.jpg',
+          });
+        }
       } catch (err: any) {
         onToast(
           err?.message || `تعذر قراءة الصورة: ${file.name}`,
-          'error'
+          'warning',
+          5000
         );
       }
     }
@@ -969,15 +994,21 @@ export function BasculeTollsView({
 
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <label className="cursor-pointer px-4 py-2.5 min-h-[44px] rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-xs">
-                        <Camera className="w-4 h-4 shrink-0" />
+                        {convertingProofKeys[`bascule:${row.id}`] ? (
+                          <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                        ) : (
+                          <Camera className="w-4 h-4 shrink-0" />
+                        )}
                         <span>
-                          {row.proofs.length > 0
-                            ? `إضافة صورة أخرى (${row.proofs.length})`
-                            : 'التقاط / إرفاق صورة الإيصال *'}
+                          {convertingProofKeys[`bascule:${row.id}`]
+                            ? 'جاري تحويل الصورة...'
+                            : row.proofs.length > 0
+                              ? `إضافة صورة أخرى (${row.proofs.length})`
+                              : 'التقاط / إرفاق صورة الإيصال *'}
                         </span>
                         <input
                           type="file"
-                          accept="image/jpeg,image/png,image/webp,image/*"
+                          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,image/*"
                           multiple
                           onChange={async (e) => {
                             const files = e.target.files;
@@ -992,12 +1023,28 @@ export function BasculeTollsView({
                         <div className="flex flex-wrap items-center gap-2">
                           {row.proofs.map((photo, idx) => (
                             <div key={photo.id} className="relative shrink-0">
-                              <img
-                                src={photo.dataUrl}
-                                alt={`إيصال بسكول ${idx + 1}`}
-                                onClick={() => setLightboxImg(photo.dataUrl)}
-                                className="w-12 h-12 rounded-xl object-cover border-2 border-violet-300 dark:border-violet-600 cursor-zoom-in"
-                              />
+                              {failedThumbIds[photo.id] ? (
+                                <div
+                                  title={photo.name}
+                                  className="w-12 h-12 rounded-xl border-2 border-violet-300 dark:border-violet-600 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 flex flex-col items-center justify-center gap-0.5 text-[9px] font-extrabold"
+                                >
+                                  <ImageIcon className="w-4 h-4 shrink-0" />
+                                  <span>مرفق</span>
+                                </div>
+                              ) : (
+                                <img
+                                  src={photo.dataUrl}
+                                  alt={`إيصال بسكول ${idx + 1}`}
+                                  onClick={() => setLightboxImg(photo.dataUrl)}
+                                  onError={() =>
+                                    setFailedThumbIds((prev) => ({
+                                      ...prev,
+                                      [photo.id]: true,
+                                    }))
+                                  }
+                                  className="w-12 h-12 rounded-xl object-cover border-2 border-violet-300 dark:border-violet-600 cursor-zoom-in"
+                                />
+                              )}
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1135,15 +1182,21 @@ export function BasculeTollsView({
 
                       <div className="flex flex-wrap items-center justify-between gap-2.5">
                         <label className="cursor-pointer px-4 py-2.5 min-h-[44px] rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-xs">
-                          <Camera className="w-4 h-4 shrink-0" />
+                          {convertingProofKeys[`toll:${row.id}`] ? (
+                            <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                          ) : (
+                            <Camera className="w-4 h-4 shrink-0" />
+                          )}
                           <span>
-                            {row.proofs.length > 0
-                              ? `إضافة صورة أخرى (${row.proofs.length})`
-                              : 'التقاط / إرفاق صورة الكارتة *'}
+                            {convertingProofKeys[`toll:${row.id}`]
+                              ? 'جاري تحويل الصورة...'
+                              : row.proofs.length > 0
+                                ? `إضافة صورة أخرى (${row.proofs.length})`
+                                : 'التقاط / إرفاق صورة الكارتة *'}
                           </span>
                           <input
                             type="file"
-                            accept="image/jpeg,image/png,image/webp,image/*"
+                            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,image/*"
                             multiple
                             onChange={async (e) => {
                               const files = e.target.files;
@@ -1158,12 +1211,28 @@ export function BasculeTollsView({
                           <div className="flex flex-wrap items-center gap-2">
                             {row.proofs.map((photo, idx) => (
                               <div key={photo.id} className="relative shrink-0">
-                                <img
-                                  src={photo.dataUrl}
-                                  alt={`إيصال كارتة ${idx + 1}`}
-                                  onClick={() => setLightboxImg(photo.dataUrl)}
-                                  className="w-12 h-12 rounded-xl object-cover border-2 border-violet-300 dark:border-violet-600 cursor-zoom-in"
-                                />
+                                {failedThumbIds[photo.id] ? (
+                                  <div
+                                    title={photo.name}
+                                    className="w-12 h-12 rounded-xl border-2 border-violet-300 dark:border-violet-600 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 flex flex-col items-center justify-center gap-0.5 text-[9px] font-extrabold"
+                                  >
+                                    <ImageIcon className="w-4 h-4 shrink-0" />
+                                    <span>مرفق</span>
+                                  </div>
+                                ) : (
+                                  <img
+                                    src={photo.dataUrl}
+                                    alt={`إيصال كارتة ${idx + 1}`}
+                                    onClick={() => setLightboxImg(photo.dataUrl)}
+                                    onError={() =>
+                                      setFailedThumbIds((prev) => ({
+                                        ...prev,
+                                        [photo.id]: true,
+                                      }))
+                                    }
+                                    className="w-12 h-12 rounded-xl object-cover border-2 border-violet-300 dark:border-violet-600 cursor-zoom-in"
+                                  />
+                                )}
                                 <button
                                   type="button"
                                   onClick={() =>

@@ -389,6 +389,32 @@ const IMAGE_EXTENSION_MIME_MAP: Record<string, string> = {
   heif: 'image/heif',
 };
 
+const HEIC_FTYP_BRANDS = new Set([
+  'heic',
+  'heix',
+  'hevc',
+  'hevx',
+  'heim',
+  'heis',
+  'hevm',
+  'hevs',
+  'mif1',
+  'msf1',
+]);
+
+export interface ReadProofImageOptions {
+  onConvertingChange?: (converting: boolean) => void;
+  allowRawFallback?: boolean;
+}
+
+export interface ReadProofImageResult {
+  dataUrl: string;
+  name: string;
+  type: string;
+  warning?: string;
+  usedRawFallback?: boolean;
+}
+
 function getProofFileExtension(fileName: string): string {
   const match = String(fileName || '').toLowerCase().match(/\.([a-z0-9]+)$/);
   return match ? match[1] : '';
@@ -409,6 +435,56 @@ function isHeicLikeFile(file: File, mime: string): boolean {
     ext === 'heic' ||
     ext === 'heif'
   );
+}
+
+async function hasHeicMagicBytes(file: File): Promise<boolean> {
+  try {
+    if (file.size < 12) return false;
+    const headerBuf = await file.slice(0, 64).arrayBuffer();
+    const bytes = new Uint8Array(headerBuf);
+    const readAscii = (start: number, end: number) =>
+      String.fromCharCode(...bytes.slice(start, end)).toLowerCase();
+    if (readAscii(4, 8) !== 'ftyp') return false;
+    const majorBrand = readAscii(8, 12);
+    if (HEIC_FTYP_BRANDS.has(majorBrand)) return true;
+    const limit = Math.min(bytes.length, 32);
+    for (let offset = 16; offset + 4 <= limit; offset += 4) {
+      if (HEIC_FTYP_BRANDS.has(readAscii(offset, offset + 4))) {
+        return true;
+      }
+    }
+  } catch {
+    // Ignore header inspection errors
+  }
+  return false;
+}
+
+async function convertHeicFileToJpeg(
+  file: File,
+  onConvertingChange?: (converting: boolean) => void
+): Promise<File | null> {
+  onConvertingChange?.(true);
+  try {
+    const mod = await import('heic2any');
+    const heic2anyFn = (mod as any)?.default || mod;
+    if (typeof heic2anyFn !== 'function') return null;
+    const converted = await heic2anyFn({
+      blob: file,
+      toType: 'image/jpeg',
+      quality: 0.85,
+    });
+    const jpegBlob = Array.isArray(converted) ? converted[0] : converted;
+    if (!(jpegBlob instanceof Blob) || jpegBlob.size === 0) return null;
+    const baseName = String(file.name || 'proof').replace(/\.[^.]+$/, '') || 'proof';
+    return new File([jpegBlob], `${baseName}.jpg`, {
+      type: 'image/jpeg',
+      lastModified: Date.now(),
+    });
+  } catch {
+    return null;
+  } finally {
+    onConvertingChange?.(false);
+  }
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -463,7 +539,7 @@ function compressImageSourceToJpeg(
   width: number,
   height: number,
   fileName: string
-): {dataUrl: string; name: string; type: string} {
+): ReadProofImageResult {
   if (!width || !height) {
     throw new Error('DECODE_FAILED');
   }
@@ -493,23 +569,31 @@ function compressImageSourceToJpeg(
   };
 }
 
-export async function readProofImage(
-  file?: File
-): Promise<{dataUrl: string; name: string; type: string}> {
-  if (!file) return {dataUrl: '', name: '', type: ''};
-  const resolvedMime = resolveProofImageMime(file);
-  if (!resolvedMime.startsWith('image/')) {
-    throw new Error('صورة الإثبات يجب أن تكون ملف صورة بصيغة JPG أو PNG.');
-  }
-
+async function decodeAndCompressFile(
+  targetFile: File,
+  resolvedMime: string
+): Promise<{
+  result: ReadProofImageResult | null;
+  rawDataUrl: string;
+  sizeTooLarge: boolean;
+}> {
   let sizeTooLarge = false;
 
   // 1. Primary path: createImageBitmap (fast, respects EXIF orientation on modern mobile browsers)
   if (typeof createImageBitmap === 'function') {
     let bitmap: ImageBitmap | null = null;
     try {
-      bitmap = await createImageBitmap(file);
-      return compressImageSourceToJpeg(bitmap, bitmap.width, bitmap.height, file.name);
+      bitmap = await createImageBitmap(targetFile);
+      return {
+        result: compressImageSourceToJpeg(
+          bitmap,
+          bitmap.width,
+          bitmap.height,
+          targetFile.name
+        ),
+        rawDataUrl: '',
+        sizeTooLarge: false,
+      };
     } catch (err: any) {
       if (err?.message === 'SIZE_TOO_LARGE') {
         sizeTooLarge = true;
@@ -527,20 +611,27 @@ export async function readProofImage(
   // 2. Fallback path: FileReader + HTMLImageElement (using onload/onerror instead of image.decode())
   let rawDataUrl = '';
   try {
-    rawDataUrl = normalizeImageDataUrl(await readFileAsDataUrl(file), resolvedMime);
+    rawDataUrl = normalizeImageDataUrl(
+      await readFileAsDataUrl(targetFile),
+      resolvedMime
+    );
   } catch {
-    throw new Error('تعذر قراءة صورة الإثبات. يرجى اختيار صورة بصيغة JPG أو PNG.');
+    rawDataUrl = '';
   }
 
   if (rawDataUrl) {
     try {
       const image = await loadImageElement(rawDataUrl);
-      return compressImageSourceToJpeg(
-        image,
-        image.naturalWidth,
-        image.naturalHeight,
-        file.name
-      );
+      return {
+        result: compressImageSourceToJpeg(
+          image,
+          image.naturalWidth,
+          image.naturalHeight,
+          targetFile.name
+        ),
+        rawDataUrl,
+        sizeTooLarge: false,
+      };
     } catch (err: any) {
       if (err?.message === 'SIZE_TOO_LARGE') {
         sizeTooLarge = true;
@@ -551,15 +642,19 @@ export async function readProofImage(
 
   // 3. Fallback path: ObjectURL + HTMLImageElement (handles large Data URL issues on Android WebViews)
   if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-    const objectUrl = URL.createObjectURL(file);
+    const objectUrl = URL.createObjectURL(targetFile);
     try {
       const image = await loadImageElement(objectUrl);
-      return compressImageSourceToJpeg(
-        image,
-        image.naturalWidth,
-        image.naturalHeight,
-        file.name
-      );
+      return {
+        result: compressImageSourceToJpeg(
+          image,
+          image.naturalWidth,
+          image.naturalHeight,
+          targetFile.name
+        ),
+        rawDataUrl,
+        sizeTooLarge: false,
+      };
     } catch (err: any) {
       if (err?.message === 'SIZE_TOO_LARGE') {
         sizeTooLarge = true;
@@ -573,23 +668,119 @@ export async function readProofImage(
     }
   }
 
-  // 4. Final fallback: send the original image directly if its size is acceptable
-  if (
-    /^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(rawDataUrl) &&
-    rawDataUrl.length <= MAX_PROOF_DATA_URL_LENGTH
-  ) {
+  return {result: null, rawDataUrl, sizeTooLarge};
+}
+
+export async function readProofImage(
+  file?: File,
+  options?: ReadProofImageOptions
+): Promise<ReadProofImageResult> {
+  if (!file) return {dataUrl: '', name: '', type: ''};
+
+  const allowRawFallback = Boolean(options?.allowRawFallback);
+  const onConvertingChange = options?.onConvertingChange;
+
+  let resolvedMime = resolveProofImageMime(file);
+  const detectedHeicByMeta = isHeicLikeFile(file, resolvedMime);
+  const detectedHeicByBytes =
+    !detectedHeicByMeta && (await hasHeicMagicBytes(file));
+  const isHeic = detectedHeicByMeta || detectedHeicByBytes;
+
+  if (isHeic && !resolvedMime.startsWith('image/')) {
+    resolvedMime = 'image/heic';
+  }
+
+  if (!resolvedMime.startsWith('image/') && !allowRawFallback) {
+    throw new Error('صورة الإثبات يجب أن تكون ملف صورة بصيغة JPG أو PNG.');
+  }
+
+  let workingFile: File = file;
+  let workingMime = resolvedMime || 'image/jpeg';
+  let heicAttempted = false;
+  let heicFailed = false;
+
+  // 1. If HEIC/HEIF is detected upfront (extension, MIME type, or magic bytes), convert to JPEG first
+  if (isHeic) {
+    heicAttempted = true;
+    const convertedJpeg = await convertHeicFileToJpeg(file, onConvertingChange);
+    if (convertedJpeg) {
+      workingFile = convertedJpeg;
+      workingMime = 'image/jpeg';
+    } else {
+      heicFailed = true;
+    }
+  }
+
+  // 2. Decode and compress through the normal JPEG pipeline
+  let attempt = await decodeAndCompressFile(workingFile, workingMime);
+  if (attempt.result) {
+    return attempt.result;
+  }
+
+  // 3. If normal decoding failed and HEIC conversion wasn't tried yet, try heic2any as a fallback converter
+  if (!heicAttempted && !attempt.sizeTooLarge) {
+    heicAttempted = true;
+    const convertedJpeg = await convertHeicFileToJpeg(file, onConvertingChange);
+    if (convertedJpeg) {
+      heicFailed = false;
+      const retryAttempt = await decodeAndCompressFile(convertedJpeg, 'image/jpeg');
+      if (retryAttempt.result) {
+        return retryAttempt.result;
+      }
+      attempt = retryAttempt;
+    } else {
+      heicFailed = true;
+    }
+  }
+
+  // 4. Raw original fallback
+  let originalRawDataUrl = attempt.rawDataUrl;
+  if (!originalRawDataUrl || workingFile !== file) {
+    try {
+      const readRaw = await readFileAsDataUrl(file);
+      const safeMime = isHeic ? resolvedMime || 'image/heic' : resolvedMime || 'image/jpeg';
+      originalRawDataUrl = normalizeImageDataUrl(readRaw, safeMime);
+    } catch {
+      originalRawDataUrl = '';
+    }
+  }
+
+  const isValidRawDataUrl = /^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(
+    originalRawDataUrl
+  );
+
+  if (isValidRawDataUrl && originalRawDataUrl.length <= MAX_PROOF_DATA_URL_LENGTH) {
     return {
-      dataUrl: rawDataUrl,
+      dataUrl: originalRawDataUrl,
       name: file.name || 'proof.jpg',
-      type: resolvedMime,
+      type: resolvedMime || (isHeic ? 'image/heic' : 'image/jpeg'),
+      ...(heicFailed
+        ? {
+            usedRawFallback: true,
+            warning:
+              'تعذر تحويل صورة HEIC/HEIF تلقائياً؛ تم إرفاق الملف الأصلي كحل احتياطي.',
+          }
+        : {}),
     };
   }
 
-  if (sizeTooLarge) {
+  if (allowRawFallback && isValidRawDataUrl) {
+    return {
+      dataUrl: originalRawDataUrl,
+      name: file.name || 'proof.jpg',
+      type: resolvedMime || (isHeic ? 'image/heic' : 'image/jpeg'),
+      usedRawFallback: true,
+      warning: heicFailed
+        ? 'تعذر تحويل صورة HEIC/HEIF تلقائياً؛ تم إرفاق الملف الأصلي كحل احتياطي بدون تعطيل الإدخال.'
+        : 'تعذر ضغط الصورة تلقائياً؛ تم إرفاق الملف الأصلي كحل احتياطي بدون تعطيل الإدخال.',
+    };
+  }
+
+  if (attempt.sizeTooLarge) {
     throw new Error('حجم صورة الإثبات كبير. اختر صورة أصغر ثم حاول مرة أخرى.');
   }
 
-  if (isHeicLikeFile(file, resolvedMime)) {
+  if (isHeic) {
     throw new Error(
       'تعذر معالجة صورة بصيغة HEIC/HEIF. يرجى اختيار صورة بصيغة JPG أو PNG.'
     );
