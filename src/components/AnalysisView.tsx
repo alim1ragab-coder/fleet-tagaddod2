@@ -492,6 +492,7 @@ export function AnalysisView({
         <div className="flex justify-center pt-0.5">
           <button
             type="button"
+            data-instant-tap="true"
             onClick={handleCalculate}
             className="px-10 py-2.5 text-sm sm:text-base font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] rounded-2xl shadow-sm transition-colors"
           >
@@ -676,6 +677,7 @@ export function AnalysisView({
 
               <button
                 type="button"
+                data-instant-tap="true"
                 onClick={handleRegisterLocationFromModal}
                 className="w-full py-3.5 sm:py-4 px-6 text-base sm:text-lg font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 rounded-2xl shadow-md inline-flex items-center justify-center gap-2.5 transition-colors"
               >

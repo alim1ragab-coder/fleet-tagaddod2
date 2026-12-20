@@ -2230,6 +2230,7 @@ export function DispatchView({
 
                       <button
                         type="button"
+                        data-instant-tap="true"
                         onClick={() => openVehicleModalFromBlock(block)}
                         title={
                           isRegisteredPlate
@@ -2588,6 +2589,7 @@ export function DispatchView({
 
                   <button
                     type="button"
+                    data-instant-tap="true"
                     onClick={() => handleCardShareClick(block, indexNum)}
                     className={`w-full py-2.5 px-4 min-h-[46px] text-sm font-extrabold rounded-xl inline-flex items-center justify-center gap-2 shadow-sm transition-colors active:scale-[0.99] ${
                       block.shared
@@ -2768,6 +2770,7 @@ export function DispatchView({
                     />
                     <button
                       type="button"
+                      data-instant-tap="true"
                       onClick={handleSaveCustomVehicleType}
                       className="px-3 py-2 min-h-[38px] text-xs font-extrabold rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white shrink-0 inline-flex items-center gap-1"
                     >
@@ -2895,6 +2898,7 @@ export function DispatchView({
                 </button>
                 <button
                   type="button"
+                  data-instant-tap="true"
                   onClick={handleSaveNewRegisteredVehicle}
                   className="px-5 py-2.5 min-h-[44px] text-xs sm:text-sm font-extrabold rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white inline-flex items-center gap-1.5"
                 >

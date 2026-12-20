@@ -141,6 +141,30 @@ export function handleFormFocusCapture(e: React.FocusEvent<HTMLElement>) {
   scrollFieldAboveKeyboard(target);
 }
 
+const INSTANT_TAP_SELECTOR = 'button[type="submit"], button[data-instant-tap="true"]';
+const NON_TEXT_INPUT_TYPES = new Set(['file', 'checkbox', 'radio', 'submit', 'button', 'reset', 'hidden']);
+
+function isEditableElement(el: Element | null): el is HTMLElement {
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const type = ((el as HTMLInputElement).type || '').toLowerCase();
+    return !NON_TEXT_INPUT_TYPES.has(type);
+  }
+  return false;
+}
+
+interface PendingInstantTap {
+  button: HTMLButtonElement;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startedAt: number;
+  hadFocusedInput: boolean;
+  moved: boolean;
+}
+
 export function FormAssistProvider({children}: {children: React.ReactNode}) {
   const [activeSession, setActiveSession] = useState<ActiveSuggestionSession | null>(null);
   const [focusedFieldActive, setFocusedFieldActive] = useState(false);
@@ -148,7 +172,13 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
   const [keyboardShrunk, setKeyboardShrunk] = useState(false);
   const clearTimerRef = useRef<number | null>(null);
   const focusOutTimerRef = useRef<number | null>(null);
+  const settleViewportTimerRef = useRef<number | null>(null);
   const pointerDownUntilRef = useRef<number>(0);
+  const pointerActiveRef = useRef(false);
+  const pendingTapRef = useRef<PendingInstantTap | null>(null);
+  const suppressClickRef = useRef<{button: HTMLButtonElement; until: number} | null>(null);
+  const syntheticClickRef = useRef(false);
+  const confirmTimersRef = useRef<WeakMap<HTMLElement, number>>(new WeakMap());
   const focusedRef = useRef(false);
   const baselineHeightRef = useRef<number>(
     typeof window !== 'undefined' ? window.visualViewport?.height || window.innerHeight : 800
@@ -157,7 +187,23 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const updateViewportMetrics = () => {
+    const triggerTapConfirmation = (btn: HTMLButtonElement) => {
+      const prevTimer = confirmTimersRef.current.get(btn);
+      if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer);
+      }
+      btn.removeAttribute('data-tap-confirmed');
+      // Force reflow so rapid re-taps replay the confirmation pulse
+      void btn.offsetWidth;
+      btn.setAttribute('data-tap-confirmed', 'true');
+      const timer = window.setTimeout(() => {
+        btn.removeAttribute('data-tap-confirmed');
+        confirmTimersRef.current.delete(btn);
+      }, 360);
+      confirmTimersRef.current.set(btn, timer);
+    };
+
+    const applyViewportMetrics = () => {
       const vv = window.visualViewport;
       if (!vv) {
         setKeyboardBottomOffset(0);
@@ -179,30 +225,193 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
       setKeyboardShrunk(shrunk);
     };
 
+    const updateViewportMetrics = () => {
+      const holdRemaining = pointerDownUntilRef.current - Date.now();
+      if (pointerActiveRef.current && holdRemaining < -1000) {
+        pointerActiveRef.current = false;
+      }
+      if (pointerActiveRef.current || holdRemaining > 0) {
+        if (settleViewportTimerRef.current !== null) {
+          window.clearTimeout(settleViewportTimerRef.current);
+        }
+        settleViewportTimerRef.current = window.setTimeout(
+          () => {
+            settleViewportTimerRef.current = null;
+            if (!pointerActiveRef.current || Date.now() >= pointerDownUntilRef.current) {
+              pointerActiveRef.current = false;
+              applyViewportMetrics();
+            }
+          },
+          Math.max(120, holdRemaining + 40)
+        );
+        return;
+      }
+      applyViewportMetrics();
+    };
+
+    const scheduleViewportSettle = (delayMs = 160) => {
+      if (settleViewportTimerRef.current !== null) {
+        window.clearTimeout(settleViewportTimerRef.current);
+      }
+      settleViewportTimerRef.current = window.setTimeout(() => {
+        settleViewportTimerRef.current = null;
+        if (!pointerActiveRef.current) {
+          applyViewportMetrics();
+        }
+      }, delayMs);
+    };
+
     const onPointerDown = (ev: PointerEvent) => {
       const target = ev.target as HTMLElement | null;
-      if (target && target.closest('button, a, label, input, select, textarea, [role="button"]')) {
+      if (!target) return;
+
+      const interactive = target.closest('button, a, label, input, select, textarea, [role="button"]');
+      if (interactive) {
         // Hold off blur-driven layout/nav shifts briefly so touch tap/click completes cleanly
-        pointerDownUntilRef.current = Date.now() + 340;
+        pointerDownUntilRef.current = Date.now() + 460;
+        pointerActiveRef.current = true;
+      }
+
+      const btn = target.closest<HTMLButtonElement>(INSTANT_TAP_SELECTOR);
+      if (
+        btn &&
+        !btn.disabled &&
+        btn.getAttribute('aria-disabled') !== 'true' &&
+        (ev.pointerType !== 'mouse' || ev.button === 0)
+      ) {
+        const hadFocusedInput = isEditableElement(document.activeElement);
+        btn.setAttribute('data-tap-pressing', 'true');
+        pendingTapRef.current = {
+          button: btn,
+          pointerId: ev.pointerId,
+          startX: ev.clientX,
+          startY: ev.clientY,
+          startedAt: Date.now(),
+          hadFocusedInput,
+          moved: false,
+        };
+        if (hadFocusedInput) {
+          // Prevent premature input blur that triggers keyboard collapse & swallows first tap
+          ev.preventDefault();
+        }
+      }
+    };
+
+    const onPointerMove = (ev: PointerEvent) => {
+      const pending = pendingTapRef.current;
+      if (!pending || ev.pointerId !== pending.pointerId || pending.moved) return;
+      const dist = Math.hypot(ev.clientX - pending.startX, ev.clientY - pending.startY);
+      if (dist > 16) {
+        pending.moved = true;
+        pending.button.removeAttribute('data-tap-pressing');
+      }
+    };
+
+    const finishPointer = (ev: PointerEvent, cancelled: boolean) => {
+      pointerActiveRef.current = false;
+      const pending = pendingTapRef.current;
+      if (!pending || ev.pointerId !== pending.pointerId) {
+        scheduleViewportSettle(180);
+        return;
+      }
+
+      pending.button.removeAttribute('data-tap-pressing');
+      pendingTapRef.current = null;
+
+      if (!cancelled) {
+        const elapsed = Date.now() - pending.startedAt;
+        const dist = Math.hypot(ev.clientX - pending.startX, ev.clientY - pending.startY);
+        const isValidTap =
+          !pending.moved &&
+          dist <= 16 &&
+          elapsed < 1500 &&
+          pending.button.isConnected &&
+          !pending.button.disabled &&
+          pending.button.getAttribute('aria-disabled') !== 'true';
+
+        if (isValidTap) {
+          const formInvalid =
+            pending.button.type === 'submit' &&
+            pending.button.form !== null &&
+            !pending.button.form.checkValidity();
+
+          if (!formInvalid) {
+            triggerTapConfirmation(pending.button);
+          }
+
+          if (pending.hadFocusedInput) {
+            const prevActive = document.activeElement as HTMLElement | null;
+            suppressClickRef.current = {
+              button: pending.button,
+              until: Date.now() + 550,
+            };
+            syntheticClickRef.current = true;
+            try {
+              pending.button.click();
+            } finally {
+              syntheticClickRef.current = false;
+            }
+            // Hide the mobile keyboard immediately in the same gesture unless validation
+            // kept focus on an invalid field or moved focus to another input.
+            if (
+              !formInvalid &&
+              prevActive &&
+              isEditableElement(prevActive) &&
+              document.activeElement === prevActive
+            ) {
+              prevActive.blur();
+            }
+          }
+        }
+      }
+
+      scheduleViewportSettle(Math.max(140, pointerDownUntilRef.current - Date.now() + 40));
+    };
+
+    const onPointerUp = (ev: PointerEvent) => finishPointer(ev, false);
+    const onPointerCancel = (ev: PointerEvent) => finishPointer(ev, true);
+
+    const onMouseDown = (ev: MouseEvent) => {
+      if (ev.button !== 0) return;
+      const target = ev.target as HTMLElement | null;
+      const btn = target?.closest<HTMLButtonElement>(INSTANT_TAP_SELECTOR);
+      if (
+        btn &&
+        !btn.disabled &&
+        btn.getAttribute('aria-disabled') !== 'true' &&
+        isEditableElement(document.activeElement)
+      ) {
+        // Fallback guard for browsers (e.g. older iOS WebViews) that still blur on mousedown
+        ev.preventDefault();
+      }
+    };
+
+    const onClickCapture = (ev: MouseEvent) => {
+      if (syntheticClickRef.current) return;
+      const sup = suppressClickRef.current;
+      if (!sup) return;
+      if (Date.now() > sup.until) {
+        suppressClickRef.current = null;
+        return;
+      }
+      const target = ev.target as HTMLElement | null;
+      if (target && (target === sup.button || sup.button.contains(target))) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        suppressClickRef.current = null;
       }
     };
 
     const onFocusIn = (ev: FocusEvent) => {
       const el = ev.target as HTMLElement | null;
-      if (!el) return;
-      const tag = el.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
-        const type = tag === 'INPUT' ? (el as HTMLInputElement).type : '';
-        if (!['file', 'checkbox', 'radio', 'submit', 'button'].includes(type)) {
-          if (focusOutTimerRef.current !== null) {
-            window.clearTimeout(focusOutTimerRef.current);
-            focusOutTimerRef.current = null;
-          }
-          focusedRef.current = true;
-          setFocusedFieldActive(true);
-          updateViewportMetrics();
-        }
+      if (!isEditableElement(el)) return;
+      if (focusOutTimerRef.current !== null) {
+        window.clearTimeout(focusOutTimerRef.current);
+        focusOutTimerRef.current = null;
       }
+      focusedRef.current = true;
+      setFocusedFieldActive(true);
+      applyViewportMetrics();
     };
 
     const onFocusOut = () => {
@@ -211,29 +420,36 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
       }
       const settleCheck = () => {
         const active = document.activeElement as HTMLElement | null;
-        const tag = active?.tagName || '';
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        if (isEditableElement(active)) {
           focusOutTimerRef.current = null;
           return;
         }
         const remainingPointerHold = pointerDownUntilRef.current - Date.now();
-        if (remainingPointerHold > 0) {
-          focusOutTimerRef.current = window.setTimeout(settleCheck, remainingPointerHold + 20);
+        if (pointerActiveRef.current || remainingPointerHold > 0) {
+          focusOutTimerRef.current = window.setTimeout(
+            settleCheck,
+            Math.max(60, remainingPointerHold + 20)
+          );
           return;
         }
         focusedRef.current = false;
         setFocusedFieldActive(false);
-        updateViewportMetrics();
+        applyViewportMetrics();
         focusOutTimerRef.current = null;
       };
       focusOutTimerRef.current = window.setTimeout(settleCheck, 220);
     };
 
-    updateViewportMetrics();
+    applyViewportMetrics();
     window.visualViewport?.addEventListener('resize', updateViewportMetrics);
     window.visualViewport?.addEventListener('scroll', updateViewportMetrics);
     window.addEventListener('resize', updateViewportMetrics);
     document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('pointermove', onPointerMove, true);
+    document.addEventListener('pointerup', onPointerUp, true);
+    document.addEventListener('pointercancel', onPointerCancel, true);
+    document.addEventListener('mousedown', onMouseDown, true);
+    document.addEventListener('click', onClickCapture, true);
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
 
@@ -241,10 +457,22 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
       if (focusOutTimerRef.current !== null) {
         window.clearTimeout(focusOutTimerRef.current);
       }
+      if (settleViewportTimerRef.current !== null) {
+        window.clearTimeout(settleViewportTimerRef.current);
+      }
+      if (pendingTapRef.current) {
+        pendingTapRef.current.button.removeAttribute('data-tap-pressing');
+        pendingTapRef.current = null;
+      }
       window.visualViewport?.removeEventListener('resize', updateViewportMetrics);
       window.visualViewport?.removeEventListener('scroll', updateViewportMetrics);
       window.removeEventListener('resize', updateViewportMetrics);
       document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('pointermove', onPointerMove, true);
+      document.removeEventListener('pointerup', onPointerUp, true);
+      document.removeEventListener('pointercancel', onPointerCancel, true);
+      document.removeEventListener('mousedown', onMouseDown, true);
+      document.removeEventListener('click', onClickCapture, true);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
     };

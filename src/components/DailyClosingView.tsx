@@ -6,6 +6,7 @@ import {
   ClipboardList,
   ExternalLink,
   Eye,
+  Loader2,
   Scale,
   Share2,
   ShieldCheck,
@@ -750,8 +751,12 @@ export function DailyClosingView({
               disabled={busy}
               className="w-full py-4 px-5 text-base font-extrabold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-sm min-h-[52px]"
             >
-              <Share2 className="w-5 h-5" />
-              <span>حفظ ومشاركة</span>
+              {busy ? (
+                <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+              ) : (
+                <Share2 className="w-5 h-5 shrink-0" />
+              )}
+              <span>{busy ? 'جاري الحفظ والمشاركة...' : 'حفظ ومشاركة'}</span>
             </button>
           </div>
         </form>

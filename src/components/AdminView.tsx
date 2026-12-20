@@ -452,6 +452,7 @@ export function AdminView({
                   setBusy(false);
                 }
               }}
+              data-instant-tap="true"
               className="px-5 py-3 text-sm font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl min-h-[48px]"
             >
               حفظ البدل

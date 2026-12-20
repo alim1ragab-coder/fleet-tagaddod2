@@ -76,6 +76,49 @@ input, select, textarea {
   scroll-margin-bottom: 140px;
 }
 
+html {
+  scroll-padding-bottom: max(5.5rem, env(safe-area-inset-bottom));
+}
+
+button, a, [role="button"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@keyframes tapConfirmPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(244, 180, 0, 0.72);
+    transform: scale(0.97);
+  }
+  55% {
+    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.28);
+    transform: scale(1.01);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+    transform: scale(1);
+  }
+}
+
+button[type="submit"]:not(:disabled),
+button[data-instant-tap="true"]:not(:disabled) {
+  transition: transform 90ms ease-out, filter 90ms ease-out, box-shadow 140ms ease-out, background-color 150ms ease;
+}
+
+button[type="submit"]:not(:disabled):active,
+button[type="submit"]:not(:disabled)[data-tap-pressing="true"],
+button[data-instant-tap="true"]:not(:disabled):active,
+button[data-instant-tap="true"]:not(:disabled)[data-tap-pressing="true"] {
+  transform: scale(0.965);
+  filter: brightness(0.9);
+  box-shadow: 0 0 0 3px rgba(244, 180, 0, 0.6);
+}
+
+button[type="submit"][data-tap-confirmed="true"],
+button[data-instant-tap="true"][data-tap-confirmed="true"] {
+  animation: tapConfirmPulse 340ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
