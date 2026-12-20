@@ -978,7 +978,6 @@ export function DispatchView({
       if (
         !norm ||
         normalizedClientsSet.has(norm) ||
-        normalizedRepsSet.has(norm) ||
         normalizedPlacesSet.has(norm)
       ) {
         return;
@@ -1016,7 +1015,6 @@ export function DispatchView({
     savedVehicles,
     mergedHistory,
     normalizedClientsSet,
-    normalizedRepsSet,
     normalizedPlacesSet,
   ]);
 
@@ -1259,7 +1257,6 @@ export function DispatchView({
       dName.length < 2 ||
       !norm ||
       normalizedClientsSet.has(norm) ||
-      normalizedRepsSet.has(norm) ||
       normalizedPlacesSet.has(norm)
     ) {
       return;
