@@ -137,23 +137,375 @@ button, a, [role="button"] {
   }
 }
 
-button[type="submit"]:not(:disabled),
-button[data-instant-tap="true"]:not(:disabled) {
-  transition: transform 90ms ease-out, filter 90ms ease-out, box-shadow 140ms ease-out, background-color 150ms ease;
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+a[href],
+label.cursor-pointer {
+  transition-property: transform, background-color, border-color, color, box-shadow, opacity, filter;
+  transition-duration: 500ms, 180ms, 180ms, 180ms, 220ms, 180ms, 160ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1), ease, ease, ease, ease, ease, ease;
+}
+
+button:not(:disabled):active,
+button:not(:disabled)[data-tap-pressing="true"],
+[role="button"]:not([aria-disabled="true"]):active,
+a[href]:active,
+label.cursor-pointer:active {
+  scale: 1 !important;
+  transform: translateY(1.5px) scale(0.965) !important;
+  transition-duration: 85ms, 85ms, 85ms, 85ms, 85ms, 85ms, 85ms !important;
+  transition-timing-function: ease-out !important;
 }
 
 button[type="submit"]:not(:disabled):active,
 button[type="submit"]:not(:disabled)[data-tap-pressing="true"],
 button[data-instant-tap="true"]:not(:disabled):active,
 button[data-instant-tap="true"]:not(:disabled)[data-tap-pressing="true"] {
-  transform: scale(0.965);
-  filter: brightness(0.9);
+  scale: 1 !important;
+  transform: translateY(1.5px) scale(0.965) !important;
+  filter: brightness(0.92);
   box-shadow: 0 0 0 3px rgba(244, 180, 0, 0.6);
 }
 
 button[type="submit"][data-tap-confirmed="true"],
 button[data-instant-tap="true"][data-tap-confirmed="true"] {
   animation: tapConfirmPulse 340ms ease-out;
+}
+
+/* Warm, clean Light Mode polish (Dark mode stays completely untouched) */
+html:not(.dark) body {
+  background-color: #f7f3ee;
+  color: #1e1a18;
+}
+
+/* Soft elevated white cards with a subtle warm edge and gentle shadow */
+html:not(.dark) main :is(section, article, form, div).bg-white:is(
+  [class*="rounded-2xl"],
+  [class*="rounded-3xl"],
+  [class*="rounded-[22px]"],
+  [class*="rounded-[24px]"]
+) {
+  border-color: #e6ddd2;
+  box-shadow:
+    0 1px 2px rgba(64, 34, 24, 0.04),
+    0 6px 18px -8px rgba(64, 34, 24, 0.08);
+}
+
+/* Screen and card headings in brand burgundy (preserves white and status-colored headings) */
+html:not(.dark) main :is(h1, h2, h3):is(
+  [class*="text-[#1E1A18]"],
+  [class*="text-[#1E171A]"]
+) {
+  color: #6b102e;
+}
+
+/* Slightly darker warm muted grays for comfortable daylight readability */
+html:not(.dark) main :is(
+  [class*="text-[#5B524C]"],
+  [class*="text-[#6B635E]"],
+  [class*="text-[#7A726C]"],
+  [class*="text-[#8A8480]"],
+  [class*="text-[#8E8287]"],
+  .text-neutral-500,
+  .text-neutral-600,
+  .text-gray-500,
+  .text-gray-600,
+  .text-stone-500
+) {
+  color: #4a423c;
+}
+
+/* Calmer light-tinted utility buttons with rich dark ink/icons (leaves red destructive confirm buttons clear) */
+html:not(.dark) main button:is(.bg-emerald-600, .bg-emerald-700):not(:disabled) {
+  background-color: #ecf8f2;
+  color: #065f46;
+  border: 1px solid #9fd9bf;
+  box-shadow: 0 1px 3px rgba(6, 95, 70, 0.1);
+}
+html:not(.dark) main button:is(.bg-emerald-600, .bg-emerald-700):not(:disabled):hover {
+  background-color: #d8f2e5;
+}
+
+html:not(.dark) main button:is(.bg-teal-600, .bg-teal-700):not(:disabled) {
+  background-color: #eaf8f6;
+  color: #115e59;
+  border: 1px solid #94dad2;
+  box-shadow: 0 1px 3px rgba(17, 94, 89, 0.1);
+}
+html:not(.dark) main button:is(.bg-teal-600, .bg-teal-700):not(:disabled):hover {
+  background-color: #d4f1ed;
+}
+
+html:not(.dark) main button:is(.bg-sky-600, .bg-sky-700):not(:disabled),
+html:not(.dark) main button:is(.bg-indigo-600, .bg-indigo-700):not(:disabled) {
+  background-color: #eef5ff;
+  color: #1e40af;
+  border: 1px solid #b6cef8;
+  box-shadow: 0 1px 3px rgba(30, 64, 175, 0.1);
+}
+html:not(.dark) main button:is(.bg-sky-600, .bg-sky-700):not(:disabled):hover,
+html:not(.dark) main button:is(.bg-indigo-600, .bg-indigo-700):not(:disabled):hover {
+  background-color: #dceafe;
+}
+
+html:not(.dark) main :is(button, label):is(.bg-violet-600, .bg-violet-700) {
+  background-color: #f4f0ff;
+  color: #5b21b6;
+  border: 1px solid #cfc2f7;
+  box-shadow: 0 1px 3px rgba(91, 33, 182, 0.1);
+}
+html:not(.dark) main :is(button, label):is(.bg-violet-600, .bg-violet-700):hover {
+  background-color: #e8e0ff;
+}
+
+/* Eye-Comfort Dark Mode — Unified Deep Olive / Sage palette (zero black, zero neon borders) */
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #1e241e;
+  color: #eef0e8;
+}
+
+/* Primary page canvas & ultra-dark base surfaces */
+html.dark :is(
+  [class*="dark:bg-[#0D0A0B]"],
+  [class*="dark:bg-[#110D0F]"],
+  [class*="dark:bg-[#142430]"],
+  [class*="dark:bg-[#1E241E]"]
+) {
+  background-color: #1e241e;
+}
+
+/* Solid opaque top header matching page background (stops scrolled text bleed-through) */
+html.dark header[class*="dark:bg-"] {
+  background-color: #1e241e;
+  border-color: #3d4a3a;
+}
+
+/* Harmonized sidebar & mobile bottom navigation in dark mode */
+html.dark aside {
+  background-image: linear-gradient(to bottom, #1b211b, #161b16);
+  border-color: #354132;
+}
+
+html.dark nav.fixed.bottom-0 {
+  background-image: linear-gradient(to top, #171d17, #222b21);
+  border-top-color: #495a45;
+  box-shadow: 0 -8px 28px rgba(12, 16, 12, 0.45);
+}
+
+/* Home button & dark magenta pills harmonized to soft olive-sage accent */
+html.dark header button[class*="from-[#6b102e]"] {
+  background-image: linear-gradient(to left, #344431, #41553d);
+  border-color: #627b5c;
+  color: #f2f4ec;
+}
+
+/* Primary cards, panels, modals & dark tinted boxes */
+html.dark :is(
+  [class*="dark:bg-[#161214]"],
+  [class*="dark:bg-[#141012]"],
+  [class*="dark:bg-[#171315]"],
+  [class*="dark:bg-[#181215]"],
+  [class*="dark:bg-[#191417]"],
+  [class*="dark:bg-[#171418]"],
+  [class*="dark:bg-[#16141A]"],
+  [class*="dark:bg-[#191612]"],
+  [class*="dark:bg-[#141918]"],
+  [class*="dark:bg-[#13171D]"],
+  [class*="dark:bg-[#1D1719]"],
+  [class*="dark:bg-[#1D1518]"],
+  [class*="dark:bg-[#1E1912]"],
+  [class*="dark:bg-[#151A22]"],
+  [class*="dark:bg-[#121D1B]"],
+  [class*="dark:bg-[#101C17]"],
+  [class*="dark:bg-[#111922]"],
+  [class*="dark:bg-[#121D18]"],
+  [class*="dark:bg-[#140F1C]"],
+  [class*="dark:bg-[#17161B]"],
+  [class*="dark:bg-[#191518]"],
+  [class*="dark:bg-[#1A1316]"],
+  [class*="dark:bg-[#1A1417]"],
+  [class*="dark:bg-[#1F1116]"],
+  [class*="dark:bg-[#201116]"],
+  [class*="dark:bg-[#231018]"],
+  [class*="dark:bg-[#231D20]"],
+  [class*="dark:bg-[#251C0F]"],
+  [class*="dark:bg-emerald-950"],
+  [class*="dark:bg-teal-950"],
+  [class*="dark:bg-sky-950"],
+  [class*="dark:bg-blue-950"],
+  [class*="dark:bg-indigo-950"],
+  [class*="dark:bg-violet-950"],
+  [class*="dark:bg-amber-950"],
+  [class*="dark:bg-red-950"]
+) {
+  background-color: #262e25;
+}
+
+/* Subtle tinted variants for genuine status alerts so they still read clearly */
+html.dark [class*="dark:bg-red-950"] {
+  background-color: #332926;
+}
+html.dark [class*="dark:bg-emerald-950"] {
+  background-color: #22362b;
+}
+html.dark [class*="dark:bg-amber-950"] {
+  background-color: #343425;
+}
+
+/* Inputs, nested items, suggestion chips & secondary blocks */
+html.dark :is(
+  [class*="dark:bg-[#1E191B]"],
+  [class*="dark:bg-[#231B1F]"],
+  [class*="dark:bg-[#261F23]"],
+  [class*="dark:bg-[#251E22]"],
+  [class*="dark:bg-[#2A2226]"],
+  [class*="dark:bg-[#2E262A]"],
+  [class*="dark:bg-[#2C2428]"]
+) {
+  background-color: #2f392d;
+}
+
+/* Active/selected pills & soft accent washes */
+html.dark :is(
+  [class*="dark:bg-[#2C141E]"],
+  [class*="dark:bg-[#2A141D]"],
+  [class*="dark:bg-[#2E1420]"],
+  [class*="dark:bg-[#241118]"],
+  [class*="dark:bg-[#311323]"],
+  [class*="dark:bg-[#3D252D]"],
+  [class*="dark:bg-[#6b102e]"]
+) {
+  background-color: #384435;
+}
+
+/* Calm unified borders — eliminates ALL screaming neon cyan/green/purple/pink/red borders */
+html.dark :is(
+  [class*="dark:border-[#2C2428]"],
+  [class*="dark:border-[#30262A]"],
+  [class*="dark:border-[#261F23]"],
+  [class*="dark:border-[#312A2E]"],
+  [class*="dark:border-[#31282C]"],
+  [class*="dark:border-[#342A2E]"],
+  [class*="dark:border-[#3A3035]"],
+  [class*="dark:border-[#3D252D]"],
+  [class*="dark:border-[#4A3F45]"],
+  [class*="dark:border-[#2A2226]"],
+  [class*="dark:border-[#4D1E2F]"],
+  [class*="dark:border-[#632940]"],
+  [class*="dark:border-[#6A283F]"],
+  [class*="dark:border-[#772641]"],
+  [class*="dark:border-[#7A2742]"],
+  [class*="dark:border-[#881337]"],
+  [class*="dark:border-[#9B1D42]"],
+  [class*="dark:border-[#6b102e]"],
+  [class*="dark:border-sky-"],
+  [class*="dark:border-cyan-"],
+  [class*="dark:border-blue-"],
+  [class*="dark:border-indigo-"],
+  [class*="dark:border-violet-"],
+  [class*="dark:border-purple-"],
+  [class*="dark:border-rose-"],
+  [class*="dark:border-pink-"],
+  [class*="dark:border-emerald-"],
+  [class*="dark:border-teal-"],
+  [class*="dark:border-orange-"],
+  [class*="dark:border-amber-"]
+) {
+  border-color: #3d4a3a;
+}
+
+/* Comfortable inputs in dark mode */
+html.dark :is(input, select, textarea) {
+  background-color: #2b3429;
+  border-color: #495946;
+  color: #eef0e8;
+}
+html.dark :is(input, select, textarea)::placeholder {
+  color: #8e9a87;
+}
+
+/* Calm forest-olive green for primary emerald save/share buttons in dark mode */
+html.dark main button:is(.bg-emerald-600, .bg-emerald-700):not(:disabled) {
+  background-color: #2e6f52;
+  border-color: #4a9170;
+  color: #f3f9f5;
+}
+html.dark main button:is(.bg-emerald-600, .bg-emerald-700):not(:disabled):hover {
+  background-color: #36805f;
+}
+
+/* Soft calm sage-olive photo-pick / secondary burgundy action buttons in dark mode */
+html.dark main button:is(.bg-\[\#6b102e\], .bg-\[\#7D0F2E\], .bg-\[\#881337\]):not(:disabled) {
+  background-color: #3f523c;
+  border-color: #5e7559;
+  color: #f1f4ed;
+}
+
+/* Calm home command & service tiles */
+html.dark main button[class*="rounded-[22px]"] {
+  background-color: #262e25;
+  border-color: #3d4a3a;
+}
+html.dark main button[class*="rounded-[22px]"] > div:last-child {
+  background-color: #262e25;
+  border-color: #354132;
+}
+html.dark main section > div[class*="bg-gradient-to-"] {
+  background-image: linear-gradient(135deg, #273126, #313d2f);
+  border-color: #3d4a3a;
+}
+
+/* Soft warm parchment typography */
+html.dark :is(
+  [class*="dark:text-[#F5F2F0]"],
+  [class*="dark:text-[#F7F3F5]"],
+  [class*="dark:text-[#EFE9EC]"]
+) {
+  color: #eef0e8;
+}
+
+html.dark :is(
+  [class*="dark:text-[#D0C7BF]"],
+  [class*="dark:text-[#DBD2CA]"],
+  [class*="dark:text-[#D5CCC4]"],
+  [class*="dark:text-[#C5BBB4]"],
+  [class*="dark:text-[#CBC3BC]"],
+  [class*="dark:text-[#C8C0B8]"],
+  [class*="dark:text-[#C0B2B8]"],
+  [class*="dark:text-[#C9BFC4]"],
+  [class*="dark:text-[#D2C8CC]"]
+) {
+  color: #bac2b2;
+}
+
+/* Soft warm sand-gold instead of bright glowing yellow */
+html.dark :is(.dark\:text-amber-300, .dark\:text-amber-400) {
+  color: #dfc484;
+}
+
+/* Subtle active ring on bottom navigation tab */
+html.dark nav.fixed.bottom-0 button[class*="ring-amber"] {
+  background-color: rgba(223, 196, 132, 0.14);
+  --tw-ring-color: rgba(223, 196, 132, 0.5);
+  color: #dfc484;
+}
+
+/* Keep the 3 header circular badge button borders soft & recognizable in dark mode */
+html.dark header button[aria-label="تحديث"] {
+  background-color: #1e352b;
+  border-color: #3f7a5f;
+}
+html.dark header button[aria-label*="الوضع"] {
+  background-color: #2f332b;
+  border-color: #66735b;
+}
+html.dark header button:is([aria-label="حسابي"], [aria-label="دخول"]) {
+  background-color: #24333a;
+  border-color: #496b7a;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -13,7 +13,6 @@ import {
   ClientGpsIcon,
   DailyClosingIcon,
   DispatchSendIcon,
-  FleetAdminIcon,
   OilBeakerIcon,
   RouteAllowanceIcon,
   SettlementWalletIcon,
@@ -74,26 +73,20 @@ export function HomeLauncherView({
       {/* Seamless Integrated TAGADDOD Hero Canvas */}
       <section className="relative rounded-[28px] overflow-hidden bg-gradient-to-bl from-[#162146] via-[#3A112D] to-[#6b102e] text-white shadow-lg">
         {!heroError && (
-          <div className="relative md:absolute md:inset-y-0 md:end-0 md:w-[54%] h-48 sm:h-56 md:h-full overflow-hidden pointer-events-none select-none">
+          <div className="relative md:absolute md:inset-y-0 md:end-0 md:w-[60%] h-52 sm:h-60 md:h-full overflow-hidden pointer-events-none select-none">
             <img
               src={HERO_TAGADDOD_IMG}
               alt="TAGADDOD Fleet"
               referrerPolicy="no-referrer"
               onError={() => setHeroError(true)}
-              className="w-full h-full object-cover object-center scale-[1.04] opacity-95"
-              style={{
-                maskImage:
-                  'linear-gradient(to bottom, rgba(0,0,0,0.96) 58%, rgba(0,0,0,0) 100%)',
-                WebkitMaskImage:
-                  'linear-gradient(to bottom, rgba(0,0,0,0.96) 58%, rgba(0,0,0,0) 100%)',
-              }}
+              className="w-full h-full object-cover object-center opacity-100"
             />
-            <div className="hidden md:block absolute inset-0 bg-gradient-to-r from-[#3A112D] via-[#3A112D]/40 to-transparent rtl:bg-gradient-to-l" />
-            <div className="md:hidden absolute inset-0 bg-gradient-to-t from-[#3A112D] via-[#3A112D]/30 to-transparent" />
+            <div className="hidden md:block absolute inset-y-0 start-0 w-2/5 bg-gradient-to-r from-transparent to-[#3A112D]/95" />
+            <div className="md:hidden absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#3A112D]/85 to-transparent" />
           </div>
         )}
 
-        <div className="relative z-10 px-5 pb-6 pt-3 md:py-7 md:px-8 md:w-[58%] space-y-4">
+        <div className="relative z-10 px-5 pb-6 pt-4 md:py-7 md:px-8 md:w-[56%] space-y-4 bg-gradient-to-t from-[#3A112D]/95 via-[#3A112D]/90 to-[#3A112D]/70 md:bg-none">
           <div className="min-w-0 space-y-0.5">
             <span
               dir="ltr"
@@ -155,12 +148,6 @@ export function HomeLauncherView({
           </div>
         )}
       </section>
-
-      <div className="px-1 -mt-3 flex items-center justify-end">
-        <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF] font-mono-tabular">
-          آخر تحديث: {lastUpdate || 'لم يتزامن بعد'}
-        </span>
-      </div>
 
       {/* Offline Queue Sync Alert (Shown only when pending offline records exist) */}
       {user && hasOfflineQueue && (
@@ -274,22 +261,14 @@ export function HomeLauncherView({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 gap-3.5">
             <WideCommandTile
               title="تحرك السيارات (جروب الواتساب)"
               subtitle="تجهيز، حفظ ومنع تكرار خطوط سير السيارات والسائقين"
               icon={<DispatchSendIcon className="w-6 h-6" />}
               cardStyle="bg-gradient-to-br from-[#ECFDF5] via-[#F7FEFA] to-[#D1FAE5] border-[#7BD8AF] hover:border-emerald-600 dark:from-[#0E241A] dark:via-[#111B16] dark:to-[#132E21] dark:border-emerald-700/70"
-              iconTone="bg-emerald-600 text-white shadow-xs"
+              iconTone="bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-600 dark:text-white dark:border-transparent shadow-xs"
               onClick={() => onOpenTab('dispatchTab')}
-            />
-            <WideCommandTile
-              title="إدارة النظام"
-              subtitle="مؤشرات الأداء، الحسابات، البدل والنسخ الاحتياطي"
-              icon={<FleetAdminIcon className="w-6 h-6" />}
-              cardStyle="bg-gradient-to-br from-[#FDF2F6] via-[#FFF9FB] to-[#FADCE8] border-[#DF9BB3] hover:border-[#6b102e] dark:from-[#261119] dark:via-[#1A1014] dark:to-[#2E131F] dark:border-[#7A2742]"
-              iconTone="bg-[#6b102e] text-amber-300 shadow-xs"
-              onClick={() => onOpenTab('adminTab')}
             />
           </div>
         </section>
@@ -452,7 +431,7 @@ function WideCommandTile({
           <h3 className="text-sm sm:text-base font-extrabold text-[#1E171A] dark:text-[#F7F3F5] group-hover:text-[#6b102e] dark:group-hover:text-amber-300 transition-colors truncate">
             {title}
           </h3>
-          <p className="text-xs text-[#5B524C] dark:text-[#C0B2B8] line-clamp-1">
+          <p className="text-xs text-[#4A423C] dark:text-[#C0B2B8] line-clamp-1">
             {subtitle}
           </p>
         </div>
