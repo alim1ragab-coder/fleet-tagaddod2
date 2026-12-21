@@ -653,10 +653,10 @@ export function RecordsView({
                     <button
                       type="button"
                       onClick={() => setRepSummaryScope('all')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors whitespace-nowrap ${
+                      className={`px-3 py-1.5 rounded-[10px] text-xs transition-colors whitespace-nowrap border bg-transparent ${
                         repSummaryScope === 'all'
-                          ? 'bg-[#6b102e] dark:bg-[#0E766D] text-white dark:text-[#EEF1F6] shadow-2xs'
-                          : 'text-[#4A423C] dark:text-[#A7EAE3] hover:text-[#1E1A18] dark:hover:text-[#EEF1F6]'
+                          ? 'border-[#4a4d55] dark:border-[#A7EAE3]/65 text-[#1f2937] dark:text-[#EEF1F6] font-semibold'
+                          : 'border-transparent text-[#5b626e] dark:text-[#A7EAE3]/75 font-medium hover:text-[#1f2937] dark:hover:text-[#EEF1F6]'
                       }`}
                     >
                       ملخص الشهر كله
@@ -664,10 +664,10 @@ export function RecordsView({
                     <button
                       type="button"
                       onClick={() => setRepSummaryScope('me')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors whitespace-nowrap ${
+                      className={`px-3 py-1.5 rounded-[10px] text-xs transition-colors whitespace-nowrap border bg-transparent ${
                         repSummaryScope === 'me'
-                          ? 'bg-[#6b102e] dark:bg-[#0E766D] text-white dark:text-[#EEF1F6] shadow-2xs'
-                          : 'text-[#4A423C] dark:text-[#A7EAE3] hover:text-[#1E1A18] dark:hover:text-[#EEF1F6]'
+                          ? 'border-[#4a4d55] dark:border-[#A7EAE3]/65 text-[#1f2937] dark:text-[#EEF1F6] font-semibold'
+                          : 'border-transparent text-[#5b626e] dark:text-[#A7EAE3]/75 font-medium hover:text-[#1f2937] dark:hover:text-[#EEF1F6]'
                       }`}
                     >
                       ملخصك أنت
@@ -940,7 +940,7 @@ export function RecordsView({
           <button
             type="button"
             onClick={() => onChangeSubView('home')}
-            className="px-3.5 py-2 text-xs font-extrabold border-2 border-[#881337] dark:border-amber-400 bg-white dark:bg-[#161214] text-[#6b102e] dark:text-amber-300 rounded-xl inline-flex items-center gap-1.5"
+            className="btn-secondary-app px-4"
           >
             <ArrowRight className="w-4 h-4" />
             <span>كل السجلات</span>
@@ -1071,9 +1071,9 @@ export function RecordsView({
                   setAllTripsCache(null);
                   await onSyncNow();
                 }}
-                className="px-3.5 py-2 text-xs font-extrabold border-2 border-blue-500/60 dark:border-blue-600 bg-[#FAF8F5] dark:bg-[#1E191B] rounded-xl inline-flex items-center gap-1.5"
+                className="btn-secondary-app px-4"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${recordsSyncBusy ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-4 h-4 ${recordsSyncBusy ? 'animate-spin' : ''}`} />
                 <span>تحديث من Google Sheets</span>
               </button>
             </div>
@@ -1131,7 +1131,7 @@ export function RecordsView({
                       setExportBusy(false);
                     }
                   }}
-                  className="px-4 py-3 text-sm font-extrabold text-white bg-emerald-700 hover:bg-emerald-800 border-2 border-emerald-500 disabled:opacity-50 rounded-2xl inline-flex items-center justify-center gap-1.5 min-h-[54px]"
+                  className="btn-secondary-app px-4"
                 >
                   <Download className="w-4 h-4" />
                   <span>{exportBusy ? 'جاري التصدير...' : 'تصدير Excel'}</span>
@@ -1161,7 +1161,7 @@ export function RecordsView({
                     setFromDate('');
                     setToDate('');
                   }}
-                  className="px-2.5 py-1 text-xs font-bold bg-white dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
+                  className="btn-ghost-app"
                 >
                   مسح الفلتر
                 </button>
@@ -1243,7 +1243,7 @@ export function RecordsView({
                           <button
                             type="button"
                             onClick={() => onRemoveQueue(qItem.requestId)}
-                            className="px-2.5 py-1 text-xs font-bold text-red-600 dark:text-[#EEF1F6] inline-flex items-center gap-1"
+                            className="btn-ghost-danger"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>حذف</span>
@@ -1266,7 +1266,7 @@ export function RecordsView({
                                 },
                               });
                             }}
-                            className={`px-2.5 py-1 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg inline-flex items-center gap-1 ${
+                            className={`btn-ghost-danger ${
                               !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
                             }`}
                           >
@@ -1345,7 +1345,7 @@ export function RecordsView({
                                 <button
                                   type="button"
                                   onClick={() => onRemoveQueue(qItem.requestId)}
-                                  className="px-2 py-1 text-xs font-bold text-red-600 dark:text-[#EEF1F6] inline-flex items-center gap-1"
+                                  className="btn-ghost-danger"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                   <span>حذف</span>
@@ -1371,7 +1371,7 @@ export function RecordsView({
                                       },
                                     });
                                   }}
-                                  className={`p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg ${
+                                  className={`btn-icon-ghost-danger ${
                                     !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
                                   }`}
                                   title="حذف الرحلة"
@@ -1395,7 +1395,7 @@ export function RecordsView({
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => onChangeTripPage(currentPage - 1)}
-                  className="px-3 py-1.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg disabled:opacity-40 inline-flex items-center gap-1"
+                  className="btn-secondary-app px-3.5"
                 >
                   <ChevronRight className="w-4 h-4" />
                   <span>السابق</span>
@@ -1407,7 +1407,7 @@ export function RecordsView({
                   type="button"
                   disabled={currentPage >= tripPages}
                   onClick={() => onChangeTripPage(currentPage + 1)}
-                  className="px-3 py-1.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg disabled:opacity-40 inline-flex items-center gap-1"
+                  className="btn-secondary-app px-3.5"
                 >
                   <span>التالي</span>
                   <ChevronLeft className="w-4 h-4" />
@@ -1424,7 +1424,7 @@ export function RecordsView({
           <button
             type="button"
             onClick={() => onChangeSubView('home')}
-            className="px-3.5 py-2 text-xs font-extrabold border-2 border-[#881337] dark:border-amber-400 bg-white dark:bg-[#161214] text-[#6b102e] dark:text-amber-300 rounded-xl inline-flex items-center gap-1.5"
+            className="btn-secondary-app px-4"
           >
             <ArrowRight className="w-4 h-4" />
             <span>كل السجلات</span>
@@ -1449,9 +1449,9 @@ export function RecordsView({
                   setAllExtraCache(null);
                   await onSyncNow();
                 }}
-                className="px-3.5 py-2 text-xs font-extrabold border-2 border-amber-500/60 dark:border-amber-500 bg-[#FAF8F5] dark:bg-[#1E191B] rounded-xl inline-flex items-center gap-1.5"
+                className="btn-secondary-app px-4"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${recordsSyncBusy ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-4 h-4 ${recordsSyncBusy ? 'animate-spin' : ''}`} />
                 <span>تحديث من Google Sheets</span>
               </button>
             </div>
@@ -1509,7 +1509,7 @@ export function RecordsView({
                       setExportBusy(false);
                     }
                   }}
-                  className="px-4 py-3 text-sm font-extrabold text-white bg-emerald-700 hover:bg-emerald-800 border-2 border-emerald-500 disabled:opacity-50 rounded-2xl inline-flex items-center justify-center gap-1.5 min-h-[54px]"
+                  className="btn-secondary-app px-4"
                 >
                   <Download className="w-4 h-4" />
                   <span>{exportBusy ? 'جاري التصدير...' : 'تصدير Excel'}</span>
@@ -1538,7 +1538,7 @@ export function RecordsView({
                     setExtraFromDate('');
                     setExtraToDate('');
                   }}
-                  className="px-2.5 py-1 text-xs font-bold bg-white dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
+                  className="btn-ghost-app"
                 >
                   مسح الفلتر
                 </button>
@@ -1553,14 +1553,14 @@ export function RecordsView({
                 <button
                   type="button"
                   onClick={() => onBulkReviewExtra('approved')}
-                  className="px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+                  className="btn-secondary-app px-4"
                 >
                   قبول كل الأيام المعلّقة
                 </button>
                 <button
                   type="button"
                   onClick={() => onBulkReviewExtra('rejected')}
-                  className="px-3 py-1.5 text-xs font-bold text-red-700 bg-red-100 hover:bg-red-200 rounded-lg"
+                  className="btn-secondary-danger px-4"
                 >
                   رفض كل الأيام المعلّقة
                 </button>
@@ -1568,7 +1568,7 @@ export function RecordsView({
                   <button
                     type="button"
                     onClick={onRetryFailedExtraReviews}
-                    className="px-3 py-1.5 text-xs font-bold border border-[#DDD4CA] rounded-lg"
+                    className="btn-secondary-app px-4"
                   >
                     إعادة إرسال القرارات المتعذرة
                   </button>
@@ -1659,7 +1659,7 @@ export function RecordsView({
                             <button
                               type="button"
                               onClick={() => onRemoveQueue(reviewQueueItem.requestId)}
-                              className="text-xs text-red-600 underline"
+                              className="btn-ghost-danger"
                             >
                               إلغاء
                             </button>
@@ -1668,7 +1668,7 @@ export function RecordsView({
                             item.status === 'pending' &&
                             !reviewQueueItem &&
                             !item.isLocalQueue && (
-                              <div className="inline-flex items-center gap-1">
+                              <div className="inline-flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1687,7 +1687,7 @@ export function RecordsView({
                                       },
                                     });
                                   }}
-                                  className={`px-2 py-1 text-xs font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 rounded-lg inline-flex items-center gap-1 ${
+                                  className={`btn-secondary-app h-[34px] min-h-[34px] px-2.5 text-xs ${
                                     !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
                                   }`}
                                 >
@@ -1711,7 +1711,7 @@ export function RecordsView({
                                       },
                                     });
                                   }}
-                                  className={`px-2 py-1 text-xs font-bold text-red-700 bg-red-100 hover:bg-red-200 rounded-lg inline-flex items-center gap-1 ${
+                                  className={`btn-secondary-danger h-[34px] min-h-[34px] px-2.5 text-xs ${
                                     !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
                                   }`}
                                 >
@@ -1742,7 +1742,7 @@ export function RecordsView({
                               <button
                                 type="button"
                                 onClick={() => onRemoveQueue(qItem.requestId)}
-                                className="px-2 py-1 text-xs font-bold text-red-600 dark:text-[#EEF1F6] inline-flex items-center gap-1"
+                                className="btn-ghost-danger"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                                 <span>حذف</span>
@@ -1767,7 +1767,7 @@ export function RecordsView({
                                   },
                                 });
                               }}
-                              className={`p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg disabled:opacity-40 ${
+                              className={`btn-icon-ghost-danger disabled:opacity-40 ${
                                 !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
                               }`}
                               title="حذف"
@@ -1862,13 +1862,13 @@ export function RecordsView({
                                 <button
                                   type="button"
                                   onClick={() => onRemoveQueue(reviewQueueItem.requestId)}
-                                  className="text-xs text-red-600 underline"
+                                  className="btn-ghost-danger"
                                 >
                                   إلغاء
                                 </button>
                               )}
                               {isAdmin && item.status === 'pending' && !reviewQueueItem && !item.isLocalQueue && (
-                                <div className="inline-flex items-center gap-1">
+                                <div className="inline-flex items-center gap-1.5">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -1887,12 +1887,12 @@ export function RecordsView({
                                         },
                                       });
                                     }}
-                                    className={`p-1 text-emerald-700 bg-emerald-100 hover:bg-emerald-200 rounded ${
+                                    className={`btn-icon-ghost ${
                                       !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
                                     }`}
                                     title="قبول"
                                   >
-                                    <Check className="w-3.5 h-3.5" />
+                                    <Check className="w-4 h-4" />
                                   </button>
                                   <button
                                     type="button"
@@ -1911,12 +1911,12 @@ export function RecordsView({
                                         },
                                       });
                                     }}
-                                    className={`p-1 text-red-700 bg-red-100 hover:bg-red-200 rounded ${
+                                    className={`btn-icon-ghost-danger ${
                                       !recordsSyncReady && !recordsSyncBusy ? 'opacity-50' : ''
                                     }`}
                                     title="رفض"
                                   >
-                                    <X className="w-3.5 h-3.5" />
+                                    <X className="w-4 h-4" />
                                   </button>
                                 </div>
                               )}
@@ -1944,7 +1944,7 @@ export function RecordsView({
                                 <button
                                   type="button"
                                   onClick={() => onRemoveQueue(qItem.requestId)}
-                                  className="px-2 py-1 text-xs font-bold text-red-600 dark:text-[#EEF1F6] inline-flex items-center gap-1"
+                                  className="btn-ghost-danger"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                   <span>حذف</span>
@@ -1969,7 +1969,7 @@ export function RecordsView({
                                     },
                                   });
                                 }}
-                                className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg disabled:opacity-40"
+                                className="btn-icon-ghost-danger disabled:opacity-40"
                                 title="حذف"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -1990,7 +1990,7 @@ export function RecordsView({
                   type="button"
                   disabled={extraCurrentPage <= 1}
                   onClick={() => onChangeExtraPage(extraCurrentPage - 1)}
-                  className="px-3 py-1.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg disabled:opacity-40 inline-flex items-center gap-1"
+                  className="btn-secondary-app px-3.5"
                 >
                   <ChevronRight className="w-4 h-4" />
                   <span>السابق</span>
@@ -2002,7 +2002,7 @@ export function RecordsView({
                   type="button"
                   disabled={extraCurrentPage >= extraPages}
                   onClick={() => onChangeExtraPage(extraCurrentPage + 1)}
-                  className="px-3 py-1.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg disabled:opacity-40 inline-flex items-center gap-1"
+                  className="btn-secondary-app px-3.5"
                 >
                   <span>التالي</span>
                   <ChevronLeft className="w-4 h-4" />
@@ -2058,9 +2058,9 @@ export function RecordsView({
             <button
               type="button"
               onClick={onSyncNow}
-              className="px-3.5 py-1.5 text-xs font-extrabold text-white bg-red-600 hover:bg-red-700 rounded-xl inline-flex items-center gap-1.5 shadow-xs shrink-0 transition-colors"
+              className="btn-secondary-danger px-4 shrink-0"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-4 h-4" />
               <span>إعادة المحاولة</span>
             </button>
           )}

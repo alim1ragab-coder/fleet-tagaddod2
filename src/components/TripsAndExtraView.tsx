@@ -396,7 +396,7 @@ export function TripFormView({
           <button
             type="submit"
             disabled={busy}
-            className="w-full py-4 px-6 min-h-[52px] text-base font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl transition-colors shadow-sm"
+            className="btn-primary-app w-full"
           >
             {busy ? 'جاري حفظ الرحلة...' : 'حفظ بدل السفر'}
           </button>
@@ -667,7 +667,7 @@ export function ExtraDayFormView({
               type="file"
               accept="image/*"
               onChange={(e) => setProofFile(e.target.files?.[0])}
-              className="text-sm w-full file:me-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-[#6b102e] file:text-white file:text-xs file:font-extrabold"
+              className="text-sm w-full file:me-3 file:py-2 file:px-4 file:rounded-[14px] file:border-[1.5px] file:border-[#891336] dark:file:border-[#0E766D] file:bg-transparent file:text-[#891336] dark:file:text-[#A7EAE3] file:text-xs file:font-extrabold"
             />
           </label>
         </div>
@@ -676,7 +676,7 @@ export function ExtraDayFormView({
           <button
             type="submit"
             disabled={busy}
-            className="w-full py-4 px-6 min-h-[52px] text-base font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl transition-colors shadow-sm"
+            className="btn-primary-app w-full"
           >
             {busy ? 'جاري تجهيز اليوم الإضافي...' : 'حفظ اليوم الإضافي'}
           </button>

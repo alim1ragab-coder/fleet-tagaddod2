@@ -1,9 +1,8 @@
 import {useEffect, useRef, useState} from 'react';
-import {AlertCircle, MapPin, Plus, RotateCcw, Share2, X} from 'lucide-react';
+import {AlertCircle, MapPin, RotateCcw, Share2, X} from 'lucide-react';
 import {LabSampleResult} from '../types';
-import {normalizeArabicText} from '../utils/arabicNormalize';
 import {generateAndShareAnalysisImage} from '../utils/canvasShare';
-import {rankFieldSuggestions, recordFieldSuggestion} from '../utils/suggestionStore';
+import {recordFieldSuggestion} from '../utils/suggestionStore';
 import {SmartSuggestionInput} from './FormAssist';
 
 const ANALYSIS_DRAFT_STORAGE_KEY = 'tagaddod_analysis_draft_v1';
@@ -162,33 +161,7 @@ export function AnalysisView({
   const [shareBusy, setShareBusy] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [missingLocationClient, setMissingLocationClient] = useState('');
-  const [addingNewClient, setAddingNewClient] = useState(false);
-  const [newClientDraft, setNewClientDraft] = useState('');
   const bgRegisteringClientsRef = useRef<Set<string>>(new Set());
-
-  const handleSaveNewClient = () => {
-    const clean = newClientDraft.replace(/\s+/g, ' ').trim();
-    if (!clean) {
-      onToast('اكتب اسم العميل الجديد أولًا.', 'warning');
-      return;
-    }
-    const norm = normalizeArabicText(clean);
-    const localAnalysisClients = rankFieldSuggestions('analysis:client', savedClients).map(
-      (item) => item.label
-    );
-    const existing = localAnalysisClients.find((c) => normalizeArabicText(c) === norm);
-    const finalName = existing || clean;
-    if (!existing) {
-      recordFieldSuggestion('analysis:client', clean);
-      onAddClient?.(clean);
-      onToast(`تمت إضافة «${clean}» لقائمة عملاء التحليل.`, 'success');
-    } else {
-      onToast(`العميل «${existing}» موجود بالفعل، تم اختياره.`, 'info');
-    }
-    updateDraftField('clientName', finalName);
-    setNewClientDraft('');
-    setAddingNewClient(false);
-  };
 
   useEffect(() => {
     if (!missingLocationClient) return;
@@ -521,9 +494,9 @@ export function AnalysisView({
           <button
             type="button"
             onClick={() => setConfirmClearOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs sm:text-sm font-extrabold text-[#891336] dark:text-[#A7EAE3] bg-[#FFFFFF] dark:bg-[#204349] hover:bg-[#F9FAFC] dark:hover:bg-[#1C3B40] border border-[#D1D4DB] dark:border-[#0C9488] rounded-xl shadow-xs transition-colors active:scale-[0.98]"
+            className="btn-ghost-app"
           >
-            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            <RotateCcw className="w-4 h-4 shrink-0" />
             <span>تفريغ الحقول</span>
           </button>
         </div>
@@ -531,35 +504,9 @@ export function AnalysisView({
         {/* Stacked Top Fields: اسم العميل + نوع العربية + الأحماض (%) */}
         <div className="space-y-3">
           <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1D242E] dark:text-[#A7EAE3]">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="analysisClientInput" className="block text-[#1D242E] dark:text-[#A7EAE3]">
-                اسم العميل
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  const nextOpen = !addingNewClient;
-                  setAddingNewClient(nextOpen);
-                  if (nextOpen) {
-                    const currentTrimmed = clientName.trim();
-                    const localAnalysisClients = rankFieldSuggestions(
-                      'analysis:client',
-                      savedClients
-                    ).map((item) => item.label);
-                    const alreadyExists =
-                      currentTrimmed &&
-                      localAnalysisClients.some(
-                        (c) => normalizeArabicText(c) === normalizeArabicText(currentTrimmed)
-                      );
-                    setNewClientDraft(alreadyExists ? '' : currentTrimmed);
-                  }
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-extrabold text-[#891336] dark:text-[#A7EAE3] bg-[#FFFFFF] dark:bg-[#204349] hover:bg-[#F9FAFC] dark:hover:bg-[#1C3B40] border border-[#D1D4DB] dark:border-[#0C9488] rounded-lg transition-colors"
-              >
-                <Plus className="w-3 h-3 shrink-0" />
-                <span>عميل جديد</span>
-              </button>
-            </div>
+            <label htmlFor="analysisClientInput" className="block text-[#1D242E] dark:text-[#A7EAE3]">
+              اسم العميل
+            </label>
             <SmartSuggestionInput
               id="analysisClientInput"
               fieldKey="analysis:client"
@@ -568,45 +515,9 @@ export function AnalysisView({
               onChangeValue={(v) => updateDraftField('clientName', v)}
               suggestions={savedClients}
               suggestionLabel="اسم العميل"
-              placeholder="اختر عميلًا من القائمة أو ابحث بالاسم"
+              placeholder="اختر عميلًا من القائمة أو اكتب اسمًا جديدًا"
               className="w-full px-4 py-3 pe-10 text-sm font-semibold text-[#090F1B] dark:text-[#EEF1F6] placeholder:text-[#4A4346] dark:placeholder:text-[#A7EAE3]/70 bg-[#FFFFFF] dark:bg-[#1C3B40] border border-[#D1D4DB] dark:border-[#204349] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#891336]/25 dark:focus:ring-[#0C9488]"
             />
-            {addingNewClient && (
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="text"
-                  autoComplete="off"
-                  value={newClientDraft}
-                  onChange={(e) => setNewClientDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleSaveNewClient();
-                    }
-                  }}
-                  placeholder="اكتب اسم العميل الجديد..."
-                  className="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm font-semibold text-[#090F1B] dark:text-[#EEF1F6] bg-[#FFFFFF] dark:bg-[#1C3B40] border border-[#D1D4DB] dark:border-[#0C9488] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#891336]/25 dark:focus:ring-[#0C9488]"
-                />
-                <button
-                  type="button"
-                  data-instant-tap="true"
-                  onClick={handleSaveNewClient}
-                  className="px-3.5 py-2 text-xs font-extrabold text-white bg-[#891336] dark:bg-[#0E766D] hover:bg-[#6E0F2B] dark:hover:bg-[#0C9488] rounded-xl shrink-0"
-                >
-                  إضافة
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddingNewClient(false);
-                    setNewClientDraft('');
-                  }}
-                  className="px-2.5 py-2 text-xs font-bold text-[#1D242E] dark:text-[#A7EAE3] bg-[#FFFFFF] dark:bg-[#204349] border border-[#D1D4DB] dark:border-[#204349] rounded-xl shrink-0"
-                >
-                  إلغاء
-                </button>
-              </div>
-            )}
           </div>
 
           <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1D242E] dark:text-[#A7EAE3]">
@@ -716,13 +627,13 @@ export function AnalysisView({
           </div>
         )}
 
-        {/* Centered Calculate Button */}
+        {/* Centered Calculate Button (Single Primary Button) */}
         <div className="flex justify-center pt-0.5">
           <button
             type="button"
             data-instant-tap="true"
             onClick={handleCalculate}
-            className="px-10 py-2.5 text-sm sm:text-base font-extrabold text-white bg-[#891336] dark:bg-[#0E766D] hover:bg-[#6E0F2B] dark:hover:bg-[#0C9488] rounded-2xl shadow-sm transition-colors"
+            className="btn-primary-app w-full sm:w-auto px-10"
           >
             احسب التحليل
           </button>
@@ -789,15 +700,15 @@ export function AnalysisView({
               </div>
             </div>
 
-            {/* Bottom Action Buttons Row */}
+            {/* Bottom Action Buttons Row (Secondary Outline) */}
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 disabled={shareBusy}
                 onClick={handleShare}
-                className="px-7 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-[#891336] dark:bg-[#0E766D] hover:bg-[#6E0F2B] dark:hover:bg-[#0C9488] disabled:opacity-50 rounded-2xl inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
+                className="btn-secondary-app w-full sm:w-auto px-7"
               >
-                <Share2 className="w-4 h-4" />
+                <Share2 className="w-4 h-4 shrink-0" />
                 <span>{shareBusy ? 'جاري تجهيز الصورة...' : 'مشاركة صورة التحليل'}</span>
               </button>
             </div>
@@ -855,14 +766,14 @@ export function AnalysisView({
               <button
                 type="button"
                 onClick={() => setConfirmClearOpen(false)}
-                className="px-4 py-2 text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] bg-[#F6F5F8] dark:bg-[#261F23] hover:bg-[#EAE8EE] dark:hover:bg-[#32292E] border border-[#DEDAE0] dark:border-[#3A3035] rounded-xl transition-colors"
+                className="btn-secondary-app px-5"
               >
                 إلغاء
               </button>
               <button
                 type="button"
                 onClick={handleConfirmClear}
-                className="px-4 py-2 text-xs sm:text-sm font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] rounded-xl shadow-xs transition-colors"
+                className="btn-primary-app px-5"
               >
                 نعم، تفريغ الحقول
               </button>
@@ -914,7 +825,7 @@ export function AnalysisView({
                 type="button"
                 data-instant-tap="true"
                 onClick={handleRegisterLocationFromModal}
-                className="w-full py-3.5 sm:py-4 px-6 text-base sm:text-lg font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 rounded-2xl shadow-md inline-flex items-center justify-center gap-2.5 transition-colors"
+                className="btn-primary-app w-full"
               >
                 <MapPin className="w-5 h-5 shrink-0" />
                 <span>اضغط للتسجيل</span>

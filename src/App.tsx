@@ -2772,7 +2772,7 @@ function AppContent() {
                       showToast('تم تسجيل الخروج.', 'success');
                     }}
                     data-logout-btn="true"
-                    className="py-2 min-h-[44px] text-xs font-extrabold text-red-100 bg-red-600/35 hover:bg-red-600/50 dark:bg-[#B81C1D] dark:hover:bg-[#B81C1D] border border-red-400/40 dark:border-[#B81C1D] dark:text-[#EEF1F6] rounded-xl"
+                    className="h-[40px] min-h-[40px] text-sm font-medium text-red-100 bg-transparent hover:bg-[#7A3340]/30 border border-[#7A3340] dark:text-[#E0A3A8] rounded-[10px]"
                   >
                     خروج
                   </button>

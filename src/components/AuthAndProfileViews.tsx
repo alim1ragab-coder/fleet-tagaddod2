@@ -263,7 +263,7 @@ export function LoginView({
             <button
               type="submit"
               disabled={loginBusy}
-              className="flex-1 py-3 text-sm font-bold text-white bg-gradient-to-l from-[#6b102e] to-[#881337] hover:from-[#7d1437] hover:to-[#9b1640] disabled:opacity-50 rounded-xl shadow-sm transition-all"
+              className="btn-primary-app flex-1"
             >
               {loginBusy
                 ? 'جاري تسجيل الدخول...'
@@ -277,7 +277,7 @@ export function LoginView({
               type="button"
               disabled={loginBusy}
               onClick={onCancel}
-              className="px-5 py-3 text-sm font-bold border border-[#DDD4CA] dark:border-[#3A3035] hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] rounded-xl transition-colors"
+              className="btn-secondary-app px-5"
             >
               إلغاء
             </button>
@@ -354,7 +354,7 @@ export function ProfileView({
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 text-xs font-bold border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
+            className="btn-secondary-app px-3.5"
           >
             إغلاق
           </button>
@@ -411,7 +411,7 @@ export function ProfileView({
           />
           <label
             htmlFor="profileAvatarInput"
-            className="cursor-pointer w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#DFC7CF] dark:border-[#495946] bg-[#FDF2F6] hover:bg-[#F7DFE8] dark:bg-[#2F392D] dark:hover:bg-[#384435] text-[#6b102e] dark:text-[#EEF0E8] text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors"
+            className="btn-secondary-app w-full cursor-pointer"
           >
             <Camera className="w-4 h-4 shrink-0" />
             <span>{avatarFile ? 'تغيير الصورة المختارة' : 'اختيار صورة من الجهاز'}</span>
@@ -426,7 +426,7 @@ export function ProfileView({
         <button
           type="submit"
           disabled={busy}
-          className="w-full py-3 text-sm font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl shadow-sm"
+          className="btn-primary-app w-full"
         >
           {busy ? 'جاري حفظ التعديلات...' : 'حفظ التعديلات'}
         </button>
@@ -499,7 +499,7 @@ export function UpdateDownloadModal({
               <button
                 type="button"
                 onClick={onStartInstall}
-                className="flex-1 py-3 px-4 text-sm font-extrabold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl inline-flex items-center justify-center gap-2 shadow-sm min-h-[46px]"
+                className="btn-primary-app flex-1"
               >
                 <RefreshCw className="w-4 h-4" />
                 <span>حدّث الآن</span>
@@ -507,7 +507,7 @@ export function UpdateDownloadModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-3 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] rounded-xl min-h-[46px]"
+                className="btn-secondary-app px-5"
               >
                 لاحقاً
               </button>
@@ -516,10 +516,10 @@ export function UpdateDownloadModal({
               <button
                 type="button"
                 onClick={onDownloadApkFallback}
-                className="text-xs font-bold text-[#6b102e] dark:text-amber-300 underline inline-flex items-center gap-1 mx-auto pt-1"
+                className="btn-secondary-app w-full mt-1"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>أو تنزيل ملف APK مباشرة</span>
+                <Download className="w-4 h-4" />
+                <span>تنزيل ملف APK مباشرة</span>
               </button>
             )}
           </>

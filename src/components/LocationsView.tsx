@@ -463,9 +463,9 @@ export function LocationsView({
             <button
               type="submit"
               disabled={saveBusy || gpsBusy}
-              className="w-full px-6 py-3.5 text-sm sm:text-base font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-2 min-h-[52px] shadow-sm transition-colors"
+              className="btn-primary-app w-full"
             >
-              <MapPin className="w-5 h-5 text-amber-300 shrink-0" />
+              <MapPin className="w-5 h-5 shrink-0" />
               <span>
                 {saveBusy || gpsBusy
                   ? 'جاري تحديد الموقع وحفظ العميل...'

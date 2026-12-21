@@ -528,7 +528,7 @@ export function SettlementView({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              className="flex-1 sm:flex-initial px-6 py-3.5 min-h-[50px] text-base font-extrabold text-white bg-[#6b102e] hover:bg-[#881337] rounded-xl"
+              className="btn-primary-app flex-1 sm:flex-initial px-6"
             >
               حفظ التسوية
             </button>
@@ -536,9 +536,9 @@ export function SettlementView({
               type="button"
               disabled={shareBusy}
               onClick={handleShareImage}
-              className="flex-1 sm:flex-initial px-5 py-3.5 min-h-[50px] text-sm font-extrabold border-2 border-[#DDD4CA] dark:border-[#3A3035] bg-white dark:bg-[#1E191B] hover:bg-[#FAF8F5] dark:hover:bg-[#2A2226] rounded-xl inline-flex items-center justify-center gap-2"
+              className="btn-secondary-app flex-1 sm:flex-initial px-5"
             >
-              <Share2 className="w-4 h-4" />
+              <Share2 className="w-4 h-4 shrink-0" />
               <span>{shareBusy ? 'جاري تجهيز الصورة...' : 'مشاركة صورة التسوية'}</span>
             </button>
           </div>

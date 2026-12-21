@@ -855,7 +855,7 @@ export function SmartSuggestionInput({
               onClick={() => setExpandedAll((prev) => !prev)}
               className={`${
                 compactChips ? 'col-span-1 sm:col-span-2' : 'col-span-2 sm:col-span-3'
-              } lg:col-auto px-3 py-1.5 min-h-[34px] text-xs font-extrabold rounded-xl border border-[#C98EA2] dark:border-[#6A283F] bg-[#FDF2F6] dark:bg-[#2A141D] text-[#6b102e] dark:text-amber-300 hover:bg-[#FCE7EE] dark:hover:bg-[#3A1B28] inline-flex items-center justify-center gap-1`}
+              } lg:col-auto btn-ghost-app justify-center`}
             >
               {expandedAll ? (
                 <>

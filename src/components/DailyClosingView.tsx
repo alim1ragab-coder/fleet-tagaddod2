@@ -753,7 +753,7 @@ export function DailyClosingView({
             <button
               type="submit"
               disabled={busy}
-              className="w-full py-4 px-5 text-base font-extrabold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-sm min-h-[52px]"
+              className="btn-primary-app w-full"
             >
               {busy ? (
                 <Loader2 className="w-5 h-5 animate-spin shrink-0" />
@@ -797,7 +797,7 @@ export function DailyClosingView({
                 <button
                   type="button"
                   onClick={() => setAdminSelectedDate(getTodayDateString())}
-                  className="px-3 py-2 text-xs font-bold bg-white dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border-2 border-[#6b102e]/40 rounded-xl whitespace-nowrap"
+                  className="btn-secondary-app px-4 whitespace-nowrap"
                 >
                   اليوم
                 </button>
@@ -1058,9 +1058,9 @@ export function DailyClosingView({
                     <button
                       type="button"
                       onClick={() => shareRecordToAnyApp(rec)}
-                      className="px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg inline-flex items-center gap-1.5"
+                      className="btn-secondary-app px-4"
                     >
-                      <Share2 className="w-3.5 h-3.5" />
+                      <Share2 className="w-4 h-4 shrink-0" />
                       <span>مشاركة</span>
                     </button>
                     <button
@@ -1077,9 +1077,10 @@ export function DailyClosingView({
                         });
                       }}
                       aria-label="حذف"
-                      className="p-2 text-xs text-red-700 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300 rounded-lg"
+                      title="حذف"
+                      className="btn-icon-ghost-danger"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4 shrink-0" />
                     </button>
                   </div>
                 </div>

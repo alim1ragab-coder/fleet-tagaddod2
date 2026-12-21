@@ -1326,7 +1326,7 @@ export function BasculeTollsView({
 
             <button
               type="submit"
-              className="w-full py-3.5 px-5 min-h-[50px] text-sm sm:text-base font-extrabold text-[#1E1A18] bg-[#F4B400] hover:bg-[#e5a800] rounded-xl transition-colors shadow-sm inline-flex items-center justify-center gap-2"
+              className="btn-primary-app w-full"
             >
               <Share2 className="w-4 h-4 shrink-0" />
               <span>حفظ وخصم ومشاركة</span>
