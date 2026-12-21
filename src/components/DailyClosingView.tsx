@@ -586,13 +586,13 @@ export function DailyClosingView({
         >
           <div className="grid grid-cols-2 gap-2 sm:gap-4">
             {/* 1. التاريخ */}
-            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-1.5 sm:space-y-2 shadow-xs">
+            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#171418] border border-[#DDD4CA] dark:border-[#3A3035] space-y-1.5 sm:space-y-2 shadow-xs">
               <label
                 htmlFor="closingDateInput"
-                className="flex items-center gap-1.5 text-xs sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200"
+                className="flex items-center gap-1.5 text-[12px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug"
               >
-                <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                <span className="truncate">1. التاريخ</span>
+                <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0" />
+                <span className="whitespace-normal break-words">1. التاريخ</span>
               </label>
               <DateInputDMY
                 id="closingDateInput"
@@ -600,18 +600,18 @@ export function DailyClosingView({
                 value={date}
                 onChange={setDate}
                 ariaLabel="تاريخ تقفيل اليوم"
-                className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus-within:border-indigo-600"
+                className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus-within:border-[#6b102e]"
               />
             </div>
 
             {/* 2. الكمية المستلمة */}
-            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#191612] border-2 border-amber-500 dark:border-amber-400 space-y-1.5 sm:space-y-2 shadow-xs">
+            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#191612] border border-[#DDD4CA] dark:border-[#3A3035] space-y-1.5 sm:space-y-2 shadow-xs">
               <label
                 htmlFor="closingQtyInput"
-                className="flex items-center gap-1.5 text-xs sm:text-[17px] font-extrabold text-amber-900 dark:text-amber-200"
+                className="flex items-center gap-1.5 text-[12px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug"
               >
-                <Scale className="w-4 h-4 sm:w-5 sm:h-5 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span className="truncate">2. الكمية المستلمة</span>
+                <Scale className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0" />
+                <span className="whitespace-normal break-words">2. الكمية المستلمة</span>
               </label>
               <input
                 id="closingQtyInput"
@@ -624,18 +624,18 @@ export function DailyClosingView({
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
                 placeholder="مثال: 735.30"
-                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-600"
+                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
             </div>
 
             {/* 3. اسم العميل */}
-            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-1.5 sm:space-y-2 shadow-xs">
+            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#141918] border border-[#DDD4CA] dark:border-[#3A3035] space-y-1.5 sm:space-y-2 shadow-xs">
               <label
                 htmlFor="closingClientInput"
-                className="flex items-center gap-1.5 text-xs sm:text-[17px] font-extrabold text-emerald-900 dark:text-emerald-200"
+                className="flex items-center gap-1.5 text-[12px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug"
               >
-                <Building2 className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                <span className="truncate">3. اسم العميل</span>
+                <Building2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0" />
+                <span className="whitespace-normal break-words">3. اسم العميل</span>
               </label>
               <SmartSuggestionInput
                 id="closingClientInput"
@@ -649,18 +649,18 @@ export function DailyClosingView({
                 maxInlineChips={4}
                 compactChips
                 placeholder="اسم العميل"
-                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
+                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
             </div>
 
             {/* 4. عربية مين */}
-            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-1.5 sm:space-y-2 shadow-xs">
+            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#13171D] border border-[#DDD4CA] dark:border-[#3A3035] space-y-1.5 sm:space-y-2 shadow-xs">
               <label
                 htmlFor="dailyClosingTruckOwner"
-                className="flex items-center gap-1.5 text-xs sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200"
+                className="flex items-center gap-1.5 text-[12px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug"
               >
-                <Truck className="w-4 h-4 sm:w-5 sm:h-5 text-sky-700 dark:text-sky-400 shrink-0" />
-                <span className="truncate">4. عربية مين</span>
+                <Truck className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0" />
+                <span className="whitespace-normal break-words">4. عربية مين</span>
               </label>
               <SmartSuggestionInput
                 id="dailyClosingTruckOwner"
@@ -690,21 +690,21 @@ export function DailyClosingView({
                     ? 'اكتب أو اختر العربية'
                     : 'مثال: فنطاس محمود'
                 }
-                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-sky-600"
+                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
             </div>
 
             {/* 5. الكمية المطلوبة في الأوردر */}
-            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-[#FFF6F8] dark:bg-[#201116] border-2 border-[#881337] dark:border-rose-500 space-y-1.5 sm:space-y-2 shadow-xs">
-              <div className="flex items-center justify-between gap-1">
+            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#201116] border border-[#DDD4CA] dark:border-[#3A3035] space-y-1.5 sm:space-y-2 shadow-xs">
+              <div className="flex items-start justify-between gap-1">
                 <label
                   htmlFor="dailyClosingOrderedQty"
-                  className="flex items-center gap-1 text-xs sm:text-[17px] font-extrabold text-[#6b102e] dark:text-amber-200 min-w-0"
+                  className="flex items-start gap-1 text-[11.5px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug min-w-0"
                 >
-                  <ClipboardList className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-amber-300 shrink-0" />
-                  <span className="truncate">5. الكمية المطلوبة بالأوردر *</span>
+                  <ClipboardList className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0 mt-0.5" />
+                  <span className="whitespace-normal break-words">5. الكمية المطلوبة بالأوردر *</span>
                 </label>
-                <span className="hidden sm:inline text-xs font-extrabold text-[#6b102e] dark:text-amber-300 shrink-0">
+                <span className="hidden sm:inline text-xs font-extrabold text-[#6b102e] dark:text-[#DFC484] shrink-0">
                   للمشرف فقط
                 </span>
               </div>
@@ -720,18 +720,18 @@ export function DailyClosingView({
                 value={orderedQuantity}
                 onChange={(e) => setOrderedQuantity(e.target.value)}
                 placeholder="مثال: 7000"
-                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-white dark:bg-[#141012] border-2 border-[#D8CED6] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
               />
             </div>
 
             {/* 6. صورة الفاتورة (زر واحد مدمج) */}
-            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#16141A] border-2 border-violet-600 dark:border-violet-400 space-y-1.5 sm:space-y-2 shadow-xs">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs sm:text-[17px] font-extrabold text-violet-900 dark:text-violet-200 inline-flex items-center gap-1 min-w-0">
-                  <Camera className="w-4 h-4 sm:w-5 sm:h-5 text-violet-700 dark:text-violet-400 shrink-0" />
-                  <span className="truncate">6. صورة الفاتورة *</span>
+            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#16141A] border border-[#DDD4CA] dark:border-[#3A3035] space-y-1.5 sm:space-y-2 shadow-xs">
+              <div className="flex items-start justify-between gap-1">
+                <span className="text-[11.5px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug inline-flex items-start gap-1 min-w-0">
+                  <Camera className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0 mt-0.5" />
+                  <span className="whitespace-normal break-words">6. صورة الفاتورة *</span>
                 </span>
-                <span className="text-xs sm:text-xs font-extrabold text-[#6b102e] dark:text-amber-400 shrink-0">
+                <span className="hidden sm:inline text-xs font-extrabold text-[#6b102e] dark:text-[#DFC484] shrink-0">
                   إجباري
                 </span>
               </div>

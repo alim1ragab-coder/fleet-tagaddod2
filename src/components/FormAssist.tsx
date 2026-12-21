@@ -824,7 +824,7 @@ export function SmartSuggestionInput({
                       ctx?.clearFocus(id);
                     }
                   }}
-                  className="flex-1 min-w-0 px-2 sm:px-2.5 py-1.5 min-h-[34px] text-xs sm:text-xs font-extrabold truncate text-start"
+                  className="flex-1 min-w-0 px-1.5 sm:px-2.5 py-1.5 min-h-[36px] text-[11.5px] sm:text-xs font-extrabold leading-snug whitespace-normal break-words text-start"
                 >
                   {displayLabel}
                 </button>
@@ -835,7 +835,7 @@ export function SmartSuggestionInput({
                     onClick={() => handleDismissChip(item.label, item.historicalCount)}
                     aria-label={`إزالة ${item.label} من الاقتراحات`}
                     title="حذف من الاقتراحات"
-                    className={`px-1.5 sm:px-2 py-1.5 min-h-[34px] flex items-center justify-center border-s transition-colors shrink-0 ${
+                    className={`px-1 sm:px-1.5 py-1.5 min-h-[36px] flex items-center justify-center border-s transition-colors shrink-0 ${
                       selected
                         ? 'border-white/20 text-white/85 hover:bg-black/15 hover:text-white'
                         : 'border-[#EAE2E6] dark:border-[#31282C] text-[#8E8287] hover:text-red-600 hover:bg-red-50 dark:text-[#D2C8CC] dark:hover:text-red-400 dark:hover:bg-red-950/35'

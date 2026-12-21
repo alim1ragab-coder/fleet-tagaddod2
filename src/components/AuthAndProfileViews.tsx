@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {
+  Camera,
   CheckCircle2,
   Download,
   Eye,
@@ -364,8 +365,8 @@ export function ProfileView({
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-3.5">
-        <label className="block bg-white dark:bg-[#161214] border-2 border-sky-600 dark:border-sky-400 rounded-2xl p-3.5 space-y-2 text-sm font-extrabold">
-          <span className="text-sky-800 dark:text-sky-300">رقم تليفون جديد</span>
+        <label className="block bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] rounded-2xl p-3.5 space-y-2 text-sm font-extrabold">
+          <span className="text-[#6b102e] dark:text-[#EEF0E8]">رقم تليفون جديد</span>
           <input
             type="tel"
             inputMode="numeric"
@@ -376,8 +377,8 @@ export function ProfileView({
           />
         </label>
 
-        <label className="block bg-white dark:bg-[#161214] border-2 border-amber-500 dark:border-amber-400 rounded-2xl p-3.5 space-y-2 text-sm font-extrabold">
-          <span className="text-amber-800 dark:text-amber-300">كلمة السر الحالية</span>
+        <label className="block bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] rounded-2xl p-3.5 space-y-2 text-sm font-extrabold">
+          <span className="text-[#6b102e] dark:text-[#EEF0E8]">كلمة السر الحالية</span>
           <input
             type="password"
             autoComplete="current-password"
@@ -387,8 +388,8 @@ export function ProfileView({
           />
         </label>
 
-        <label className="block bg-white dark:bg-[#161214] border-2 border-emerald-600 dark:border-emerald-400 rounded-2xl p-3.5 space-y-2 text-sm font-extrabold">
-          <span className="text-emerald-800 dark:text-emerald-300">كلمة السر الجديدة</span>
+        <label className="block bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] rounded-2xl p-3.5 space-y-2 text-sm font-extrabold">
+          <span className="text-[#6b102e] dark:text-[#EEF0E8]">كلمة السر الجديدة</span>
           <input
             type="password"
             minLength={4}
@@ -399,15 +400,28 @@ export function ProfileView({
           />
         </label>
 
-        <label className="block bg-white dark:bg-[#161214] border-2 border-violet-600 dark:border-violet-400 rounded-2xl p-3.5 space-y-2 text-sm font-extrabold">
-          <span className="text-violet-800 dark:text-violet-300">الصورة الشخصية</span>
+        <div className="block bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] rounded-2xl p-3.5 space-y-2 text-sm font-extrabold">
+          <span className="block text-[#6b102e] dark:text-[#EEF0E8]">الصورة الشخصية</span>
           <input
+            id="profileAvatarInput"
             type="file"
             accept="image/*"
             onChange={(e) => setAvatarFile(e.target.files?.[0])}
-            className="w-full text-xs p-2 bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+            className="sr-only"
           />
-        </label>
+          <label
+            htmlFor="profileAvatarInput"
+            className="cursor-pointer w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#DFC7CF] dark:border-[#495946] bg-[#FDF2F6] hover:bg-[#F7DFE8] dark:bg-[#2F392D] dark:hover:bg-[#384435] text-[#6b102e] dark:text-[#EEF0E8] text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors"
+          >
+            <Camera className="w-4 h-4 shrink-0" />
+            <span>{avatarFile ? 'تغيير الصورة المختارة' : 'اختيار صورة من الجهاز'}</span>
+          </label>
+          {avatarFile && (
+            <p className="text-xs font-bold text-[#4A433E] dark:text-[#BAC2B2] truncate">
+              تم اختيار: {avatarFile.name}
+            </p>
+          )}
+        </div>
 
         <button
           type="submit"

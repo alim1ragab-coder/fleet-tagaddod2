@@ -195,3 +195,28 @@ export function formatDateDMY(rawDate?: string): string {
   }
   return raw;
 }
+
+const PLACEHOLDER_ACCOUNT_NAMES = new Set([
+  'جديد',
+  'مستخدم جديد',
+  'مندوب جديد',
+  'حساب جديد',
+  'غير معروف',
+  'بدون اسم',
+  'new',
+  'unknown',
+  '-',
+  '—',
+]);
+
+/**
+ * Returns the real user/rep name, or '' if the stored value is empty or a placeholder such as "جديد".
+ */
+export function getDisplayRepName(rawName?: string | null): string {
+  const clean = cleanDisplayLabel(rawName || '');
+  if (!clean) return '';
+  const norm = normalizeArabicText(clean);
+  if (!norm || PLACEHOLDER_ACCOUNT_NAMES.has(norm)) return '';
+  return clean;
+}
+

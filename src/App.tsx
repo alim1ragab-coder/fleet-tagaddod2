@@ -82,6 +82,7 @@ import {
 } from './utils/backupRestore';
 import {
   buildCanonicalPlaceList,
+  getDisplayRepName,
   normalizeArabicText,
   resolveCanonicalPlace,
 } from './utils/arabicNormalize';
@@ -2611,25 +2612,32 @@ function AppContent() {
 
           {state.user ? (
             <div className="p-3 rounded-2xl bg-white/8 border border-white/15 space-y-2.5">
-              <div className="flex items-center gap-2.5">
-                {state.user.avatar ? (
-                  <img
-                    src={state.user.avatar}
-                    alt={state.user.name}
-                    className="w-10 h-10 rounded-full object-cover border border-amber-400/50 shrink-0"
-                  />
-                ) : (
-                  <div className="w-10 h-10 rounded-full bg-amber-400 text-[#1E1A18] text-xs font-extrabold flex items-center justify-center shrink-0">
-                    {state.user.name.slice(0, 2)}
+              {(() => {
+                const sidebarName = getDisplayRepName(state.user.name);
+                return (
+                  <div className="flex items-center gap-2.5">
+                    {state.user.avatar ? (
+                      <img
+                        src={state.user.avatar}
+                        alt={sidebarName || state.user.phone}
+                        className="w-10 h-10 rounded-full object-cover border border-amber-400/50 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-amber-400 text-[#1E1A18] text-xs font-extrabold flex items-center justify-center shrink-0">
+                        {(sidebarName || state.user.phone).slice(0, 2)}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      {sidebarName && (
+                        <p className="text-sm font-bold text-white leading-snug break-words">{sidebarName}</p>
+                      )}
+                      <p className="text-xs text-white/85 font-mono-tabular leading-snug">
+                        {state.user.phone} · {isAdmin ? 'مشرف' : 'مندوب'}
+                      </p>
+                    </div>
                   </div>
-                )}
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-white leading-snug break-words">{state.user.name}</p>
-                  <p className="text-xs text-white/85 font-mono-tabular leading-snug">
-                    {state.user.phone} · {isAdmin ? 'مشرف' : 'مندوب'}
-                  </p>
-                </div>
-              </div>
+                );
+              })()}
               <div
                 className={`grid gap-2 ${
                   view === 'app' && activeTab === 'homeTab' ? 'grid-cols-2' : 'grid-cols-1'
@@ -2691,8 +2699,8 @@ function AppContent() {
           }`}
         >
           <div className="px-2 sm:px-5 pt-[2px] h-[46px] flex flex-nowrap items-center justify-between gap-2 min-w-0">
-            {/* Start (Right in RTL): Home button + prominent screen capsule with section icon */}
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink">
+            {/* Start (Right in RTL): Home button + flexible full-text screen capsule (zero truncation) */}
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
               <button
                 type="button"
                 onClick={() => handleOpenTab('homeTab')}
@@ -2723,11 +2731,11 @@ function AppContent() {
                     currentNav?.icon || <TankerTruckIcon className="w-4 h-4 shrink-0" />
                   );
                 return (
-                  <div className="inline-flex items-center gap-1 sm:gap-1.5 h-[36px] px-2 sm:px-3 rounded-full bg-[#FDF2F6] dark:bg-[#2E1420] border border-[#E6CBD5] dark:border-[#632940] text-[#6b102e] dark:text-amber-300 shadow-[0_1px_2px_rgba(107,16,46,0.08)] min-w-0 shrink">
-                    <span className="shrink-0 flex items-center justify-center">
+                  <div className="inline-flex items-center justify-center gap-1.5 min-h-[34px] px-2 sm:px-3 py-1 rounded-full bg-[#FDF2F6] dark:bg-[#2E1420] border border-[#E6CBD5] dark:border-[#632940] text-[#6b102e] dark:text-amber-300 shadow-[0_1px_2px_rgba(107,16,46,0.08)] flex-1 sm:flex-initial max-w-full min-w-0">
+                    <span className="hidden sm:flex shrink-0 items-center justify-center">
                       {screenIcon}
                     </span>
-                    <span className="text-[13px] sm:text-[15px] font-black leading-none truncate">
+                    <span className="text-[11px] min-[400px]:text-[12px] sm:text-[14px] font-black leading-tight text-center whitespace-normal break-words">
                       {screenLabel}
                     </span>
                   </div>
@@ -2792,55 +2800,43 @@ function AppContent() {
             </div>
           </div>
 
-          {/* Ultra-slim Status & Sync Strip (<=18px) */}
-          <div className="px-2 sm:px-5 h-[17px] max-h-[18px] flex items-center justify-between gap-2 text-[11px] font-bold text-[#3E3834] dark:text-[#D0C7BF] leading-none overflow-hidden">
-            <div className="flex items-center gap-1.5 min-w-0 shrink-0">
-              <span className="inline-flex items-center gap-1 shrink-0">
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    online ? 'bg-emerald-500' : 'bg-[#8A8480] dark:bg-[#76706C]'
-                  }`}
-                />
-                <span
-                  className={
-                    online
-                      ? 'text-emerald-800 dark:text-emerald-300'
-                      : 'text-[#4A433E] dark:text-[#D0C7BF]'
-                  }
-                >
-                  {online ? 'متصل' : 'غير متصل'}
+          {/* Ultra-slim Status Strip (<=18px): spinner replaces last-update during sync with zero loading text */}
+          {(() => {
+            const isSyncing =
+              sheetTasks.length > 0 ||
+              (online &&
+                currentUserQueue.some((q) => q.status === 'queued' && !q.hasAttempted));
+            return (
+              <div className="px-2 sm:px-5 h-[17px] max-h-[18px] flex items-center justify-between gap-2 text-[11px] font-bold text-[#3E3834] dark:text-[#D0C7BF] leading-none overflow-hidden">
+                <span className="inline-flex items-center gap-1 shrink-0">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      online ? 'bg-emerald-500' : 'bg-[#8A8480] dark:bg-[#76706C]'
+                    }`}
+                  />
+                  <span
+                    className={
+                      online
+                        ? 'text-emerald-800 dark:text-emerald-300'
+                        : 'text-[#4A433E] dark:text-[#D0C7BF]'
+                    }
+                  >
+                    {online ? 'متصل' : 'غير متصل'}
+                  </span>
                 </span>
-              </span>
-              <span className="text-[#5E554F] dark:text-[#76706C]">·</span>
-              <span className="font-mono-tabular whitespace-nowrap">
-                آخر تحديث: {recordsLastUpdate || 'لم يتزامن بعد'}
-              </span>
-            </div>
 
-            {(() => {
-              const activeTask = sheetTasks[sheetTasks.length - 1] || null;
-              const pendingQueued = online
-                ? currentUserQueue.filter((q) => q.status === 'queued' && !q.hasAttempted)
-                : [];
-              if (!activeTask && pendingQueued.length === 0) return null;
-              const shortLabel = activeTask?.label
-                ? activeTask.label
-                    .replace(/\s+من Google Sheets\.*/i, '...')
-                    .replace(/\s+في Google Sheets\.*/i, '...')
-                    .replace(/\s+Google Sheets\.*/i, '...')
-                : 'جاري المزامنة...';
-              return (
-                <span
-                  role="status"
-                  aria-live="polite"
-                  className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#6b102e] dark:text-amber-300 min-w-0"
-                >
-                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                  <span className="truncate">{shortLabel}</span>
-                </span>
-              );
-            })()}
-          </div>
+                {isSyncing ? (
+                  <span role="status" aria-live="polite" aria-label="جاري التحديث" className="inline-flex items-center shrink-0">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6b102e] dark:text-[#DFC484]" />
+                  </span>
+                ) : (
+                  <span className="font-mono-tabular whitespace-nowrap">
+                    آخر تحديث: {recordsLastUpdate || 'لم يتزامن بعد'}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
         </header>
 
         {/* Main Viewport */}

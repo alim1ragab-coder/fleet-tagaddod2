@@ -37,9 +37,10 @@ import {
   normalizePhone,
   reviewLabel,
 } from '../utils/sheetsApi';
-import {formatDateDMY} from '../utils/arabicNormalize';
+import {formatDateDMY, getDisplayRepName} from '../utils/arabicNormalize';
 import {ConfirmModal, ConfirmModalConfig} from './ConfirmModal';
 import {DateInputDMY} from './DateInputDMY';
+import {MonthInputAR, formatMonthAR} from './MonthInputAR';
 import {SaveStatusBadge} from './SaveStatusBadge';
 import {ExtraShiftIcon, RouteAllowanceIcon} from './FleetIcons';
 import {handleFormFocusCapture} from './FormAssist';
@@ -612,7 +613,10 @@ export function RecordsView({
                 </div>
                 <div className="min-w-0">
                   <h2 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
-                    ملخص شهر المندوب · {user.name}
+                    {(() => {
+                      const realName = getDisplayRepName(user.name);
+                      return realName ? `ملخص شهر المندوب · ${realName}` : 'ملخص الشهر';
+                    })()}
                   </h2>
                   <p className="text-xs sm:text-xs text-[#4A433E] dark:text-[#D0C7BF]">
                     {repSummaryBusy ? 'جاري تحديث إحصائيات الشهر...' : 'إحصائيات بدل السفر والعمل الإضافي والكميات المستلمة'}
@@ -620,18 +624,15 @@ export function RecordsView({
                 </div>
               </div>
 
-              <input
-                type="month"
-                aria-label="اختر الشهر"
+              <MonthInputAR
+                ariaLabel="اختر الشهر"
                 value={repMonth}
-                onChange={(e) => {
-                  const next = e.target.value;
+                onChange={(next) => {
                   setRepMonth(next);
                   if (next && next !== summaryMonth) {
                     onChangeSummaryMonth(next).catch(() => {});
                   }
                 }}
-                className="px-3 py-1.5 text-xs font-mono-tabular font-extrabold bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-[#7D0F2E]/35 dark:border-[#6A283F] rounded-xl text-[#1E1A18] dark:text-[#F5F2F0]"
               />
             </div>
 
@@ -901,14 +902,13 @@ export function RecordsView({
                     ملخص بدل السفر الشهري
                   </h2>
                   <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF]">
-                    من أول يوم في {summaryMonth || 'الشهر المحدد'} إلى آخر يوم فيه
+                    من أول يوم في {formatMonthAR(summaryMonth) || 'الشهر المحدد'} إلى آخر يوم فيه
                   </p>
                 </div>
-                <input
-                  type="month"
+                <MonthInputAR
+                  ariaLabel="اختر الشهر للملخص"
                   value={summaryMonth}
-                  onChange={(e) => onChangeSummaryMonth(e.target.value)}
-                  className="px-3 py-1.5 text-xs font-mono-tabular font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border-2 border-indigo-300 dark:border-indigo-700 rounded-xl"
+                  onChange={onChangeSummaryMonth}
                 />
               </div>
 

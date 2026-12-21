@@ -31,6 +31,7 @@ import {
 } from '../utils/arabicNormalize';
 import {ConfirmModal, ConfirmModalConfig} from './ConfirmModal';
 import {FleetAdminIcon} from './FleetIcons';
+import {MonthInputAR} from './MonthInputAR';
 import {handleFormEnterAsNext, handleFormFocusCapture} from './FormAssist';
 
 interface AdminViewProps {
@@ -271,11 +272,10 @@ export function AdminView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="month"
+            <MonthInputAR
+              ariaLabel="اختر الشهر لتقرير الأداء"
               value={summaryMonth}
-              onChange={(e) => onChangeSummaryMonth(e.target.value)}
-              className="px-3 py-1.5 text-xs font-mono-tabular font-bold bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg"
+              onChange={onChangeSummaryMonth}
             />
             <div className="inline-flex rounded-lg border border-[#DDD4CA] dark:border-[#3A3035] overflow-hidden text-xs font-bold">
               <button

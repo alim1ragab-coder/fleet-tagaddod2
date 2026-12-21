@@ -7,6 +7,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {Account, TabId} from '../types';
+import {getDisplayRepName} from '../utils/arabicNormalize';
 import {DescribedQueuedItem} from '../utils/queueDescribe';
 import {
   BasculeTollIcon,
@@ -101,7 +102,11 @@ export function HomeLauncherView({
 
           <div className="space-y-1.5">
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-snug text-balance">
-              {user ? `أهلاً بك، ${user.name}` : 'منظومة الحركة الميدانية'}
+              {(() => {
+                if (!user) return 'منظومة الحركة الميدانية';
+                const displayName = getDisplayRepName(user.name);
+                return displayName ? `أهلاً بك، ${displayName}` : 'أهلاً بك';
+              })()}
             </h1>
             <p className="text-xs sm:text-sm text-white/85 leading-relaxed max-w-xl">
               {user
@@ -291,11 +296,11 @@ export function HomeLauncherView({
             subtitle="حساب الجودة والخصم"
             imageSrc={TILE_IMAGES.analysis}
             imageAlt="تحليل عينات الزيت"
-            artBg="bg-white dark:bg-[#1D1719]"
+            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
             imageFit="cover"
-            borderStyle="border-[#E5A7BA] hover:border-[#7D0F2E] dark:border-[#772641]"
-            titleClass="text-[#690D28] dark:text-rose-100"
-            fallbackBg="bg-gradient-to-b from-[#FFF3EC] to-[#FCE4EA]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
+            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            fallbackBg="bg-[#FBF8F4]"
             fallbackIcon={<OilBeakerIcon className="w-12 h-12 text-[#7D0F2E]" />}
             onClick={() => onOpenTab('analysisTab')}
           />
@@ -305,11 +310,11 @@ export function HomeLauncherView({
             subtitle="الفاتورة والكمية"
             imageSrc={TILE_IMAGES.dailyClosing}
             imageAlt="تقفيل اليوم والفاتورة"
-            artBg="bg-[#FCF0F3] dark:bg-[#1D1518]"
+            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
             imageFit="cover"
-            borderStyle="border-[#F0A4B8] hover:border-rose-600 dark:border-rose-800/75"
-            titleClass="text-rose-900 dark:text-rose-100"
-            fallbackBg="bg-gradient-to-b from-[#FFF2F5] to-[#FFE1E9]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
+            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            fallbackBg="bg-[#FBF8F4]"
             fallbackIcon={<DailyClosingIcon className="w-12 h-12 text-rose-600" />}
             onClick={() => onOpenTab('dailyClosingTab')}
           />
@@ -319,11 +324,11 @@ export function HomeLauncherView({
             subtitle="الميزان وإيصالات الطريق"
             imageSrc={TILE_IMAGES.basculeTolls}
             imageAlt="ميزان البسكول والكارتات"
-            artBg="bg-[#FEF4DC] dark:bg-[#1E1912]"
+            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
             imageFit="cover"
-            borderStyle="border-[#ECC15A] hover:border-amber-600 dark:border-amber-700/75"
-            titleClass="text-amber-950 dark:text-amber-100"
-            fallbackBg="bg-gradient-to-b from-[#FFF9E6] to-[#FDE8B4]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
+            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            fallbackBg="bg-[#FBF8F4]"
             fallbackIcon={<BasculeTollIcon className="w-12 h-12 text-amber-600" />}
             onClick={() => onOpenTab('basculeTollsTab')}
           />
@@ -333,11 +338,11 @@ export function HomeLauncherView({
             subtitle="الرحلات والمحافظات"
             imageSrc={TILE_IMAGES.travelTrips}
             imageAlt="رحلات بدل السفر"
-            artBg="bg-white dark:bg-[#151A22]"
+            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
             imageFit="cover"
-            borderStyle="border-[#8EC0FA] hover:border-[#18529D] dark:border-sky-800/75"
-            titleClass="text-[#123D77] dark:text-sky-100"
-            fallbackBg="bg-gradient-to-b from-[#EFF7FF] to-[#DBEAFE]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
+            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            fallbackBg="bg-[#FBF8F4]"
             fallbackIcon={<RouteAllowanceIcon className="w-12 h-12 text-[#18529D]" />}
             onClick={() => onOpenTab('newTripTab')}
           />
@@ -347,11 +352,11 @@ export function HomeLauncherView({
             subtitle="دليل خرائط GPS"
             imageSrc={TILE_IMAGES.clientGps}
             imageAlt="خريطة مواقع العملاء GPS"
-            artBg="bg-[#DCF9F4] dark:bg-[#121D1B]"
+            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
             imageFit="cover"
-            borderStyle="border-[#7ADBCF] hover:border-teal-600 dark:border-teal-800/75"
-            titleClass="text-teal-950 dark:text-teal-100"
-            fallbackBg="bg-gradient-to-b from-[#E6FBF6] to-[#CCFBF1]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
+            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            fallbackBg="bg-[#FBF8F4]"
             fallbackIcon={<ClientGpsIcon className="w-12 h-12 text-teal-600" />}
             onClick={() => onOpenTab('locationsTab')}
           />
@@ -359,9 +364,9 @@ export function HomeLauncherView({
           <IllustratedServiceTile
             title="يوم عمل إضافي"
             subtitle="تسجيل ومراجعة"
-            artBg="bg-gradient-to-b from-[#FFF7EE] to-[#FFE4C7] dark:from-[#1E1712] dark:to-[#171315]"
-            borderStyle="border-[#F6B274] hover:border-orange-600 dark:border-orange-800/75"
-            titleClass="text-orange-950 dark:text-orange-100"
+            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
+            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
             customArtwork={<ExtraDayLightIllustration />}
             onClick={() => onOpenTab('extraDayTab')}
           />
@@ -373,9 +378,9 @@ export function HomeLauncherView({
                 ? `${pendingExtraCount} بانتظار المراجعة`
                 : 'سجل الرحلات الشهري'
             }
-            artBg="bg-gradient-to-b from-[#F4F6FF] to-[#DDE5FF] dark:from-[#151722] dark:to-[#171315]"
-            borderStyle="border-[#A7B6FA] hover:border-indigo-600 dark:border-indigo-800/75"
-            titleClass="text-indigo-950 dark:text-indigo-100"
+            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
+            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
             badgeCount={isAdmin ? pendingExtraCount : 0}
             customArtwork={<RecordsLightIllustration />}
             onClick={() => onOpenTab('recordsTab')}
@@ -386,11 +391,11 @@ export function HomeLauncherView({
             subtitle="المصروفات والإكراميات"
             imageSrc={TILE_IMAGES.settlement}
             imageAlt="تسوية العهدة والمصروفات"
-            artBg="bg-[#DDF9ED] dark:bg-[#121D18]"
+            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
             imageFit="cover"
-            borderStyle="border-[#78DCB1] hover:border-emerald-600 dark:border-emerald-800/75"
-            titleClass="text-emerald-950 dark:text-emerald-100"
-            fallbackBg="bg-gradient-to-b from-[#E8FCF3] to-[#D1FAE5]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
+            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            fallbackBg="bg-[#FBF8F4]"
             fallbackIcon={<SettlementWalletIcon className="w-12 h-12 text-emerald-600" />}
             onClick={() => onOpenTab('settlementTab')}
           />
