@@ -165,6 +165,10 @@ export function RecordsView({
   const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
 
   const [repMonth, setRepMonth] = useState(() => getTodayDateString().slice(0, 7));
+  const [repSummaryScope, setRepSummaryScope] = useState<'me' | 'all'>(() =>
+    isAdmin ? 'all' : 'me'
+  );
+  const effectiveSummaryScope: 'me' | 'all' = isAdmin ? repSummaryScope : 'me';
   const [repMonthTripsCache, setRepMonthTripsCache] = useState<Trip[] | null>(null);
   const [repMonthExtraCache, setRepMonthExtraCache] = useState<ExtraDay[] | null>(null);
   const [repSummaryBusy, setRepSummaryBusy] = useState(false);
@@ -435,12 +439,15 @@ export function RecordsView({
       return Boolean(d && d >= monthStart && d <= monthEnd);
     };
 
+    const includeAllReps = effectiveSummaryScope === 'all';
+
     const tripSource = repMonthTripsCache ?? trips;
     const seenTripIds = new Set(tripSource.map((t) => t.id));
     const mergedTrips = [...tripSource, ...queuedTrips.filter((t) => !seenTripIds.has(t.id))];
 
     const myMonthTrips = mergedTrips.filter((trip) => {
       if (!inSelectedMonth(trip.date)) return false;
+      if (includeAllReps) return true;
       if (trip.repPhone && normalizePhone(trip.repPhone) === currentPhone) return true;
       if (trip.ownerPhone && normalizePhone(trip.ownerPhone) === currentPhone) return true;
       return !trip.repPhone && !trip.ownerPhone && currentName && (trip.repName || '').trim() === currentName;
@@ -452,6 +459,7 @@ export function RecordsView({
 
     const myMonthExtras = mergedExtras.filter((item) => {
       if (!inSelectedMonth(item.date)) return false;
+      if (includeAllReps) return true;
       if (item.ownerPhone) return normalizePhone(item.ownerPhone) === currentPhone;
       return Boolean(currentName && (item.repName || '').trim() === currentName);
     });
@@ -478,10 +486,12 @@ export function RecordsView({
     for (const c of closeDays) {
       const normDate = normalizeIsoDate(c.date);
       if (!normDate || normDate < monthStart || normDate > monthEnd) continue;
-      const belongsToMe = c.ownerPhone
-        ? normalizePhone(c.ownerPhone) === currentPhone
-        : Boolean(currentName && (c.repName || '').trim() === currentName);
-      if (!belongsToMe) continue;
+      if (!includeAllReps) {
+        const belongsToMe = c.ownerPhone
+          ? normalizePhone(c.ownerPhone) === currentPhone
+          : Boolean(currentName && (c.repName || '').trim() === currentName);
+        if (!belongsToMe) continue;
+      }
       const idStr = String(c.id || '').trim();
       const clientClean = String(c.client || '').trim().replace(/\s+/g, ' ');
       const vehicleClean = String(c.vehicle || '').trim().replace(/\s+/g, ' ');
@@ -505,10 +515,12 @@ export function RecordsView({
     for (const q of queuedCloseDays) {
       const normDate = normalizeIsoDate(q.date);
       if (!normDate || normDate < monthStart || normDate > monthEnd) continue;
-      const belongsToMe = q.ownerPhone
-        ? normalizePhone(q.ownerPhone) === currentPhone
-        : Boolean(currentName && (q.repName || '').trim() === currentName);
-      if (!belongsToMe) continue;
+      if (!includeAllReps) {
+        const belongsToMe = q.ownerPhone
+          ? normalizePhone(q.ownerPhone) === currentPhone
+          : Boolean(currentName && (q.repName || '').trim() === currentName);
+        if (!belongsToMe) continue;
+      }
       const idStr = String(q.id || '').trim();
       const clientClean = String(q.client || '').trim().replace(/\s+/g, ' ');
       const vehicleClean = String(q.vehicle || '').trim().replace(/\s+/g, ' ');
@@ -594,6 +606,7 @@ export function RecordsView({
     queuedCloseDays,
     currentPhone,
     currentName,
+    effectiveSummaryScope,
   ]);
 
   const syncFailed = !recordsSyncBusy && (!recordsSyncReady || Boolean(recordsSyncError));
@@ -613,27 +626,66 @@ export function RecordsView({
                 </div>
                 <div className="min-w-0">
                   <h2 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
-                    {(() => {
-                      const realName = getDisplayRepName(user.name);
-                      return realName ? `ملخص شهر المندوب · ${realName}` : 'ملخص الشهر';
-                    })()}
+                    {effectiveSummaryScope === 'all'
+                      ? 'ملخص الشهر كله'
+                      : (() => {
+                          const realName = getDisplayRepName(user.name);
+                          return realName ? `ملخصك أنت · ${realName}` : 'ملخصك أنت';
+                        })()}
                   </h2>
                   <p className="text-xs sm:text-xs text-[#4A433E] dark:text-[#D0C7BF]">
-                    {repSummaryBusy ? 'جاري تحديث إحصائيات الشهر...' : 'إحصائيات بدل السفر والعمل الإضافي والكميات المستلمة'}
+                    {repSummaryBusy
+                      ? 'جاري تحديث إحصائيات الشهر...'
+                      : effectiveSummaryScope === 'all'
+                        ? `إحصائيات جميع المناديب خلال ${formatMonthAR(repMonth)}`
+                        : `إحصائيات حسابك فقط خلال ${formatMonthAR(repMonth)}`}
                   </p>
                 </div>
               </div>
 
-              <MonthInputAR
-                ariaLabel="اختر الشهر"
-                value={repMonth}
-                onChange={(next) => {
-                  setRepMonth(next);
-                  if (next && next !== summaryMonth) {
-                    onChangeSummaryMonth(next).catch(() => {});
-                  }
-                }}
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                {isAdmin && (
+                  <div
+                    role="group"
+                    aria-label="نطاق ملخص الشهر"
+                    className="inline-flex items-center p-1 rounded-xl bg-[#F3EDE6] dark:bg-[#204349] border border-[#DFD5CA] dark:border-[#204349]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setRepSummaryScope('all')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors whitespace-nowrap ${
+                        repSummaryScope === 'all'
+                          ? 'bg-[#6b102e] dark:bg-[#0E766D] text-white dark:text-[#EEF1F6] shadow-2xs'
+                          : 'text-[#4A423C] dark:text-[#A7EAE3] hover:text-[#1E1A18] dark:hover:text-[#EEF1F6]'
+                      }`}
+                    >
+                      ملخص الشهر كله
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRepSummaryScope('me')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors whitespace-nowrap ${
+                        repSummaryScope === 'me'
+                          ? 'bg-[#6b102e] dark:bg-[#0E766D] text-white dark:text-[#EEF1F6] shadow-2xs'
+                          : 'text-[#4A423C] dark:text-[#A7EAE3] hover:text-[#1E1A18] dark:hover:text-[#EEF1F6]'
+                      }`}
+                    >
+                      ملخصك أنت
+                    </button>
+                  </div>
+                )}
+
+                <MonthInputAR
+                  ariaLabel="اختر الشهر"
+                  value={repMonth}
+                  onChange={(next) => {
+                    setRepMonth(next);
+                    if (next && next !== summaryMonth) {
+                      onChangeSummaryMonth(next).catch(() => {});
+                    }
+                  }}
+                />
+              </div>
             </div>
 
             {/* 4 Monthly KPI Cards */}
@@ -1191,9 +1243,10 @@ export function RecordsView({
                           <button
                             type="button"
                             onClick={() => onRemoveQueue(qItem.requestId)}
-                            className="px-2.5 py-1 text-xs font-bold text-red-600"
+                            className="px-2.5 py-1 text-xs font-bold text-red-600 dark:text-[#EEF1F6] inline-flex items-center gap-1"
                           >
-                            إلغاء
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>حذف</span>
                           </button>
                         ) : (
                           <button
@@ -1292,9 +1345,10 @@ export function RecordsView({
                                 <button
                                   type="button"
                                   onClick={() => onRemoveQueue(qItem.requestId)}
-                                  className="px-2 py-1 text-xs font-bold text-red-600"
+                                  className="px-2 py-1 text-xs font-bold text-red-600 dark:text-[#EEF1F6] inline-flex items-center gap-1"
                                 >
-                                  إلغاء
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>حذف</span>
                                 </button>
                               </div>
                             ) : (
@@ -1688,9 +1742,10 @@ export function RecordsView({
                               <button
                                 type="button"
                                 onClick={() => onRemoveQueue(qItem.requestId)}
-                                className="px-2 py-1 text-xs font-bold text-red-600"
+                                className="px-2 py-1 text-xs font-bold text-red-600 dark:text-[#EEF1F6] inline-flex items-center gap-1"
                               >
-                                إلغاء
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>حذف</span>
                               </button>
                             </div>
                           ) : (
@@ -1889,9 +1944,10 @@ export function RecordsView({
                                 <button
                                   type="button"
                                   onClick={() => onRemoveQueue(qItem.requestId)}
-                                  className="px-2 py-1 text-xs font-bold text-red-600"
+                                  className="px-2 py-1 text-xs font-bold text-red-600 dark:text-[#EEF1F6] inline-flex items-center gap-1"
                                 >
-                                  إلغاء
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>حذف</span>
                                 </button>
                               </div>
                             ) : (

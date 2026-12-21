@@ -414,8 +414,15 @@ export function BasculeTollsView({
         if (b.clientName) historyNames.push(b.clientName.trim());
       });
     });
-    return [...historyNames, ...savedClients.map((c) => c.trim()).filter(Boolean)];
-  }, [savedClients, ledger.entries]);
+    sheetCustodySettlements.forEach((s) => {
+      (s.expenses || []).forEach((exp) => {
+        if (exp.type !== 'cards' && exp.name?.trim()) {
+          historyNames.push(exp.name.trim());
+        }
+      });
+    });
+    return historyNames;
+  }, [ledger.entries, sheetCustodySettlements]);
 
   const tollLabelSuggestions = useMemo(() => {
     const labels: string[] = [];
@@ -424,8 +431,15 @@ export function BasculeTollsView({
         if (t.label?.trim()) labels.push(t.label.trim());
       });
     });
-    return [...labels, ...savedClients.map((c) => c.trim()).filter(Boolean)];
-  }, [savedClients, ledger.entries]);
+    sheetCustodySettlements.forEach((s) => {
+      (s.expenses || []).forEach((exp) => {
+        if (exp.type === 'cards' && exp.name?.trim()) {
+          labels.push(exp.name.trim());
+        }
+      });
+    });
+    return labels;
+  }, [ledger.entries, sheetCustodySettlements]);
 
   const visibleLedgerEntries = useMemo(
     () => ledger.entries.slice(0, 20),
@@ -825,7 +839,7 @@ export function BasculeTollsView({
                 value={custodyAmountInput}
                 onChange={(e) => setCustodyAmountInput(e.target.value)}
                 placeholder="2000"
-                className="w-32 sm:w-36 px-3.5 py-2 min-h-[40px] text-sm font-bold font-mono-tabular bg-white text-[#1E1A18] rounded-xl focus:outline-none"
+                className="w-32 sm:w-36 px-3.5 py-2 min-h-[40px] text-sm font-bold font-mono-tabular bg-white dark:bg-[#1C3B40] text-[#1E1A18] dark:text-[#EEF1F6] dark:border dark:border-[#204349] rounded-xl focus:outline-none"
               />
 
               <button

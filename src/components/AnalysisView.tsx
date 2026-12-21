@@ -3,7 +3,7 @@ import {AlertCircle, MapPin, Plus, RotateCcw, Share2, X} from 'lucide-react';
 import {LabSampleResult} from '../types';
 import {normalizeArabicText} from '../utils/arabicNormalize';
 import {generateAndShareAnalysisImage} from '../utils/canvasShare';
-import {recordFieldSuggestion} from '../utils/suggestionStore';
+import {rankFieldSuggestions, recordFieldSuggestion} from '../utils/suggestionStore';
 import {SmartSuggestionInput} from './FormAssist';
 
 const ANALYSIS_DRAFT_STORAGE_KEY = 'tagaddod_analysis_draft_v1';
@@ -51,14 +51,38 @@ const EASTERN_DIGIT_MAP: Record<string, string> = {
   '۹': '9',
 };
 
-function toEnglishDecimalString(raw: unknown): string {
-  const mapped = String(raw ?? '')
+function normalizeNumericInput(raw: unknown): string {
+  return String(raw ?? '')
     .replace(/[٠-٩۰-۹]/g, (ch) => EASTERN_DIGIT_MAP[ch] || ch)
     .replace(/[٫،,]/g, '.')
-    .replace(/[^\d.]/g, '');
-  const firstDot = mapped.indexOf('.');
-  if (firstDot === -1) return mapped;
-  return `${mapped.slice(0, firstDot + 1)}${mapped.slice(firstDot + 1).replace(/\./g, '')}`;
+    .replace(/−/g, '-');
+}
+
+const VALID_UNSIGNED_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
+
+function validateNumericText(
+  raw: string,
+  fieldLabel: string,
+  required: boolean
+): string {
+  const trimmed = normalizeNumericInput(raw).trim();
+  if (!trimmed) {
+    return required ? `من فضلك أدخل «${fieldLabel}» أولًا.` : '';
+  }
+  if (trimmed.includes('-')) {
+    return `الأرقام السالبة غير مسموح بها في «${fieldLabel}».`;
+  }
+  if (/[^0-9.]/.test(trimmed)) {
+    return `يُرجى إدخال أرقام فقط في «${fieldLabel}» بدون حروف أو رموز.`;
+  }
+  if (!VALID_UNSIGNED_DECIMAL_RE.test(trimmed)) {
+    return `صيغة الرقم غير صحيحة في «${fieldLabel}».`;
+  }
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num < 0) {
+    return `تأكد من القيمة المدخلة في «${fieldLabel}».`;
+  }
+  return '';
 }
 
 function readSavedAnalysisDraft(): AnalysisDraftState {
@@ -69,22 +93,22 @@ function readSavedAnalysisDraft(): AnalysisDraftState {
     return {
       clientName: typeof parsed?.clientName === 'string' ? parsed.clientName : '',
       vehicleType: typeof parsed?.vehicleType === 'string' ? parsed.vehicleType : '',
-      acids: typeof parsed?.acids === 'string' ? toEnglishDecimalString(parsed.acids) : '',
+      acids: typeof parsed?.acids === 'string' ? normalizeNumericInput(parsed.acids) : '',
       emptyWeight:
         typeof parsed?.emptyWeight === 'string'
-          ? toEnglishDecimalString(parsed.emptyWeight)
+          ? normalizeNumericInput(parsed.emptyWeight)
           : '',
       beforeBoil:
         typeof parsed?.beforeBoil === 'string'
-          ? toEnglishDecimalString(parsed.beforeBoil)
+          ? normalizeNumericInput(parsed.beforeBoil)
           : '',
       afterBoil:
         typeof parsed?.afterBoil === 'string'
-          ? toEnglishDecimalString(parsed.afterBoil)
+          ? normalizeNumericInput(parsed.afterBoil)
           : '',
       sedimentWeight:
         typeof parsed?.sedimentWeight === 'string'
-          ? toEnglishDecimalString(parsed.sedimentWeight)
+          ? normalizeNumericInput(parsed.sedimentWeight)
           : '',
     };
   } catch {
@@ -149,12 +173,15 @@ export function AnalysisView({
       return;
     }
     const norm = normalizeArabicText(clean);
-    const existing = savedClients.find((c) => normalizeArabicText(c) === norm);
+    const localAnalysisClients = rankFieldSuggestions('analysis:client', savedClients).map(
+      (item) => item.label
+    );
+    const existing = localAnalysisClients.find((c) => normalizeArabicText(c) === norm);
     const finalName = existing || clean;
     if (!existing) {
       recordFieldSuggestion('analysis:client', clean);
       onAddClient?.(clean);
-      onToast(`تمت إضافة «${clean}» لقائمة العملاء المشتركة.`, 'success');
+      onToast(`تمت إضافة «${clean}» لقائمة عملاء التحليل.`, 'success');
     } else {
       onToast(`العميل «${existing}» موجود بالفعل، تم اختياره.`, 'info');
     }
@@ -172,12 +199,29 @@ export function AnalysisView({
     };
   }, [missingLocationClient]);
 
+  const fieldErrors: Partial<Record<'acids' | 'emptyWeight' | 'beforeBoil' | 'afterBoil' | 'sedimentWeight', string>> = {
+    acids: acids.trim() ? validateNumericText(acids, 'الأحماض (%)', true) : '',
+    emptyWeight: emptyWeight.trim()
+      ? validateNumericText(emptyWeight, 'وزن البيكر فارغ', true)
+      : '',
+    beforeBoil: beforeBoil.trim()
+      ? validateNumericText(beforeBoil, 'وزن البيكر مليان', true)
+      : '',
+    afterBoil: afterBoil.trim()
+      ? validateNumericText(afterBoil, 'وزن البيكر بعد الغليان', false)
+      : '',
+    sedimentWeight: sedimentWeight.trim()
+      ? validateNumericText(sedimentWeight, 'وزن الرواسب في البيكر', false)
+      : '',
+  };
+  const hasLiveFieldErrors = Object.values(fieldErrors).some(Boolean);
+
   const updateDraftField = (
     field: keyof AnalysisDraftState,
     rawValue: string,
     isNumeric = false
   ) => {
-    const value = isNumeric ? toEnglishDecimalString(rawValue) : rawValue;
+    const value = isNumeric ? normalizeNumericInput(rawValue) : rawValue;
     setDraft((prev) => {
       const next = {...prev, [field]: value};
       persistAnalysisDraft(next);
@@ -188,41 +232,51 @@ export function AnalysisView({
   };
 
   const toNum = (raw: string) => {
-    const v = Number(toEnglishDecimalString(raw));
-    return Number.isFinite(v) ? v : 0;
+    const trimmed = normalizeNumericInput(raw).trim();
+    if (!trimmed) return 0;
+    if (!VALID_UNSIGNED_DECIMAL_RE.test(trimmed)) return NaN;
+    const v = Number(trimmed);
+    return Number.isFinite(v) ? v : NaN;
   };
 
   const validateLabInputs = (): string => {
     if (!vehicleType.trim()) {
       return 'من فضلك اختر أو اكتب نوع العربية أولًا (حقل إجباري).';
     }
-    const acidsRaw = acids.trim();
-    const emptyRaw = emptyWeight.trim();
-    const beforeRaw = beforeBoil.trim();
+
+    const acidsErr = validateNumericText(acids, 'الأحماض (%)', true);
+    if (acidsErr) return acidsErr;
+
+    const emptyErr = validateNumericText(emptyWeight, 'وزن البيكر فارغ', true);
+    if (emptyErr) return emptyErr;
+
+    const beforeErr = validateNumericText(beforeBoil, 'وزن البيكر مليان', true);
+    if (beforeErr) return beforeErr;
+
+    const afterErr = validateNumericText(afterBoil, 'وزن البيكر بعد الغليان', false);
+    if (afterErr) return afterErr;
+
+    const sedimentErr = validateNumericText(sedimentWeight, 'وزن الرواسب في البيكر', false);
+    if (sedimentErr) return sedimentErr;
+
     const afterRaw = afterBoil.trim();
     const sedimentRaw = sedimentWeight.trim();
-
-    if (!acidsRaw) {
-      return 'من فضلك أدخل نسبة الأحماض أولًا (حقل إجباري).';
-    }
-    if (!Number.isFinite(Number(acidsRaw))) {
-      return 'من فضلك أدخل رقمًا صحيحًا في خانة الأحماض.';
-    }
 
     const acidsVal = toNum(acids);
     const emptyVal = toNum(emptyWeight);
     const beforeVal = toNum(beforeBoil);
-    const afterVal = toNum(afterBoil);
-    const sedimentVal = toNum(sedimentWeight);
+    const afterVal = afterRaw ? toNum(afterBoil) : 0;
+    const sedimentVal = sedimentRaw ? toNum(sedimentWeight) : 0;
 
-    if ([acidsVal, emptyVal, beforeVal, afterVal, sedimentVal].some((v) => v < 0)) {
-      return 'لا يمكن إدخال قيم سالبة في الأوزان أو الأحماض.';
+    if (
+      [acidsVal, emptyVal, beforeVal, afterVal, sedimentVal].some(
+        (v) => !Number.isFinite(v) || v < 0
+      )
+    ) {
+      return 'تأكد من الأرقام المدخلة — لا يمكن إدخال قيم سالبة أو غير رقمية.';
     }
     if (acidsVal > 100) {
-      return 'نسبة الأحماض غير منطقية (يجب أن تكون بين 0% و 100%).';
-    }
-    if (!emptyRaw || !beforeRaw) {
-      return 'من فضلك أدخل وزن البيكر فارغ ووزن البيكر مليان أولًا.';
+      return 'نسبة الأحماض غير منطقية (يجب أن تكون بين 0% و 100%). تأكد من الأرقام.';
     }
     if (beforeVal <= emptyVal) {
       return 'خطأ في الأوزان: وزن البيكر مليان يجب أن يكون أكبر من وزن البيكر فارغ.';
@@ -245,23 +299,54 @@ export function AnalysisView({
     return '';
   };
 
+  const validateComputedResult = (res: LabSampleResult): string => {
+    if (
+      !Number.isFinite(res.waterPct) ||
+      res.waterPct < 0 ||
+      res.waterPct > 100
+    ) {
+      return 'نسبة المياه المحسوبة غير منطقية (خارج 0% إلى 100%) — تأكد من الأوزان المدخلة.';
+    }
+    if (
+      !Number.isFinite(res.sedimentPct) ||
+      res.sedimentPct < 0 ||
+      res.sedimentPct > 100
+    ) {
+      return 'نسبة الرواسب المحسوبة غير منطقية (خارج 0% إلى 100%) — تأكد من الأوزان المدخلة.';
+    }
+    if (cleanFloat(res.waterPct + res.sedimentPct) > 100) {
+      return 'مجموع نسبة المياه والرواسب تعدّى 100% — تأكد من الأوزان المدخلة.';
+    }
+    if (!Number.isFinite(res.acidPct) || res.acidPct < 0 || res.acidPct > 100) {
+      return 'نسبة الأحماض المحسوبة غير منطقية (خارج 0% إلى 100%) — تأكد من الأرقام المدخلة.';
+    }
+    if (
+      !Number.isFinite(res.deductionPerTon) ||
+      res.deductionPerTon < 0 ||
+      res.deductionPerTon > 1000
+    ) {
+      return 'قيمة الخصم الناتجة غير منطقية (يجب أن تكون بين 0 و 1000 كجم/طن) — تأكد من الأرقام المدخلة.';
+    }
+    return '';
+  };
+
   const computeAnalysis = (): LabSampleResult => {
     const resolvedClient = clientName.trim() || 'عميل بدون اسم';
     const acidsInput = toNum(acids);
     const emptyVal = toNum(emptyWeight);
     const beforeVal = toNum(beforeBoil);
-    const afterVal = toNum(afterBoil);
-    const sedimentVal = toNum(sedimentWeight);
+    const afterVal = afterBoil.trim() ? toNum(afterBoil) : 0;
+    const sedimentVal = sedimentWeight.trim() ? toNum(sedimentWeight) : 0;
 
     const sampleDenom = cleanFloat(beforeVal - emptyVal);
-    const waterDiff = cleanFloat(beforeVal - afterVal);
-    const sedimentDiff = cleanFloat(sedimentVal - emptyVal);
+    const waterDiff = afterBoil.trim() ? cleanFloat(beforeVal - afterVal) : 0;
+    const sedimentDiff = sedimentWeight.trim() ? cleanFloat(sedimentVal - emptyVal) : 0;
 
     const waterPct =
-      sampleDenom !== 0 ? Math.max(0, cleanFloat((waterDiff / sampleDenom) * 100)) : 0;
+      sampleDenom > 0 ? cleanFloat((waterDiff / sampleDenom) * 100) : NaN;
     const sedimentPct =
-      sampleDenom !== 0 ? Math.max(0, cleanFloat((sedimentDiff / sampleDenom) * 100)) : 0;
-    const acidPct = Math.max(0, cleanFloat(acidsInput));
+      sampleDenom > 0 ? cleanFloat((sedimentDiff / sampleDenom) * 100) : NaN;
+    const acidPct = cleanFloat(acidsInput);
 
     const acidPenalty = acidPct > 3 ? cleanFloat((acidPct - 3) * 10) : 0;
     const wsSum = cleanFloat(waterPct + sedimentPct);
@@ -282,7 +367,7 @@ export function AnalysisView({
     };
   };
 
-  const result = calculatedResult;
+  const result = calculatedResult && !validationError && !hasLiveFieldErrors ? calculatedResult : null;
 
   const handleCalculate = () => {
     const err = validateLabInputs();
@@ -297,12 +382,23 @@ export function AnalysisView({
       }
       return;
     }
+    const nextResult = computeAnalysis();
+    const boundsErr = validateComputedResult(nextResult);
+    if (boundsErr) {
+      setCalculatedResult(null);
+      setValidationError(boundsErr);
+      onToast(boundsErr, 'error', 6000);
+      return;
+    }
     recordFieldSuggestion('analysis:vehicleType', vehicleType.trim());
+    const trimmedClient = clientName.trim();
+    if (trimmedClient) {
+      recordFieldSuggestion('analysis:client', trimmedClient);
+    }
     setValidationError('');
-    setCalculatedResult(computeAnalysis());
+    setCalculatedResult(nextResult);
     onToast('تم حساب نتائج التحليل.', 'success');
 
-    const trimmedClient = clientName.trim();
     if (
       trimmedClient &&
       !hasSavedClientLocation(trimmedClient) &&
@@ -329,6 +425,13 @@ export function AnalysisView({
     }
     if (!calculatedResult) {
       onToast('اضغط «احسب التحليل» أولًا قبل المشاركة.', 'warning');
+      return;
+    }
+    const boundsErr = validateComputedResult(calculatedResult);
+    if (boundsErr) {
+      setCalculatedResult(null);
+      setValidationError(boundsErr);
+      onToast(boundsErr, 'error', 6000);
       return;
     }
     setShareBusy(true);
@@ -393,13 +496,24 @@ export function AnalysisView({
 
   return (
     <>
-      <section className="max-w-[560px] mx-auto bg-[#ECEAEF] dark:bg-[#191417] border-[1.5px] border-[#7D0F2E] dark:border-[#9B1D42] rounded-[26px] p-5 sm:p-7 shadow-md space-y-4">
+      <div
+        aria-hidden="true"
+        className="fixed inset-y-0 right-0 w-[3px] bg-[#891336] dark:hidden pointer-events-none z-[36]"
+      />
+      <div
+        aria-hidden="true"
+        className="fixed inset-y-0 left-0 w-[3px] bg-[#891336] dark:hidden pointer-events-none z-[36]"
+      />
+      <section
+        data-analysis-page="true"
+        className="max-w-[560px] mx-auto bg-[#E6E7EB] dark:bg-[#132B2F] border-[1.5px] border-[#891336] dark:border-[#204349] rounded-[26px] p-5 sm:p-7 shadow-md space-y-4"
+      >
         {/* Header Title + Subtle Divider */}
         <div className="text-center pb-1">
-          <h2 className="text-2xl font-extrabold text-[#7D0F2E] dark:text-amber-400">
+          <h2 className="text-2xl font-extrabold text-[#090F1B] dark:text-[#EEF1F6]">
             تحليل عينة
           </h2>
-          <div className="mx-auto w-3/4 h-px bg-[#DFC7CF] dark:bg-[#3D252D] mt-2.5" />
+          <div className="mx-auto w-3/4 h-px bg-[#D1D4DB] dark:bg-[#204349] mt-2.5" />
         </div>
 
         {/* Clear Fields Button directly below heading and above client name */}
@@ -407,7 +521,7 @@ export function AnalysisView({
           <button
             type="button"
             onClick={() => setConfirmClearOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs sm:text-sm font-extrabold text-[#7D0F2E] dark:text-amber-400 bg-white dark:bg-[#110D0F] hover:bg-[#F7F1F3] dark:hover:bg-[#261F23] border border-[#DFC7CF] dark:border-[#3D252D] rounded-xl shadow-xs transition-colors active:scale-[0.98]"
+            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs sm:text-sm font-extrabold text-[#891336] dark:text-[#A7EAE3] bg-[#FFFFFF] dark:bg-[#204349] hover:bg-[#F9FAFC] dark:hover:bg-[#1C3B40] border border-[#D1D4DB] dark:border-[#0C9488] rounded-xl shadow-xs transition-colors active:scale-[0.98]"
           >
             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
             <span>تفريغ الحقول</span>
@@ -416,9 +530,9 @@ export function AnalysisView({
 
         {/* Stacked Top Fields: اسم العميل + نوع العربية + الأحماض (%) */}
         <div className="space-y-3">
-          <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
+          <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1D242E] dark:text-[#A7EAE3]">
             <div className="flex items-center justify-between gap-2">
-              <label htmlFor="analysisClientInput" className="block">
+              <label htmlFor="analysisClientInput" className="block text-[#1D242E] dark:text-[#A7EAE3]">
                 اسم العميل
               </label>
               <button
@@ -428,15 +542,19 @@ export function AnalysisView({
                   setAddingNewClient(nextOpen);
                   if (nextOpen) {
                     const currentTrimmed = clientName.trim();
+                    const localAnalysisClients = rankFieldSuggestions(
+                      'analysis:client',
+                      savedClients
+                    ).map((item) => item.label);
                     const alreadyExists =
                       currentTrimmed &&
-                      savedClients.some(
+                      localAnalysisClients.some(
                         (c) => normalizeArabicText(c) === normalizeArabicText(currentTrimmed)
                       );
                     setNewClientDraft(alreadyExists ? '' : currentTrimmed);
                   }
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-extrabold text-[#7D0F2E] dark:text-amber-400 bg-white dark:bg-[#110D0F] hover:bg-[#F7F1F3] dark:hover:bg-[#261F23] border border-[#DFC7CF] dark:border-[#3D252D] rounded-lg transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-extrabold text-[#891336] dark:text-[#A7EAE3] bg-[#FFFFFF] dark:bg-[#204349] hover:bg-[#F9FAFC] dark:hover:bg-[#1C3B40] border border-[#D1D4DB] dark:border-[#0C9488] rounded-lg transition-colors"
               >
                 <Plus className="w-3 h-3 shrink-0" />
                 <span>عميل جديد</span>
@@ -451,7 +569,7 @@ export function AnalysisView({
               suggestions={savedClients}
               suggestionLabel="اسم العميل"
               placeholder="اختر عميلًا من القائمة أو ابحث بالاسم"
-              className="w-full px-4 py-3 pe-10 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#4A4346] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+              className="w-full px-4 py-3 pe-10 text-sm font-semibold text-[#090F1B] dark:text-[#EEF1F6] placeholder:text-[#4A4346] dark:placeholder:text-[#A7EAE3]/70 bg-[#FFFFFF] dark:bg-[#1C3B40] border border-[#D1D4DB] dark:border-[#204349] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#891336]/25 dark:focus:ring-[#0C9488]"
             />
             {addingNewClient && (
               <div className="flex items-center gap-2 pt-1">
@@ -467,13 +585,13 @@ export function AnalysisView({
                     }
                   }}
                   placeholder="اكتب اسم العميل الجديد..."
-                  className="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] bg-white dark:bg-[#110D0F] border border-[#7D0F2E]/50 dark:border-amber-400/50 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+                  className="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm font-semibold text-[#090F1B] dark:text-[#EEF1F6] bg-[#FFFFFF] dark:bg-[#1C3B40] border border-[#D1D4DB] dark:border-[#0C9488] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#891336]/25 dark:focus:ring-[#0C9488]"
                 />
                 <button
                   type="button"
                   data-instant-tap="true"
                   onClick={handleSaveNewClient}
-                  className="px-3.5 py-2 text-xs font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] rounded-xl shrink-0"
+                  className="px-3.5 py-2 text-xs font-extrabold text-white bg-[#891336] dark:bg-[#0E766D] hover:bg-[#6E0F2B] dark:hover:bg-[#0C9488] rounded-xl shrink-0"
                 >
                   إضافة
                 </button>
@@ -483,7 +601,7 @@ export function AnalysisView({
                     setAddingNewClient(false);
                     setNewClientDraft('');
                   }}
-                  className="px-2.5 py-2 text-xs font-bold text-[#3E3834] dark:text-[#DBD2CA] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-xl shrink-0"
+                  className="px-2.5 py-2 text-xs font-bold text-[#1D242E] dark:text-[#A7EAE3] bg-[#FFFFFF] dark:bg-[#204349] border border-[#D1D4DB] dark:border-[#204349] rounded-xl shrink-0"
                 >
                   إلغاء
                 </button>
@@ -491,9 +609,9 @@ export function AnalysisView({
             )}
           </div>
 
-          <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
-            <label htmlFor="analysisVehicleInput" className="block">
-              نوع العربية <span className="text-red-600 dark:text-red-400">*</span>
+          <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1D242E] dark:text-[#A7EAE3]">
+            <label htmlFor="analysisVehicleInput" className="block text-[#1D242E] dark:text-[#A7EAE3]">
+              نوع العربية <span className="text-[#891336] dark:text-[#A7EAE3]">*</span>
             </label>
             <SmartSuggestionInput
               id="analysisVehicleInput"
@@ -505,17 +623,17 @@ export function AnalysisView({
               suggestions={DEFAULT_VEHICLE_TYPES}
               suggestionLabel="نوع العربية"
               placeholder="اضغط لاختيار نوع العربية أو اكتب نوعًا جديدًا"
-              className={`w-full px-4 py-3 pe-10 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#4A4346] bg-white dark:bg-[#110D0F] rounded-2xl focus:outline-none focus:ring-2 ${
+              className={`w-full px-4 py-3 pe-10 text-sm font-semibold text-[#090F1B] dark:text-[#EEF1F6] placeholder:text-[#4A4346] dark:placeholder:text-[#A7EAE3]/70 bg-[#FFFFFF] dark:bg-[#1C3B40] rounded-2xl focus:outline-none focus:ring-2 ${
                 validationError && !vehicleType.trim()
-                  ? 'border-2 border-red-500 focus:ring-red-500/25'
-                  : 'border border-[#E5E1E6] dark:border-[#30262A] focus:ring-[#7D0F2E]/25'
+                  ? 'border-2 border-[#891336] dark:border-[#7A3340] focus:ring-[#891336]/25'
+                  : 'border border-[#D1D4DB] dark:border-[#204349] focus:ring-[#891336]/25 dark:focus:ring-[#0C9488]'
               }`}
             />
           </div>
 
-          <label className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
-            <span className="block">
-              الأحماض (%) <span className="text-red-600 dark:text-red-400">*</span>
+          <label className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1D242E] dark:text-[#A7EAE3]">
+            <span className="block text-[#1D242E] dark:text-[#A7EAE3]">
+              الأحماض (%) <span className="text-[#891336] dark:text-[#A7EAE3]">*</span>
             </span>
             <input
               id="analysisAcidsInput"
@@ -527,13 +645,23 @@ export function AnalysisView({
               value={acids}
               onChange={(e) => updateDraftField('acids', e.target.value, true)}
               placeholder="0"
-              className="w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-left text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#B5AAB0] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+              aria-invalid={Boolean(fieldErrors.acids)}
+              className={`w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-right text-[#090F1B] dark:text-[#EEF1F6] placeholder:text-[#090F1B]/50 dark:placeholder:text-[#A7EAE3]/70 bg-[#FFFFFF] dark:bg-[#1C3B40] rounded-2xl focus:outline-none focus:ring-2 ${
+                fieldErrors.acids
+                  ? 'border-2 border-[#891336] dark:border-[#7A3340] focus:ring-[#891336]/25'
+                  : 'border border-[#D1D4DB] dark:border-[#204349] focus:ring-[#891336]/25 dark:focus:ring-[#0C9488]'
+              }`}
             />
+            {fieldErrors.acids && (
+              <span className="block text-xs font-bold text-[#891336] dark:text-[#EEF1F6]">
+                {fieldErrors.acids}
+              </span>
+            )}
           </label>
         </div>
 
         {/* 2x2 Beaker Weights Panel */}
-        <div className="bg-[#E2D9DE] dark:bg-[#231B1F] rounded-2xl p-3 sm:p-3.5">
+        <div className="bg-[#D1D4DB]/55 dark:bg-[#132B2F] rounded-2xl p-3 sm:p-3.5">
           <div className="grid grid-cols-2 gap-3">
             {(
               [
@@ -542,33 +670,46 @@ export function AnalysisView({
                 {key: 'afterBoil', label: 'وزن البيكر بعد الغليان', val: afterBoil},
                 {key: 'sedimentWeight', label: 'وزن الرواسب في البيكر', val: sedimentWeight},
               ] as const
-            ).map((field) => (
-              <label
-                key={field.key}
-                className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl p-3 sm:p-3.5 flex flex-col items-center justify-between gap-2.5 text-center"
-              >
-                <span className="text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] leading-snug">
-                  {field.label}
-                </span>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  lang="en"
-                  dir="ltr"
-                  value={field.val}
-                  onChange={(e) => updateDraftField(field.key, e.target.value, true)}
-                  placeholder="0"
-                  className="w-full py-2 px-3 text-center text-sm sm:text-base font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#B5AAB0] bg-white dark:bg-[#1E191B] border border-[#DED9DF] dark:border-[#342A2E] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
-                />
-              </label>
-            ))}
+            ).map((field) => {
+              const fErr = fieldErrors[field.key];
+              return (
+                <label
+                  key={field.key}
+                  className="bg-[#F9FAFC] dark:bg-[#204349] rounded-2xl p-3 sm:p-3.5 flex flex-col items-stretch justify-between gap-2 text-right border border-[#D1D4DB]/70 dark:border-[#204349]"
+                >
+                  <span className="text-xs sm:text-sm font-extrabold text-[#1D242E] dark:text-[#A7EAE3] leading-snug text-center">
+                    {field.label}
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    lang="en"
+                    dir="ltr"
+                    value={field.val}
+                    onChange={(e) => updateDraftField(field.key, e.target.value, true)}
+                    placeholder="0"
+                    aria-invalid={Boolean(fErr)}
+                    className={`w-full py-2 px-3 text-right text-sm sm:text-base font-extrabold font-mono-tabular text-[#090F1B] dark:text-[#EEF1F6] placeholder:text-[#090F1B]/50 dark:placeholder:text-[#A7EAE3]/70 bg-[#FFFFFF] dark:bg-[#1C3B40] rounded-xl focus:outline-none focus:ring-2 ${
+                      fErr
+                        ? 'border-2 border-[#891336] dark:border-[#7A3340] focus:ring-[#891336]/25'
+                        : 'border border-[#D1D4DB] dark:border-[#204349] focus:ring-[#891336]/25 dark:focus:ring-[#0C9488]'
+                    }`}
+                  />
+                  {fErr && (
+                    <span className="text-[11px] leading-snug font-bold text-[#891336] dark:text-[#EEF1F6] text-center">
+                      {fErr}
+                    </span>
+                  )}
+                </label>
+              );
+            })}
           </div>
         </div>
 
         {validationError && (
           <div
             role="alert"
-            className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-bold text-red-700 dark:text-red-300 flex items-center gap-2"
+            className="p-3 rounded-2xl bg-[#FFFFFF] dark:bg-[#3E1D24] border border-[#891336]/50 dark:border-[#7A3340] text-xs font-bold text-[#891336] dark:text-[#EEF1F6] flex items-center gap-2"
           >
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{validationError}</span>
@@ -581,91 +722,98 @@ export function AnalysisView({
             type="button"
             data-instant-tap="true"
             onClick={handleCalculate}
-            className="px-10 py-2.5 text-sm sm:text-base font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] rounded-2xl shadow-sm transition-colors"
+            className="px-10 py-2.5 text-sm sm:text-base font-extrabold text-white bg-[#891336] dark:bg-[#0E766D] hover:bg-[#6E0F2B] dark:hover:bg-[#0C9488] rounded-2xl shadow-sm transition-colors"
           >
             احسب التحليل
           </button>
         </div>
 
-        {/* 3-Column Results Panel */}
-        <div className="bg-[#E2D9DE] dark:bg-[#231B1F] rounded-2xl p-3 grid grid-cols-3 gap-2.5 text-center">
-          <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
-            <span className="block text-xs sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
-              نسبة المياه
-            </span>
-            <b
-              dir="ltr"
-              lang="en"
-              className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
-            >
-              {result ? `${result.waterPct.toFixed(2)}%` : '0.00%'}
-            </b>
-          </div>
-          <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
-            <span className="block text-xs sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
-              نسبة الرواسب
-            </span>
-            <b
-              dir="ltr"
-              lang="en"
-              className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
-            >
-              {result ? `${result.sedimentPct.toFixed(2)}%` : '0.00%'}
-            </b>
-          </div>
-          <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
-            <span className="block text-xs sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
-              نسبة الأحماض
-            </span>
-            <b
-              dir="ltr"
-              lang="en"
-              className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#7D0F2E] dark:text-amber-400"
-            >
-              {result ? `${result.acidPct.toFixed(2)}%` : '0.00%'}
-            </b>
-          </div>
-        </div>
+        {result && (
+          <>
+            {/* 3-Column Results Panel */}
+            <div className="bg-[#D1D4DB]/55 dark:bg-[#132B2F] rounded-2xl p-3 grid grid-cols-3 gap-2.5 text-center">
+              <div className="bg-[#F9FAFC] dark:bg-[#204349] rounded-2xl py-3 px-2 border border-[#D1D4DB]/70 dark:border-[#204349]">
+                <span className="block text-xs sm:text-xs font-bold text-[#1D242E] dark:text-[#A7EAE3] mb-1">
+                  نسبة المياه
+                </span>
+                <b
+                  dir="ltr"
+                  lang="en"
+                  className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#891336] dark:text-[#EEF1F6]"
+                >
+                  {`${result.waterPct.toFixed(2)}%`}
+                </b>
+              </div>
+              <div className="bg-[#F9FAFC] dark:bg-[#204349] rounded-2xl py-3 px-2 border border-[#D1D4DB]/70 dark:border-[#204349]">
+                <span className="block text-xs sm:text-xs font-bold text-[#1D242E] dark:text-[#A7EAE3] mb-1">
+                  نسبة الرواسب
+                </span>
+                <b
+                  dir="ltr"
+                  lang="en"
+                  className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#891336] dark:text-[#EEF1F6]"
+                >
+                  {`${result.sedimentPct.toFixed(2)}%`}
+                </b>
+              </div>
+              <div className="bg-[#F9FAFC] dark:bg-[#204349] rounded-2xl py-3 px-2 border border-[#D1D4DB]/70 dark:border-[#204349]">
+                <span className="block text-xs sm:text-xs font-bold text-[#1D242E] dark:text-[#A7EAE3] mb-1">
+                  نسبة الأحماض
+                </span>
+                <b
+                  dir="ltr"
+                  lang="en"
+                  className="text-base sm:text-lg font-extrabold font-mono-tabular text-[#891336] dark:text-[#EEF1F6]"
+                >
+                  {`${result.acidPct.toFixed(2)}%`}
+                </b>
+              </div>
+            </div>
 
-        {/* Centered Burgundy Deduction Card */}
-        <div className="flex justify-center">
-          <div className="bg-[#7D0F2E] text-white rounded-2xl px-8 py-3.5 min-w-[220px] text-center shadow-md space-y-1">
-            <span className="block text-xs font-bold text-white/95">
-              الخصم بالطن (كجم/طن)
-            </span>
-            <b
-              dir="ltr"
-              lang="en"
-              className="block text-2xl sm:text-3xl font-extrabold font-mono-tabular"
-            >
-              {result ? result.deductionPerTon : 0}
-            </b>
-          </div>
-        </div>
+            {/* Centered Deduction Card */}
+            <div className="flex justify-center">
+              <div
+                data-deduction-card="true"
+                className="bg-[#891336] dark:bg-[#3E1D24] border border-[#891336] dark:border-[#7A3340] text-white rounded-2xl px-8 py-3.5 min-w-[220px] text-center shadow-md space-y-1"
+              >
+                <span className="block text-xs font-bold text-white">
+                  الخصم بالطن (كجم/طن)
+                </span>
+                <b
+                  dir="ltr"
+                  lang="en"
+                  className="block text-2xl sm:text-3xl font-extrabold font-mono-tabular text-white"
+                >
+                  {result.deductionPerTon}
+                </b>
+              </div>
+            </div>
+
+            {/* Bottom Action Buttons Row */}
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                disabled={shareBusy}
+                onClick={handleShare}
+                className="px-7 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-[#891336] dark:bg-[#0E766D] hover:bg-[#6E0F2B] dark:hover:bg-[#0C9488] disabled:opacity-50 rounded-2xl inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
+              >
+                <Share2 className="w-4 h-4" />
+                <span>{shareBusy ? 'جاري تجهيز الصورة...' : 'مشاركة صورة التحليل'}</span>
+              </button>
+            </div>
+          </>
+        )}
 
         {/* Signature */}
         <p
-          className="text-center text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]"
+          className="text-center text-xs font-bold text-[#1D242E] dark:text-[#A7EAE3]"
           dir="ltr"
         >
           Programmed by .Ali Ragab - TAGADDOD
         </p>
 
-        {/* Bottom Action Buttons Row */}
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            disabled={shareBusy}
-            onClick={handleShare}
-            className="px-7 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] disabled:opacity-50 rounded-2xl inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
-          >
-            <Share2 className="w-4 h-4" />
-            <span>{shareBusy ? 'جاري تجهيز الصورة...' : 'مشاركة صورة التحليل'}</span>
-          </button>
-        </div>
-
         {/* Footer Rule Note */}
-        <p className="text-center text-xs text-[#3E3834] dark:text-[#D0C7BF] leading-relaxed pt-1">
+        <p className="text-center text-xs text-[#1D242E] dark:text-[#A7EAE3] leading-relaxed pt-1">
           السماح للأحماض 3%، والسماح للمياه والرواسب معًا 2%. كل زيادة 1% تُحسب 10 كجم لكل طن.
         </p>
       </section>
@@ -680,12 +828,12 @@ export function AnalysisView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-[24px] bg-[#ECEAEF] dark:bg-[#191417] border-2 border-[#7D0F2E] dark:border-[#9B1D42] p-5 shadow-xl space-y-4"
+            className="w-full max-w-sm rounded-[24px] bg-[#F9FAFC] dark:bg-[#132B2F] border-2 border-[#891336] dark:border-[#204349] p-5 shadow-xl space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
               <h4
                 id="confirmClearAnalysisTitle"
-                className="text-base sm:text-lg font-extrabold text-[#7D0F2E] dark:text-amber-400"
+                className="text-base sm:text-lg font-extrabold text-[#090F1B] dark:text-[#EEF1F6]"
               >
                 تأكيد تفريغ الحقول
               </h4>
@@ -693,7 +841,7 @@ export function AnalysisView({
                 type="button"
                 onClick={() => setConfirmClearOpen(false)}
                 aria-label="إغلاق"
-                className="w-11 h-11 rounded-xl bg-white/80 dark:bg-[#261F23] text-[#1E1A18] dark:text-[#F5F2F0] flex items-center justify-center border border-[#DEDAE0] dark:border-[#3A3035]"
+                className="w-11 h-11 rounded-xl bg-[#FFFFFF] dark:bg-[#204349] text-[#090F1B] dark:text-[#EEF1F6] flex items-center justify-center border border-[#D1D4DB] dark:border-[#204349]"
               >
                 <X className="w-4 h-4" />
               </button>

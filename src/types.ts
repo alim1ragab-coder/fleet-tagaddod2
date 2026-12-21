@@ -155,6 +155,8 @@ export interface QueuedMutation {
   status: 'queued' | 'saving' | 'failed';
   error?: string;
   hasAttempted?: boolean;
+  failCount?: number;
+  queuedOffline?: boolean;
   localRecordId?: string;
 }
 

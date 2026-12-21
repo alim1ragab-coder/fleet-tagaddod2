@@ -376,11 +376,11 @@ export function DailyClosingView({
   }, [savedTruckOwners, mergedAdminRecords, accounts]);
 
   const clientSuggestions = useMemo(
-    () => [
-      ...mergedAdminRecords.map((r) => (r.clientName || '').trim()).filter(Boolean),
-      ...savedClients.map((c) => c.trim()).filter(Boolean),
-    ],
-    [savedClients, mergedAdminRecords]
+    () =>
+      mergedAdminRecords
+        .map((r) => (r.clientName || '').trim())
+        .filter(Boolean),
+    [mergedAdminRecords]
   );
 
   const adminDayRecords = useMemo(() => {

@@ -165,13 +165,6 @@ export function TripFormView({
 
   const handleClientChange = (val: string) => {
     setClient(val);
-    const trimmed = val.trim();
-    if (!place.trim() && trimmed) {
-      const match = clientLocations.find(
-        (loc) => String(loc.clientName || '').trim() === trimmed
-      );
-      if (match?.place) setPlace(match.place);
-    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -490,7 +483,7 @@ export function ExtraDayFormView({
     const queuedMatch = currentUserQueue.some(
       (item) =>
         item.action === 'add_extra_day' &&
-        (item.status === 'queued' || item.status === 'failed') &&
+        (item.status === 'queued' || item.status === 'saving' || item.status === 'failed') &&
         String(item.payload?.date || '').trim() === date &&
         normalizePhone(item.payload?.repPhone || item.userPhone) === normalizedTargetPhone
     );

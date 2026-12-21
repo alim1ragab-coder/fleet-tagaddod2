@@ -129,6 +129,76 @@ export function dismissFieldSuggestion(
   notifyListeners();
 }
 
+const ISOLATION_MIGRATION_KEY = 'tagaddod_suggestions_isolated_v1';
+
+/**
+ * One-time cleanup: moves legacy shared:client terms into analysis:client
+ * (without overwriting existing analysis:client terms) and removes shared:client.
+ */
+export function migrateIsolatedSuggestions(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (localStorage.getItem(ISOLATION_MIGRATION_KEY) === '1') return;
+    const store = readStore();
+    const sharedBucket = store['shared:client'];
+    if (sharedBucket && typeof sharedBucket === 'object') {
+      const analysisBucket: FieldSuggestionBucket = store['analysis:client'] || {
+        terms: {},
+        dismissed: {},
+      };
+      const sharedTerms = sharedBucket.terms || {};
+      for (const [norm, stat] of Object.entries(sharedTerms)) {
+        if (
+          norm &&
+          stat?.label &&
+          !analysisBucket.terms[norm] &&
+          !(analysisBucket.dismissed && Object.prototype.hasOwnProperty.call(analysisBucket.dismissed, norm))
+        ) {
+          analysisBucket.terms[norm] = stat;
+        }
+      }
+      store['analysis:client'] = analysisBucket;
+      delete store['shared:client'];
+      writeStore(store);
+      notifyListeners();
+    }
+    localStorage.setItem(ISOLATION_MIGRATION_KEY, '1');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Removes locally stored terms from a specific field bucket when they belong to a foreign
+ * source and do NOT exist in that field's own real records.
+ */
+export function pruneForeignTermsFromBucket(
+  fieldKey: string,
+  foreignNorms: Set<string>,
+  ownNorms: Set<string>,
+  normalizeFn: (val: string) => string = normalizeSuggestionTerm
+): boolean {
+  if (!fieldKey || foreignNorms.size === 0) return false;
+  const store = readStore();
+  const bucket = store[fieldKey];
+  if (!bucket?.terms) return false;
+  let changed = false;
+  for (const [key, stat] of Object.entries(bucket.terms)) {
+    const norm = normalizeFn(stat?.label || key);
+    if (!norm) continue;
+    if (foreignNorms.has(norm) && !ownNorms.has(norm)) {
+      delete bucket.terms[key];
+      changed = true;
+    }
+  }
+  if (changed) {
+    store[fieldKey] = bucket;
+    writeStore(store);
+    notifyListeners();
+  }
+  return changed;
+}
+
 export interface RankedSuggestionItem {
   label: string;
   norm: string;

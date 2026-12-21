@@ -88,7 +88,10 @@ import {
 } from './utils/arabicNormalize';
 import {exportExtraDaysExcelReport, exportTripsExcelReport} from './utils/excelExport';
 import {describeQueuedMutation} from './utils/queueDescribe';
-import {rankFieldSuggestions, recordFieldSuggestion} from './utils/suggestionStore';
+import {
+  migrateIsolatedSuggestions,
+  pruneForeignTermsFromBucket,
+} from './utils/suggestionStore';
 import {
   APP_CONFIG,
   apiGet,
@@ -396,6 +399,8 @@ function AppContent() {
   const [toast, setToast] = useState<{
     message: string;
     kind: 'info' | 'success' | 'warning' | 'error';
+    actionLabel?: string;
+    onAction?: () => void;
   } | null>(null);
   const [sheetTasks, setSheetTasks] = useState<
     {id: string; kind: 'pull' | 'write' | 'fetch'; label: string}[]
@@ -406,15 +411,27 @@ function AppContent() {
   const stateRef = useRef(state);
   const queueRef = useRef(mutationQueue);
   const inFlightPullRef = useRef<Promise<boolean> | null>(null);
+  const hasWarnedBeforeUnloadRef = useRef(false);
+  const hasShownThreeStrikeAlertRef = useRef(false);
+  const retryAllFailedRef = useRef<() => void>(() => {});
 
   const [updateState, setUpdateState] = useState<InAppUpdateState | null>(null);
   const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
-  const [sharedClientVersion, setSharedClientVersion] = useState(0);
+  const [tripHistoryCache, setTripHistoryCache] = useState<{
+    phone: string;
+    places: string[];
+    clients: string[];
+  }>({phone: '', places: [], clients: []});
+  const tripHistoryLoadedForRef = useRef<string>('');
   const pendingApkRef = useRef<{url: string; version: string} | null>(null);
-  const [dismissedOfflineSig, setDismissedOfflineSig] = useState('');
   const [dismissedTripReminderKey, setDismissedTripReminderKey] = useState('');
 
   const TRIP_REMINDER_SEEN_KEY = 'tagaddod_trip_reminder_seen_v1';
+  const TRIP_SUGGESTION_CACHE_KEY = 'tagaddod_trip_suggestion_cache_v1';
+
+  useEffect(() => {
+    migrateIsolatedSuggestions();
+  }, []);
 
   const hasSeenTripReminderToday = (key: string): boolean => {
     if (!key) return false;
@@ -534,11 +551,22 @@ function AppContent() {
     (
       message: string,
       kind: 'info' | 'success' | 'warning' | 'error' = 'info',
-      duration = 3000
+      duration = 3000,
+      action?: {label: string; onClick: () => void}
     ) => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-      setToast({message, kind});
-      toastTimerRef.current = window.setTimeout(() => setToast(null), duration);
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      setToast({
+        message,
+        kind,
+        actionLabel: action?.label,
+        onAction: action?.onClick,
+      });
+      if (duration > 0) {
+        toastTimerRef.current = window.setTimeout(() => setToast(null), duration);
+      }
     },
     []
   );
@@ -848,7 +876,7 @@ function AppContent() {
     if (!hasQueued) return false;
     if (Number(stateRef.current.queueVersion) < 3) {
       showToast(
-        'الطلبات ما زالت محفوظة على الجهاز. حدّث Code.gs وانشر الإصدار الجديد قبل المزامنة الآمنة.',
+        'التسجيلات محفوظة على التليفون. حدّث التطبيق الأول عشان تتسجل في الشيت.',
         'error',
         8000
       );
@@ -953,26 +981,16 @@ function AppContent() {
           setMutationQueue(afterSuccess);
           didSync = true;
 
+          const wasBackground = Boolean(item.queuedOffline || (item.failCount || 0) > 0);
           if (item.action === 'review_records' && Array.isArray(result.updatedIds)) {
             const verb = item.payload.status === 'approved' ? 'قبول' : 'رفض';
-            showToast(`تم تأكيد ${verb} ${result.updatedCount || 0} سجلًا في Google Sheets.`, 'success');
-          } else if (item.action === 'add_trip') {
-            showToast('تم تسجيل الرحلة في Google Sheets.', 'success');
-          } else if (item.action === 'add_extra_day') {
-            showToast('تم تسجيل اليوم الإضافي وهو الآن تحت مراجعة المشرف.', 'success');
-          } else if (item.action === 'add_close_day') {
-            showToast('تم حفظ تقفيل اليوم في Google Sheets.', 'success');
-          } else if (item.action === 'add_settlement') {
+            showToast(`تم ${verb} ${result.updatedCount || 0} سجل في الشيت ✓`, 'success', 3000);
+          } else {
             showToast(
-              item.payload?.isCustody
-                ? 'تم حفظ مصاريف البسكول والعهدة في Google Sheets.'
-                : 'تم حفظ تسوية العهدة في Google Sheets.',
-              'success'
+              wasBackground ? 'اتسجلت عملية في الشيت ✓' : 'تم التسجيل في الشيت ✓',
+              'success',
+              3000
             );
-          } else if (item.action === 'add_location') {
-            showToast('تم حفظ موقع العميل في Google Sheets.', 'success');
-          } else if (item.action === 'add_dispatch') {
-            showToast('تم حفظ حركة السيارة في Google Sheets.', 'success');
           }
         } catch (error: any) {
           const msg = error?.message || '';
@@ -986,7 +1004,7 @@ function AppContent() {
               setView('app');
               setActiveTab('homeTab');
               setRecordsSubView('home');
-              showToast('انتهت الجلسة. سجل الدخول مرة أخرى وسيتم إرسال طلباتك المحفوظة تلقائياً.', 'warning', 7000);
+              showToast('سجل الدخول تاني عشان التسجيلات المحفوظة تتبعت للشيت.', 'warning', 7000);
             }
             break;
           }
@@ -997,21 +1015,30 @@ function AppContent() {
               /تعذر تأكيد|انتهت مهلة|انقطع الإنترنت|تعذر الاتصال|لم يصل تأكيد|راجع السجل|راجع سجل|failed to fetch|network|abort|timeout|load failed/i.test(
                 msg
               ));
+          const nextFailCount = (item.failCount || 0) + 1;
+          const shouldMarkFailed = !isTransient || nextFailCount >= 3;
           const afterFail = queueRef.current.map((q) =>
             q.requestId === item.requestId
-              ? {...q, status: isTransient ? ('queued' as const) : ('failed' as const), error: msg}
+              ? {
+                  ...q,
+                  status: shouldMarkFailed ? ('failed' as const) : ('queued' as const),
+                  failCount: nextFailCount,
+                  error: msg,
+                }
               : q
           );
           queueRef.current = afterFail;
           setMutationQueue(afterFail);
-          if (!isTransient) {
-            showToast(`تعذر إرسال طلب محفوظ: ${msg}`, 'error', 8000);
+          if (shouldMarkFailed) {
+            if (!hasShownThreeStrikeAlertRef.current) {
+              hasShownThreeStrikeAlertRef.current = true;
+              showToast('فيه سجل مش عارف يتسجل، اتأكد من النت', 'error', 0, {
+                label: 'حاول تاني',
+                onClick: () => retryAllFailedRef.current(),
+              });
+            }
           } else {
-            showToast(
-              'لم يصل تأكيد Google Sheets بعد. الطلب ما زال محفوظًا وستتم إعادة المحاولة تلقائيًا.',
-              'warning',
-              7000
-            );
+            // Silent retry on next reconnect / visibility / interval
             break;
           }
         } finally {
@@ -1047,7 +1074,7 @@ function AppContent() {
         const dupInQueue = queueRef.current.some(
           (q) =>
             q.action === 'add_extra_day' &&
-            (q.status === 'queued' || q.status === 'failed') &&
+            (q.status === 'queued' || q.status === 'saving' || q.status === 'failed') &&
             String(q.payload?.date || '').trim() === targetDate &&
             normalizePhone(q.payload?.repPhone || q.userPhone) === targetPhone
         );
@@ -1075,6 +1102,8 @@ function AppContent() {
         status: 'queued',
         error: '',
         hasAttempted: false,
+        failCount: 0,
+        queuedOffline: !navigator.onLine,
       };
       if (
         ['add_trip', 'add_extra_day', 'add_settlement', 'add_location'].includes(action)
@@ -1085,23 +1114,9 @@ function AppContent() {
       setMutationQueue((prev) => [...prev, item]);
 
       if (!navigator.onLine) {
-        const msg =
-          action === 'add_trip'
-            ? 'تم حفظ الرحلة على الجهاز؛ بانتظار مزامنتها مع Google Sheets.'
-            : action === 'add_close_day'
-              ? 'تم حفظ تقفيل اليوم على الجهاز؛ سيُزامَن عند عودة الإنترنت.'
-              : action === 'add_settlement'
-                ? 'تم حفظ التسوية على الجهاز؛ ستُزامَن مع Google Sheets عند عودة الإنترنت.'
-                : action === 'add_location'
-                  ? 'تم حفظ موقع العميل على الجهاز؛ سيُزامَن مع Google Sheets عند عودة الإنترنت.'
-                  : action === 'add_dispatch'
-                    ? 'تم حفظ حركة السيارة محلياً؛ ستُزامَن عند عودة الإنترنت.'
-                    : 'تم حفظ الطلب؛ حالته معلّقة لحين عودة الإنترنت وإرساله إلى Google Sheets.';
-        showToast(msg, 'warning', 3200);
+        showToast('تم الحفظ ✓ هيتسجل في الشيت أول ما النت يرجع', 'success', 3000);
       } else {
-        window.setTimeout(() => {
-          syncMutationQueue().catch(() => {});
-        }, 20);
+        void syncMutationQueue().catch(() => {});
       }
       return true;
     },
@@ -1166,9 +1181,9 @@ function AppContent() {
     const onOffline = () => {
       setOnline(false);
       showToast(
-        'الاتصال انقطع. الرحلات والتسويات والمواقع الجديدة ستُحفظ على الجهاز وتُزامَن عند عودة الإنترنت.',
+        'النت فصل — أي تسجيل هيتحفظ على التليفون وهيتبعت أول ما يرجع.',
         'warning',
-        7000
+        3000
       );
     };
     const onVisibilitySync = () => {
@@ -1287,81 +1302,128 @@ function AppContent() {
     [currentUserQueue]
   );
 
-  const handleAddSharedClient = useCallback((rawName: string) => {
-    const clean = String(rawName || '').replace(/\s+/g, ' ').trim();
-    if (!clean) return;
-    recordFieldSuggestion('shared:client', clean);
-    setState((prev) => {
-      const norm = normalizeArabicText(clean);
-      if (prev.savedClients.some((c) => normalizeArabicText(c) === norm)) return prev;
-      return {...prev, savedClients: [...prev.savedClients, clean]};
-    });
-    setSharedClientVersion((v) => v + 1);
-  }, []);
-
-  const allSavedPlaces = useMemo(() => {
-    const canonical = buildCanonicalPlaceList([
-      ...state.savedPlaces,
-      ...state.trips.map((t) => t.place),
-      ...state.clientLocations.map((l) => l.place),
-      ...queuedTrips.map((t) => t.place),
-      ...queuedLocations.map((l) => l.place),
-    ]);
-    return canonical.sort((a, b) => a.localeCompare(b, 'ar'));
-  }, [state.savedPlaces, state.trips, state.clientLocations, queuedTrips, queuedLocations]);
-
-  const allSavedClients = useMemo(() => {
-    const locallyAdded = rankFieldSuggestions('shared:client', []).map((item) => item.label);
-    const seen = new Map<string, string>();
-    for (const raw of [
-      ...state.savedClients,
-      ...locallyAdded,
-      ...queuedTrips.map((t) => t.client),
-      ...queuedLocations.map((l) => l.clientName),
-    ]) {
-      const clean = String(raw || '').replace(/\s+/g, ' ').trim();
-      if (!clean) continue;
-      const norm = normalizeArabicText(clean);
-      if (norm && !seen.has(norm)) {
-        seen.set(norm, clean);
-      }
+  // Restore cached trip-only suggestions for the active account immediately (works offline)
+  useEffect(() => {
+    const phone = normalizePhone(state.user?.phone);
+    if (!phone) {
+      setTripHistoryCache({phone: '', places: [], clients: []});
+      tripHistoryLoadedForRef.current = '';
+      return;
     }
-    return [...seen.values()].sort((a, b) => a.localeCompare(b, 'ar'));
-  }, [state.savedClients, queuedTrips, queuedLocations, sharedClientVersion]);
+    try {
+      const raw = JSON.parse(localStorage.getItem(TRIP_SUGGESTION_CACHE_KEY) || '{}');
+      const entry = raw && typeof raw === 'object' ? raw[phone] : null;
+      if (entry && Array.isArray(entry.places) && Array.isArray(entry.clients)) {
+        setTripHistoryCache({phone, places: entry.places, clients: entry.clients});
+      } else {
+        setTripHistoryCache({phone, places: [], clients: []});
+      }
+    } catch {
+      setTripHistoryCache({phone, places: [], clients: []});
+    }
+  }, [state.user?.phone]);
 
-  // Keep duplicate historical entries so SmartSuggestionInput ranks most frequent choices first
-  const weightedClientSuggestions = useMemo(
+  // Silently fetch full list_trips once per account/session so trip suggestions contain ALL trips (and ONLY trips)
+  useEffect(() => {
+    const phone = normalizePhone(state.user?.phone);
+    const token = sessionToken();
+    if (!phone || !token || !online || !recordsSyncReady) return;
+    if (tripHistoryLoadedForRef.current === phone) return;
+    tripHistoryLoadedForRef.current = phone;
+    let cancelled = false;
+    apiPost<{ok: boolean; trips: Trip[]}>(
+      'list_trips',
+      {from: '2020-01-01', to: '2035-12-31'},
+      token
+    )
+      .then((res) => {
+        if (cancelled || !Array.isArray(res?.trips)) return;
+        const allPlaces = res.trips.map((t) => resolveCanonicalPlace(t.place)).filter(Boolean);
+        const allClients = res.trips.map((t) => (t.client || '').trim()).filter(Boolean);
+        setTripHistoryCache({phone, places: allPlaces, clients: allClients});
+        try {
+          const prevRaw = JSON.parse(localStorage.getItem(TRIP_SUGGESTION_CACHE_KEY) || '{}');
+          const nextMap = prevRaw && typeof prevRaw === 'object' ? prevRaw : {};
+          nextMap[phone] = {
+            places: buildCanonicalPlaceList(allPlaces).slice(0, 300),
+            clients: [...new Set(allClients)].slice(0, 300),
+          };
+          localStorage.setItem(TRIP_SUGGESTION_CACHE_KEY, JSON.stringify(nextMap));
+        } catch {
+          // Ignore quota errors
+        }
+
+        // Prune polluted foreign terms from trip:place and trip:client ONLY using the full authoritative trips list
+        const ownTripPlaceNorms = new Set(
+          [...allPlaces, ...queuedTrips.map((t) => resolveCanonicalPlace(t.place))]
+            .map((p) => normalizeArabicText(p))
+            .filter(Boolean)
+        );
+        const ownTripClientNorms = new Set(
+          [...allClients, ...queuedTrips.map((t) => (t.client || '').trim())]
+            .map((c) => normalizeArabicText(c))
+            .filter(Boolean)
+        );
+        const foreignPlaceNorms = new Set(
+          [...stateRef.current.clientLocations, ...queuedLocations]
+            .map((l) => normalizeArabicText(resolveCanonicalPlace(l.place)))
+            .filter(Boolean)
+        );
+        const foreignClientNorms = new Set(
+          [
+            ...stateRef.current.clientLocations.map((l) => l.clientName),
+            ...queuedLocations.map((l) => l.clientName),
+            ...stateRef.current.closeDays.map((c) => c.client),
+            ...dailyClosings.map((c) => c.clientName || ''),
+          ]
+            .map((c) => normalizeArabicText(c))
+            .filter(Boolean)
+        );
+        pruneForeignTermsFromBucket('trip:place', foreignPlaceNorms, ownTripPlaceNorms, normalizeArabicText);
+        pruneForeignTermsFromBucket('trip:client', foreignClientNorms, ownTripClientNorms, normalizeArabicText);
+      })
+      .catch(() => {
+        // Allow retry later if offline/transient error
+        if (tripHistoryLoadedForRef.current === phone) {
+          tripHistoryLoadedForRef.current = '';
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [state.user?.phone, online, recordsSyncReady, queuedTrips, queuedLocations, dailyClosings]);
+
+  // Strictly isolated suggestion lists — zero cross-screen mixing
+  const tripOnlyPlaceSuggestions = useMemo(() => {
+    const phone = normalizePhone(state.user?.phone);
+    const cached = tripHistoryCache.phone === phone ? tripHistoryCache.places : [];
+    const base = cached.length > 0 ? cached : state.trips.map((t) => resolveCanonicalPlace(t.place));
+    return [...base, ...queuedTrips.map((t) => resolveCanonicalPlace(t.place))].filter(Boolean);
+  }, [state.user?.phone, tripHistoryCache, state.trips, queuedTrips]);
+
+  const tripOnlyClientSuggestions = useMemo(() => {
+    const phone = normalizePhone(state.user?.phone);
+    const cached = tripHistoryCache.phone === phone ? tripHistoryCache.clients : [];
+    const base = cached.length > 0 ? cached : state.trips.map((t) => (t.client || '').trim());
+    return [...base, ...queuedTrips.map((t) => (t.client || '').trim())].filter(Boolean);
+  }, [state.user?.phone, tripHistoryCache, state.trips, queuedTrips]);
+
+  const locationOnlyPlaces = useMemo(
     () =>
       [
-        ...allSavedClients,
-        ...state.trips.map((t) => (t.client || '').trim()),
-        ...queuedTrips.map((t) => (t.client || '').trim()),
-        ...state.closeDays.map((c) => (c.client || '').trim()),
-        ...dailyClosings.map((c) => (c.clientName || '').trim()),
-        ...state.clientLocations.map((l) => (l.clientName || '').trim()),
-        ...queuedLocations.map((l) => (l.clientName || '').trim()),
+        ...state.clientLocations.map((l) => l.place),
+        ...queuedLocations.map((l) => l.place),
       ].filter(Boolean),
-    [
-      allSavedClients,
-      state.trips,
-      queuedTrips,
-      state.closeDays,
-      dailyClosings,
-      state.clientLocations,
-      queuedLocations,
-    ]
+    [state.clientLocations, queuedLocations]
   );
 
-  const weightedPlaceSuggestions = useMemo(
+  const locationOnlyClients = useMemo(
     () =>
       [
-        ...allSavedPlaces,
-        ...state.trips.map((t) => resolveCanonicalPlace(t.place)),
-        ...queuedTrips.map((t) => resolveCanonicalPlace(t.place)),
-        ...state.clientLocations.map((l) => resolveCanonicalPlace(l.place)),
-        ...queuedLocations.map((l) => resolveCanonicalPlace(l.place)),
+        ...state.clientLocations.map((l) => l.clientName),
+        ...queuedLocations.map((l) => l.clientName),
       ].filter(Boolean),
-    [allSavedPlaces, state.trips, queuedTrips, state.clientLocations, queuedLocations]
+    [state.clientLocations, queuedLocations]
   );
 
   const hasSavedClientLocation = useCallback(
@@ -1902,7 +1964,7 @@ function AppContent() {
       }
       setView('app');
       setActiveTab('homeTab');
-      showToast('تم تسجيل الدخول ومزامنة البيانات.', 'success');
+      showToast('تم تسجيل الدخول وتحديث البيانات.', 'success');
       await syncMutationQueue();
     } catch (error: any) {
       if (error?.code === 'FIRST_LOGIN') {
@@ -2271,6 +2333,10 @@ function AppContent() {
     };
   }, [checkForUpdate, checkLiveBundleAndAutoRefresh, performSilentHardReload, showToast]);
 
+  const unsyncedCount = currentUserQueue.filter(
+    (q) => q.status === 'queued' || q.status === 'saving' || q.status === 'failed'
+  ).length;
+
   const navItems: {
     id: TabId;
     label: string;
@@ -2290,7 +2356,7 @@ function AppContent() {
       id: 'recordsTab',
       label: 'السجلات',
       icon: <RecordsLedgerIcon className="w-4 h-4" />,
-      badge: isAdmin ? state.pendingExtraCount : 0,
+      badge: (isAdmin ? state.pendingExtraCount : 0) + unsyncedCount,
     },
     {
       id: 'dispatchTab',
@@ -2319,7 +2385,7 @@ function AppContent() {
           id: 'recordsTab',
           label: 'السجلات',
           icon: <RecordsLedgerIcon className="w-5 h-5 shrink-0" />,
-          badge: state.pendingExtraCount,
+          badge: state.pendingExtraCount + unsyncedCount,
         },
         {id: 'dispatchTab', label: 'تحرك', icon: <DispatchSendIcon className="w-5 h-5 shrink-0" />},
         {
@@ -2336,6 +2402,7 @@ function AppContent() {
           id: 'recordsTab',
           label: 'السجلات',
           icon: <RecordsLedgerIcon className="w-5 h-5 shrink-0" />,
+          badge: unsyncedCount,
         },
         {
           id: 'more',
@@ -2379,15 +2446,11 @@ function AppContent() {
     () => offlinePendingItems.map(describeQueuedMutation),
     [offlinePendingItems]
   );
-  const offlineSignature = useMemo(
-    () => offlinePendingItems.map((q) => `${q.requestId}:${q.status}`).join('|'),
-    [offlinePendingItems]
-  );
-  const showOfflineAnnouncement = Boolean(
-    state.user &&
-      describedOfflineItems.length > 0 &&
-      dismissedOfflineSig !== offlineSignature
-  );
+  useEffect(() => {
+    if (queuedFailedCount === 0) {
+      hasShownThreeStrikeAlertRef.current = false;
+    }
+  }, [queuedFailedCount]);
 
   const myPhoneNormalized = normalizePhone(state.user?.phone);
   const hasTripToday = Boolean(
@@ -2459,37 +2522,41 @@ function AppContent() {
     };
   }, [state.user, myPhoneNormalized, queuedTrips, state.trips]);
 
-  const handleSyncQueuedFromAnnouncement = () => {
+  const handleSyncQueuedFromAnnouncement = useCallback(() => {
     if (!navigator.onLine) {
-      showToast(
-        'الإنترنت غير متصل — افتح الإنترنت ثم اضغط على مزامنة الآن عشان يتسجل.',
-        'warning',
-        5000
-      );
+      showToast('النت فاصل — افتحه الأول وحاول تاني.', 'warning', 3000);
       return;
     }
-    if (queuedFailedCount > 0) {
+    hasShownThreeStrikeAlertRef.current = false;
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+    const hasFailed = queueRef.current.some((q) => q.status === 'failed');
+    if (hasFailed) {
       const nextQueue = queueRef.current.map((q) =>
-        q.status === 'failed' ? {...q, status: 'queued' as const, error: ''} : q
+        q.status === 'failed' ? {...q, status: 'queued' as const, failCount: 0, error: ''} : q
       );
       queueRef.current = nextQueue;
       setMutationQueue(nextQueue);
     }
-    syncMutationQueue();
-  };
+    void syncMutationQueue();
+  }, [showToast, syncMutationQueue]);
+
+  useEffect(() => {
+    retryAllFailedRef.current = handleSyncQueuedFromAnnouncement;
+  }, [handleSyncQueuedFromAnnouncement]);
 
   const handleRetryQueuedItem = useCallback(
     async (requestId: string) => {
       if (!navigator.onLine) {
-        showToast(
-          'الإنترنت غير متصل — افتح الإنترنت ثم أعد المحاولة عشان يتسجل.',
-          'warning',
-          5000
-        );
+        showToast('النت فاصل — افتحه الأول وحاول تاني.', 'warning', 3000);
         return;
       }
+      hasShownThreeStrikeAlertRef.current = false;
       const nextQueue = queueRef.current.map((q) =>
-        q.requestId === requestId ? {...q, status: 'queued' as const, error: ''} : q
+        q.requestId === requestId ? {...q, status: 'queued' as const, failCount: 0, error: ''} : q
       );
       queueRef.current = nextQueue;
       setMutationQueue(nextQueue);
@@ -2503,13 +2570,51 @@ function AppContent() {
       const nextQueue = queueRef.current.filter((q) => q.requestId !== requestId);
       queueRef.current = nextQueue;
       setMutationQueue(nextQueue);
-      showToast('تم حذف العملية من قائمة المزامنة.', 'info');
+      showToast('تم حذف السجل.', 'info', 3000);
     },
     [showToast]
   );
 
+  const requestRemoveQueuedItem = useCallback(
+    (requestId: string) => {
+      setConfirmModal({
+        title: 'تأكيد حذف العملية',
+        message: 'تحب تشيل العملية دي؟ مش هتتسجل في الشيت.',
+        confirmLabel: 'نعم، احذف',
+        cancelLabel: 'إلغاء',
+        tone: 'danger',
+        onConfirm: () => {
+          setConfirmModal(null);
+          handleRemoveQueuedItem(requestId);
+        },
+      });
+    },
+    [handleRemoveQueuedItem]
+  );
+
+  // Warn once before leaving/closing if there are unsynced records waiting to be sent
+  useEffect(() => {
+    const hasUnsynced = offlinePendingItems.length > 0;
+    if (!hasUnsynced) {
+      hasWarnedBeforeUnloadRef.current = false;
+      return;
+    }
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (hasWarnedBeforeUnloadRef.current) return;
+      hasWarnedBeforeUnloadRef.current = true;
+      const msg = 'في سجل لسه ماتبعتش وهيتبعت أول ما النت يرجع.';
+      e.preventDefault();
+      e.returnValue = msg;
+      return msg;
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [offlinePendingItems.length]);
+
   return (
-    <div className="min-h-screen flex bg-[#F7F3EE] dark:bg-[#1E241E] text-[#1E1A18] dark:text-[#EEF0E8]">
+    <div className="min-h-screen flex bg-[#F7F3EE] dark:bg-[#090F1B] text-[#1E1A18] dark:text-[#EEF1F6]">
       {/* Executive Dark Fleet Command Sidebar */}
       <aside className="hidden lg:flex w-72 shrink-0 flex-col justify-between border-e border-[#321720] bg-gradient-to-b from-[#230B13] via-[#1B0910] to-[#13070B] text-white sticky top-0 h-screen p-4 overflow-y-auto">
         <div className="space-y-5">
@@ -2519,7 +2624,7 @@ function AppContent() {
               src={BRAND_LOGO_URL}
               alt="TAGADDOD"
               referrerPolicy="no-referrer"
-              className="w-13 h-10 rounded-xl object-contain bg-white p-0.5 border border-amber-400/40 shrink-0"
+              className="w-13 h-10 rounded-xl object-contain bg-white dark:bg-[#132B2F] p-0.5 border border-amber-400/40 dark:border-[#204349] shrink-0"
             />
             <div className="min-w-0">
               <strong className="block text-base font-extrabold text-white leading-snug">
@@ -2533,14 +2638,15 @@ function AppContent() {
 
           {/* Connection Status */}
           <div
+            data-online-badge={online ? 'true' : undefined}
             className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
               online
-                ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
-                : 'bg-red-500/15 border-red-400/35 text-red-200'
+                ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200 dark:bg-[#0E3F39] dark:border-[#A7EAE3] dark:text-[#A7EAE3]'
+                : 'bg-red-500/15 border-red-400/35 text-red-200 dark:bg-[#3E1D24] dark:border-[#7A3340] dark:text-[#EEF1F6]'
             }`}
           >
             {online ? <Wifi className="w-4 h-4 shrink-0" /> : <WifiOff className="w-4 h-4 shrink-0" />}
-            <span>{online ? 'متصل · مزامنة نشطة' : 'أوفلاين · حفظ محلي'}</span>
+            <span>{online ? 'متصل' : 'غير متصل'}</span>
           </div>
 
           {/* Navigation Links */}
@@ -2665,7 +2771,8 @@ function AppContent() {
                       setRecordsSubView('home');
                       showToast('تم تسجيل الخروج.', 'success');
                     }}
-                    className="py-2 min-h-[44px] text-xs font-extrabold text-red-100 bg-red-600/35 hover:bg-red-600/50 border border-red-400/40 rounded-xl"
+                    data-logout-btn="true"
+                    className="py-2 min-h-[44px] text-xs font-extrabold text-red-100 bg-red-600/35 hover:bg-red-600/50 dark:bg-[#B81C1D] dark:hover:bg-[#B81C1D] border border-red-400/40 dark:border-[#B81C1D] dark:text-[#EEF1F6] rounded-xl"
                   >
                     خروج
                   </button>
@@ -2694,7 +2801,7 @@ function AppContent() {
         {/* Final Compact Header (<=64px): single row + <=18px status strip, safe-area aware, auto-hides on scroll */}
         <header
           dir="rtl"
-          className={`sticky top-0 z-[35] pt-safe bg-[#FFFDF9]/95 dark:bg-[#1E241E] backdrop-blur-xs border-b border-[#E8DFD5] dark:border-[#3D4A3A] transition-transform duration-200 ease-out will-change-transform ${
+          className={`sticky top-0 z-[35] pt-safe bg-[#FFFDF9]/95 dark:bg-[#132B2F] backdrop-blur-xs border-b border-[#E8DFD5] dark:border-[#204349] transition-transform duration-200 ease-out will-change-transform ${
             headerHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
           }`}
         >
@@ -2807,18 +2914,27 @@ function AppContent() {
               (online &&
                 currentUserQueue.some((q) => q.status === 'queued' && !q.hasAttempted));
             return (
-              <div className="px-2 sm:px-5 h-[17px] max-h-[18px] flex items-center justify-between gap-2 text-[11px] font-bold text-[#3E3834] dark:text-[#D0C7BF] leading-none overflow-hidden">
-                <span className="inline-flex items-center gap-1 shrink-0">
+              <div
+                data-status-strip="true"
+                className="px-2 sm:px-5 h-[17px] max-h-[18px] flex items-center justify-between gap-2 text-[11px] font-bold text-[#3E3834] dark:text-[#A7EAE3] leading-none overflow-hidden"
+              >
+                <span
+                  data-online-badge={online ? 'true' : undefined}
+                  className={`inline-flex items-center gap-1 shrink-0 ${
+                    online ? 'dark:px-1.5 dark:py-[1px] dark:rounded-full' : ''
+                  }`}
+                >
                   <span
+                    data-online-dot={online ? 'true' : undefined}
                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      online ? 'bg-emerald-500' : 'bg-[#8A8480] dark:bg-[#76706C]'
+                      online ? 'bg-emerald-500 dark:bg-[#A7EAE3]' : 'bg-[#8A8480] dark:bg-[#A7EAE3]'
                     }`}
                   />
                   <span
                     className={
                       online
-                        ? 'text-emerald-800 dark:text-emerald-300'
-                        : 'text-[#4A433E] dark:text-[#D0C7BF]'
+                        ? 'text-emerald-800 dark:text-[#A7EAE3]'
+                        : 'text-[#4A433E] dark:text-[#A7EAE3]'
                     }
                   >
                     {online ? 'متصل' : 'غير متصل'}
@@ -2827,10 +2943,10 @@ function AppContent() {
 
                 {isSyncing ? (
                   <span role="status" aria-live="polite" aria-label="جاري التحديث" className="inline-flex items-center shrink-0">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6b102e] dark:text-[#DFC484]" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6b102e] dark:text-[#0C9488]" />
                   </span>
                 ) : (
-                  <span className="font-mono-tabular whitespace-nowrap">
+                  <span className="font-mono-tabular whitespace-nowrap dark:text-[#A7EAE3]">
                     آخر تحديث: {recordsLastUpdate || 'لم يتزامن بعد'}
                   </span>
                 )}
@@ -2842,13 +2958,6 @@ function AppContent() {
         {/* Main Viewport */}
         <main className="flex-1 px-1.5 py-3 sm:p-6 max-w-6xl w-full mx-auto">
           <FloatingAnnouncementStack
-            showOfflineAnnouncement={showOfflineAnnouncement}
-            offlineItems={describedOfflineItems}
-            online={online}
-            onDismissOffline={() => setDismissedOfflineSig(offlineSignature)}
-            onSyncNow={handleSyncQueuedFromAnnouncement}
-            onRetryItem={handleRetryQueuedItem}
-            onRemoveItem={handleRemoveQueuedItem}
             showTripReminder={showTripReminder}
             todayDate={todayStr}
             lastTripInfo={lastRecordedTripInfo}
@@ -2901,7 +3010,7 @@ function AppContent() {
                   online={online}
                   onSyncQueueNow={handleSyncQueuedFromAnnouncement}
                   onRetryQueueItem={handleRetryQueuedItem}
-                  onRemoveQueueItem={handleRemoveQueuedItem}
+                  onRemoveQueueItem={requestRemoveQueuedItem}
                   onOpenTab={handleOpenTab}
                   onOpenLogin={() => setView('auth')}
                   lastUpdate={recordsLastUpdate}
@@ -2912,8 +3021,7 @@ function AppContent() {
                 (state.user ? (
                   <AnalysisView
                     repName={state.user.name || ''}
-                    savedClients={weightedClientSuggestions}
-                    onAddClient={handleAddSharedClient}
+                    savedClients={[]}
                     hasSavedClientLocation={hasSavedClientLocation}
                     onRegisterClientLocation={handleRegisterCurrentClientLocation}
                     onToast={showToast}
@@ -2938,7 +3046,7 @@ function AppContent() {
                   user={state.user}
                   isAdmin={isAdmin}
                   accounts={state.accounts}
-                  savedClients={weightedClientSuggestions}
+                  savedClients={[]}
                   records={dailyClosings}
                   sheetCloseDays={state.closeDays}
                   onSaveRecord={(record) => {
@@ -2993,7 +3101,7 @@ function AppContent() {
               {activeTab === 'basculeTollsTab' && (
                 <BasculeTollsView
                   repName={state.user?.name || ''}
-                  savedClients={weightedClientSuggestions}
+                  savedClients={[]}
                   ledger={basculeLedger}
                   sheetCustodySettlements={state.custodySettlements}
                   onSetFixedCustody={(amount) => {
@@ -3078,8 +3186,8 @@ function AppContent() {
                   isAdmin={isAdmin}
                   accounts={state.accounts}
                   allowance={state.allowance}
-                  savedPlaces={weightedPlaceSuggestions}
-                  savedClients={weightedClientSuggestions}
+                  savedPlaces={tripOnlyPlaceSuggestions}
+                  savedClients={tripOnlyClientSuggestions}
                   clientLocations={[...queuedLocations, ...state.clientLocations]}
                   trips={state.trips}
                   recordsSyncReady={recordsSyncReady}
@@ -3107,8 +3215,8 @@ function AppContent() {
                 <LocationsView
                   user={state.user}
                   isAdmin={isAdmin}
-                  savedPlaces={weightedPlaceSuggestions}
-                  savedClients={weightedClientSuggestions}
+                  savedPlaces={locationOnlyPlaces}
+                  savedClients={locationOnlyClients}
                   clientLocations={state.clientLocations}
                   queuedLocations={queuedLocations}
                   findQueueItem={(action, localId) =>
@@ -3116,25 +3224,15 @@ function AppContent() {
                       (q) =>
                         q.action === action &&
                         q.localRecordId === localId &&
-                        (q.status === 'queued' || q.status === 'failed')
+                        (q.status === 'queued' || q.status === 'saving' || q.status === 'failed')
                     ) || null
                   }
                   onEnqueueLocation={(payload) => enqueueMutation('add_location', payload)}
                   onDeleteLocation={(id) =>
                     runMutation('delete_location', {id}, 'تم حذف موقع العميل بنجاح.')
                   }
-                  onRetryQueue={async (requestId) => {
-                    setMutationQueue((prev) =>
-                      prev.map((q) =>
-                        q.requestId === requestId ? {...q, status: 'queued', error: ''} : q
-                      )
-                    );
-                    await syncMutationQueue();
-                  }}
-                  onRemoveQueue={(requestId) => {
-                    setMutationQueue((prev) => prev.filter((q) => q.requestId !== requestId));
-                    showToast('تم إلغاء الطلب المعلّق.', 'warning');
-                  }}
+                  onRetryQueue={handleRetryQueuedItem}
+                  onRemoveQueue={requestRemoveQueuedItem}
                   onSyncNow={() => pullState(true)}
                   onToast={showToast}
                 />
@@ -3145,22 +3243,12 @@ function AppContent() {
                   user={state.user}
                   isAdmin={isAdmin}
                   accounts={state.accounts}
-                  savedClients={weightedClientSuggestions}
+                  savedClients={[]}
                   settlements={state.settlements}
                   queuedSettlements={queuedSettlements}
                   onEnqueueSettlement={(payload) => enqueueMutation('add_settlement', payload)}
-                  onRetryQueue={async (requestId) => {
-                    setMutationQueue((prev) =>
-                      prev.map((q) =>
-                        q.requestId === requestId ? {...q, status: 'queued', error: ''} : q
-                      )
-                    );
-                    await syncMutationQueue();
-                  }}
-                  onRemoveQueue={(requestId) => {
-                    setMutationQueue((prev) => prev.filter((q) => q.requestId !== requestId));
-                    showToast('تم إلغاء التسوية المعلّقة.', 'warning');
-                  }}
+                  onRetryQueue={handleRetryQueuedItem}
+                  onRemoveQueue={requestRemoveQueuedItem}
                   onToast={showToast}
                 />
               )}
@@ -3255,15 +3343,15 @@ function AppContent() {
                     });
                   }}
                   onRetryFailedExtraReviews={async () => {
-                    setMutationQueue((prev) =>
-                      prev.map((q) =>
-                        q.action === 'review_records' &&
-                        q.payload.type === 'extra' &&
-                        q.status === 'failed'
-                          ? {...q, status: 'queued', error: ''}
-                          : q
-                      )
+                    const nextQueue = queueRef.current.map((q) =>
+                      q.action === 'review_records' &&
+                      q.payload.type === 'extra' &&
+                      q.status === 'failed'
+                        ? {...q, status: 'queued' as const, error: ''}
+                        : q
                     );
+                    queueRef.current = nextQueue;
+                    setMutationQueue(nextQueue);
                     await syncMutationQueue();
                   }}
                   hasFailedExtraReviews={currentUserQueue.some(
@@ -3278,7 +3366,7 @@ function AppContent() {
                         q.action === 'review_records' &&
                         q.payload.type === type &&
                         q.payload.ids.includes(recordId) &&
-                        (q.status === 'queued' || q.status === 'failed')
+                        (q.status === 'queued' || q.status === 'saving' || q.status === 'failed')
                     ) || null
                   }
                   findQueuedRecord={(action, localId) =>
@@ -3286,21 +3374,11 @@ function AppContent() {
                       (q) =>
                         q.action === action &&
                         q.localRecordId === localId &&
-                        (q.status === 'queued' || q.status === 'failed')
+                        (q.status === 'queued' || q.status === 'saving' || q.status === 'failed')
                     ) || null
                   }
-                  onRetryQueue={async (requestId) => {
-                    setMutationQueue((prev) =>
-                      prev.map((q) =>
-                        q.requestId === requestId ? {...q, status: 'queued', error: ''} : q
-                      )
-                    );
-                    await syncMutationQueue();
-                  }}
-                  onRemoveQueue={(requestId) => {
-                    setMutationQueue((prev) => prev.filter((q) => q.requestId !== requestId));
-                    showToast('تم إلغاء الطلب المعلّق.', 'warning');
-                  }}
+                  onRetryQueue={handleRetryQueuedItem}
+                  onRemoveQueue={requestRemoveQueuedItem}
                   onExportTripsExcel={async (from, to) => {
                     const taskId = startSheetTask(
                       'fetch',
@@ -3340,8 +3418,9 @@ function AppContent() {
               {activeTab === 'dispatchTab' && state.user && isAdmin && (
                 <DispatchView
                   accounts={state.accounts}
-                  savedClients={weightedClientSuggestions}
-                  savedPlaces={weightedPlaceSuggestions}
+                  savedClients={[]}
+                  savedPlaces={[]}
+                  foreignPlacesToPrune={locationOnlyPlaces}
                   serverDispatches={state.dispatches || []}
                   serverVehicles={state.dispatchVehicles || []}
                   serverDismissedVehicleKeys={state.dismissedDispatchVehicles || []}
@@ -3555,17 +3634,26 @@ function AppContent() {
           aria-live="polite"
           className={`fixed ${
             !showMobileBottomNav ? 'bottom-6 lg:bottom-6' : 'bottom-[92px] lg:bottom-6'
-          } left-1/2 -translate-x-1/2 z-50 px-4 py-3 rounded-xl text-sm font-bold text-white shadow-lg max-w-[92vw] text-center leading-snug transition-all ${
+          } left-1/2 -translate-x-1/2 z-50 px-4 py-3 rounded-xl text-sm font-bold text-white shadow-lg max-w-[92vw] flex items-center justify-center gap-3 text-center leading-snug transition-all ${
             toast.kind === 'success'
-              ? 'bg-emerald-700'
+              ? 'bg-emerald-700 dark:bg-[#0E3F39] dark:border dark:border-[#A7EAE3] dark:text-[#A7EAE3]'
               : toast.kind === 'warning'
-                ? 'bg-amber-700'
+                ? 'bg-amber-700 dark:bg-[#204349] dark:border dark:border-[#A7EAE3] dark:text-[#EEF1F6]'
                 : toast.kind === 'error'
-                  ? 'bg-red-700'
-                  : 'bg-[#1E1A18]'
+                  ? 'bg-red-700 dark:bg-[#3E1D24] dark:border dark:border-[#7A3340] dark:text-[#EEF1F6]'
+                  : 'bg-[#1E1A18] dark:bg-[#132B2F] dark:border dark:border-[#204349] dark:text-[#EEF1F6]'
           }`}
         >
-          {toast.message}
+          <span>{toast.message}</span>
+          {toast.actionLabel && toast.onAction && (
+            <button
+              type="button"
+              onClick={toast.onAction}
+              className="px-3 py-1 rounded-lg text-xs font-extrabold whitespace-nowrap shrink-0 bg-white/20 hover:bg-white/30 dark:bg-[#0E766D] dark:hover:bg-[#0C9488] text-white border border-white/30 dark:border-transparent transition-colors"
+            >
+              {toast.actionLabel}
+            </button>
+          )}
         </div>
       )}
 

@@ -1,5 +1,5 @@
 import {useEffect} from 'react';
-import {AlertTriangle, CloudOff, Compass, RefreshCw, Trash2, X} from 'lucide-react';
+import {AlertTriangle, Compass, X} from 'lucide-react';
 import {DescribedQueuedItem} from '../utils/queueDescribe';
 
 export interface LastTripInfo {
@@ -8,11 +8,11 @@ export interface LastTripInfo {
 }
 
 interface FloatingAnnouncementStackProps {
-  showOfflineAnnouncement: boolean;
-  offlineItems: DescribedQueuedItem[];
-  online: boolean;
-  onDismissOffline: () => void;
-  onSyncNow: () => void;
+  showOfflineAnnouncement?: boolean;
+  offlineItems?: DescribedQueuedItem[];
+  online?: boolean;
+  onDismissOffline?: () => void;
+  onSyncNow?: () => void;
   onRetryItem?: (requestId: string) => void;
   onRemoveItem?: (requestId: string) => void;
   showTripReminder: boolean;
@@ -23,13 +23,6 @@ interface FloatingAnnouncementStackProps {
 }
 
 export function FloatingAnnouncementStack({
-  showOfflineAnnouncement,
-  offlineItems,
-  online,
-  onDismissOffline,
-  onSyncNow,
-  onRetryItem,
-  onRemoveItem,
   showTripReminder,
   todayDate,
   lastTripInfo,
@@ -45,100 +38,12 @@ export function FloatingAnnouncementStack({
     };
   }, [showTripReminder]);
 
-  const hasOfflineBanner = showOfflineAnnouncement && offlineItems.length > 0;
-  if (!hasOfflineBanner && !showTripReminder) {
+  if (!showTripReminder) {
     return null;
   }
 
   return (
     <>
-      {hasOfflineBanner && (
-        <div
-          className="sticky top-[102px] sm:top-[106px] lg:top-[76px] z-20 mb-2.5 sm:mb-3 pointer-events-none"
-          role="region"
-          aria-label="إشعارات المزامنة"
-        >
-          <div className="max-w-2xl mx-auto space-y-2 pointer-events-auto">
-            <section className="rounded-2xl bg-white/98 dark:bg-[#161214]/98 backdrop-blur-sm border-2 border-[#7D0F2E] dark:border-rose-500 shadow-lg overflow-hidden">
-              <div className="bg-gradient-to-l from-[#6b102e] to-[#881337] text-white px-3 py-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <CloudOff className="w-4 h-4 text-amber-300 shrink-0" />
-                  <p className="text-xs sm:text-sm font-extrabold truncate">
-                    عمليات لم تُسجَّل بعد ({offlineItems.length})
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={onSyncNow}
-                    className="px-2.5 py-1 text-xs font-extrabold text-[#1E1A18] bg-amber-300 hover:bg-amber-200 rounded-lg inline-flex items-center gap-1 transition-colors"
-                  >
-                    <RefreshCw className="w-3 h-3 shrink-0" />
-                    <span>مزامنة الآن</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onDismissOffline}
-                    aria-label="إغلاق إشعار المزامنة"
-                    className="w-11 h-11 rounded-full bg-white/20 hover:bg-white/30 text-white border border-white/35 flex items-center justify-center shrink-0 transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="px-3 py-2 space-y-1 bg-[#FFF9FA] dark:bg-[#1A1316]">
-                <div className="max-h-28 overflow-y-auto space-y-1.5">
-                  {offlineItems.map((item, idx) => (
-                    <div
-                      key={item.requestId}
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <p className="text-xs font-bold text-[#2B2226] dark:text-[#EFE9EC] leading-snug break-words min-w-0 flex-1">
-                        <span className="text-[#7D0F2E] dark:text-amber-300 font-extrabold">
-                          {idx + 1}. {item.title}:
-                        </span>{' '}
-                        {item.detail}
-                        {item.failed && item.error ? ` (${item.error})` : ''}
-                      </p>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {onRetryItem && item.failed && (
-                          <button
-                            type="button"
-                            onClick={() => onRetryItem(item.requestId)}
-                            title="إعادة إرسال العملية"
-                            aria-label="إعادة إرسال العملية"
-                            className="w-11 h-11 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center transition-colors"
-                          >
-                            <RefreshCw className="w-3 h-3" />
-                          </button>
-                        )}
-                        {onRemoveItem && (
-                          <button
-                            type="button"
-                            onClick={() => onRemoveItem(item.requestId)}
-                            title="حذف من قائمة المزامنة"
-                            aria-label="حذف من قائمة المزامنة"
-                            className="w-11 h-11 rounded-xl bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/50 text-red-600 dark:text-red-300 border border-red-200 dark:border-red-800 flex items-center justify-center transition-colors"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <p className="text-xs font-extrabold text-amber-900 dark:text-amber-300">
-                  {online
-                    ? 'اضغط على «مزامنة الآن» عشان يتسجل.'
-                    : 'الإنترنت مفصول — افتح النت ثم اضغط «مزامنة الآن» عشان يتسجل.'}
-                </p>
-              </div>
-            </section>
-          </div>
-        </div>
-      )}
 
       {/* Announcement 2: Large Centered Blocking Daily Travel Allowance Announcement */}
       {showTripReminder && (

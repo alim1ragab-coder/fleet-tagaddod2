@@ -258,53 +258,97 @@ html:not(.dark) main :is(button, label):is(.bg-violet-600, .bg-violet-700):hover
   background-color: #e8e0ff;
 }
 
-/* Eye-Comfort Dark Mode — Unified Deep Olive / Sage palette (zero black, zero neon borders) */
+/* Scoped light-mode page background for Sample Analysis screen */
+html:not(.dark) body:has([data-analysis-page="true"]) {
+  background-color: #e6e7eb;
+}
+
+/* Strict Dark Mode Palette — exact colors only, zero white backgrounds */
 html.dark {
   color-scheme: dark;
+  --brand: #0e766d;
+  --brand-hover: #0c9488;
+  --brand-soft: #132b2f;
 }
 
 html.dark body {
-  background-color: #1e241e;
-  color: #eef0e8;
+  background-color: #090f1b;
+  color: #eef1f6;
 }
 
-/* Primary page canvas & ultra-dark base surfaces */
+/* Eliminate any remaining solid white background inside dark mode */
+html.dark :is(.bg-white, [class*="bg-white/80"], [class*="bg-white/90"]) {
+  background-color: #132b2f;
+}
+
+/* App shell & base dark surfaces (#090F1B) */
 html.dark :is(
   [class*="dark:bg-[#0D0A0B]"],
   [class*="dark:bg-[#110D0F]"],
   [class*="dark:bg-[#142430]"],
-  [class*="dark:bg-[#1E241E]"]
+  [class*="dark:bg-[#1E241E]"],
+  [class*="dark:bg-[#090F1B]"]
 ) {
-  background-color: #1e241e;
+  background-color: #090f1b;
 }
 
-/* Solid opaque top header matching page background (stops scrolled text bleed-through) */
-html.dark header[class*="dark:bg-"] {
-  background-color: #1e241e;
-  border-color: #3d4a3a;
+/* Header card/surface (#132B2F) + slim status strip (#090F1B) */
+html.dark header[class*="dark:bg-"],
+html.dark header {
+  background-color: #132b2f;
+  background-image: none;
+  border-color: #204349;
+}
+html.dark header > div[data-status-strip="true"] {
+  background-color: #090f1b;
+  border-top: 1px solid #204349;
 }
 
-/* Harmonized sidebar & mobile bottom navigation in dark mode */
+/* Sidebar & mobile bottom navigation bar (#090F1B) */
 html.dark aside {
-  background-image: linear-gradient(to bottom, #1b211b, #161b16);
-  border-color: #354132;
+  background-color: #090f1b;
+  background-image: none;
+  border-color: #204349;
 }
 
 html.dark nav.fixed.bottom-0 {
-  background-image: linear-gradient(to top, #171d17, #222b21);
-  border-top-color: #495a45;
-  box-shadow: 0 -8px 28px rgba(12, 16, 12, 0.45);
+  background-color: #090f1b;
+  background-image: none;
+  border-top-color: #204349;
+  box-shadow: none;
 }
 
-/* Home button & dark magenta pills harmonized to soft olive-sage accent */
+/* Active tabs & nav buttons (#0E766D with #0C9488 highlight) */
+html.dark nav.fixed.bottom-0 button[aria-current="page"],
+html.dark nav.fixed.bottom-0 button[class*="ring-amber"] {
+  background-color: #0e766d;
+  --tw-ring-color: #0c9488;
+  color: #eef1f6;
+}
+html.dark aside nav button[class*="from-[#6b102e]"] {
+  background-color: #0e766d;
+  background-image: none;
+  --tw-ring-color: #0c9488;
+  color: #eef1f6;
+}
+html.dark aside nav button[class*="from-[#6b102e]"] svg {
+  color: #a7eae3;
+}
+
+/* Home button in header (#0E766D primary) */
 html.dark header button[class*="from-[#6b102e]"] {
-  background-image: linear-gradient(to left, #344431, #41553d);
-  border-color: #627b5c;
-  color: #f2f4ec;
+  background-color: #0e766d;
+  background-image: none;
+  border-color: #0c9488;
+  color: #eef1f6;
+}
+html.dark header button[class*="from-[#6b102e]"] svg {
+  color: #eef1f6;
 }
 
-/* Primary cards, panels, modals & dark tinted boxes */
+/* Primary cards, panels, modals (#132B2F) */
 html.dark :is(
+  [class*="dark:bg-[#132B2F]"],
   [class*="dark:bg-[#161214]"],
   [class*="dark:bg-[#141012]"],
   [class*="dark:bg-[#171315]"],
@@ -333,6 +377,7 @@ html.dark :is(
   [class*="dark:bg-[#231018]"],
   [class*="dark:bg-[#231D20]"],
   [class*="dark:bg-[#251C0F]"],
+  [class*="dark:bg-[#262E25]"],
   [class*="dark:bg-emerald-950"],
   [class*="dark:bg-teal-950"],
   [class*="dark:bg-sky-950"],
@@ -342,47 +387,76 @@ html.dark :is(
   [class*="dark:bg-amber-950"],
   [class*="dark:bg-red-950"]
 ) {
-  background-color: #262e25;
+  background-color: #132b2f;
 }
 
-/* Subtle tinted variants for genuine status alerts so they still read clearly */
-html.dark [class*="dark:bg-red-950"] {
-  background-color: #332926;
-}
-html.dark [class*="dark:bg-emerald-950"] {
-  background-color: #22362b;
-}
-html.dark [class*="dark:bg-amber-950"] {
-  background-color: #343425;
-}
-
-/* Inputs, nested items, suggestion chips & secondary blocks */
+/* Nested blocks inside cards & secondary buttons (#204349) */
 html.dark :is(
+  [class*="dark:bg-[#204349]"],
   [class*="dark:bg-[#1E191B]"],
   [class*="dark:bg-[#231B1F]"],
   [class*="dark:bg-[#261F23]"],
   [class*="dark:bg-[#251E22]"],
   [class*="dark:bg-[#2A2226]"],
   [class*="dark:bg-[#2E262A]"],
-  [class*="dark:bg-[#2C2428]"]
-) {
-  background-color: #2f392d;
-}
-
-/* Active/selected pills & soft accent washes */
-html.dark :is(
+  [class*="dark:bg-[#2C2428]"],
+  [class*="dark:bg-[#2F392D]"],
   [class*="dark:bg-[#2C141E]"],
   [class*="dark:bg-[#2A141D]"],
   [class*="dark:bg-[#2E1420]"],
   [class*="dark:bg-[#241118]"],
   [class*="dark:bg-[#311323]"],
   [class*="dark:bg-[#3D252D]"],
+  [class*="dark:bg-[#384435]"],
+  [class*="dark:bg-[#2B3429]"],
   [class*="dark:bg-[#6b102e]"]
 ) {
-  background-color: #384435;
+  background-color: #204349;
 }
 
-/* Calm unified borders — eliminates ALL screaming neon cyan/green/purple/pink/red borders */
+/* Connected badge (#0E3F39 background, #A7EAE3 border & text) */
+html.dark [data-online-badge="true"] {
+  background-color: #0e3f39;
+  border: 1px solid #a7eae3;
+  color: #a7eae3;
+}
+html.dark [data-online-badge="true"] [data-online-dot="true"] {
+  background-color: #a7eae3;
+}
+
+/* Logout button (#B81C1D) */
+html.dark [data-logout-btn="true"] {
+  background-color: #b81c1d;
+  border-color: #b81c1d;
+  color: #eef1f6;
+}
+html.dark [data-logout-btn="true"]:hover {
+  background-color: #b81c1d;
+  filter: brightness(1.08);
+}
+
+/* Deduction card in Analysis screen (#3E1D24 background, #7A3340 border, white number) */
+html.dark [data-deduction-card="true"] {
+  background-color: #3e1d24;
+  border: 1.5px solid #7a3340;
+  color: #eef1f6;
+}
+html.dark [data-deduction-card="true"] span {
+  color: #eef1f6;
+}
+html.dark [data-deduction-card="true"] b {
+  color: #eef1f6;
+}
+
+/* Error alert blocks in dark mode use the approved burgundy surface (#3E1D24 / #7A3340) */
+html.dark [role="alert"],
+html.dark [class*="dark:bg-red-950"] {
+  background-color: #3e1d24;
+  border-color: #7a3340;
+  color: #eef1f6;
+}
+
+/* Unified borders in dark mode (#204349) */
 html.dark :is(
   [class*="dark:border-[#2C2428]"],
   [class*="dark:border-[#30262A]"],
@@ -402,6 +476,8 @@ html.dark :is(
   [class*="dark:border-[#881337]"],
   [class*="dark:border-[#9B1D42]"],
   [class*="dark:border-[#6b102e]"],
+  [class*="dark:border-[#3D4A3A]"],
+  [class*="dark:border-[#495946]"],
   [class*="dark:border-sky-"],
   [class*="dark:border-cyan-"],
   [class*="dark:border-blue-"],
@@ -415,57 +491,104 @@ html.dark :is(
   [class*="dark:border-orange-"],
   [class*="dark:border-amber-"]
 ) {
-  border-color: #3d4a3a;
+  border-color: #204349;
 }
 
-/* Comfortable inputs in dark mode */
+/* Input fields (#1C3B40) */
 html.dark :is(input, select, textarea) {
-  background-color: #2b3429;
-  border-color: #495946;
-  color: #eef0e8;
+  background-color: #1c3b40;
+  border-color: #204349;
+  color: #eef1f6;
+}
+html.dark :is(input, select, textarea):focus {
+  border-color: #0c9488;
+  --tw-ring-color: #0c9488;
 }
 html.dark :is(input, select, textarea)::placeholder {
-  color: #8e9a87;
+  color: #a7eae3;
+  opacity: 0.72;
 }
 
-/* Calm forest-olive green for primary emerald save/share buttons in dark mode */
-html.dark main button:is(.bg-emerald-600, .bg-emerald-700):not(:disabled) {
-  background-color: #2e6f52;
-  border-color: #4a9170;
-  color: #f3f9f5;
+/* Primary action buttons & highlights (#0E766D / #0C9488) */
+html.dark main button:is(
+  .bg-emerald-600,
+  .bg-emerald-700,
+  .bg-teal-600,
+  .bg-teal-700,
+  .bg-sky-600,
+  .bg-sky-700,
+  .bg-indigo-600,
+  .bg-indigo-700,
+  .bg-\[\#6b102e\],
+  .bg-\[\#7D0F2E\],
+  .bg-\[\#881337\],
+  .bg-\[\#891336\]
+):not(:disabled):not([data-logout-btn="true"]) {
+  background-color: #0e766d;
+  border-color: #0c9488;
+  color: #eef1f6;
 }
-html.dark main button:is(.bg-emerald-600, .bg-emerald-700):not(:disabled):hover {
-  background-color: #36805f;
+html.dark main button:is(
+  .bg-emerald-600,
+  .bg-emerald-700,
+  .bg-teal-600,
+  .bg-teal-700,
+  .bg-sky-600,
+  .bg-sky-700,
+  .bg-indigo-600,
+  .bg-indigo-700,
+  .bg-\[\#6b102e\],
+  .bg-\[\#7D0F2E\],
+  .bg-\[\#881337\],
+  .bg-\[\#891336\]
+):not(:disabled):not([data-logout-btn="true"]):hover {
+  background-color: #0c9488;
 }
 
-/* Soft calm sage-olive photo-pick / secondary burgundy action buttons in dark mode */
-html.dark main button:is(.bg-\[\#6b102e\], .bg-\[\#7D0F2E\], .bg-\[\#881337\]):not(:disabled) {
-  background-color: #3f523c;
-  border-color: #5e7559;
-  color: #f1f4ed;
+/* Destructive / logout buttons in main content stay #B81C1D */
+html.dark main button:is(.bg-red-600, .bg-red-700, [data-logout-btn="true"]):not(:disabled) {
+  background-color: #b81c1d;
+  border-color: #b81c1d;
+  color: #eef1f6;
 }
 
-/* Calm home command & service tiles */
+/* Keep header 3 square badge buttons strictly within dark palette (#204349 / #0C9488) */
+html.dark header button:is(
+  [aria-label="تحديث"],
+  [aria-label*="الوضع"],
+  [aria-label="حسابي"],
+  [aria-label="دخول"]
+) {
+  background-color: #204349;
+  border-color: #0c9488;
+  color: #a7eae3;
+}
+
+/* Home command & service tiles */
 html.dark main button[class*="rounded-[22px]"] {
-  background-color: #262e25;
-  border-color: #3d4a3a;
+  background-color: #132b2f;
+  border-color: #204349;
 }
 html.dark main button[class*="rounded-[22px]"] > div:last-child {
-  background-color: #262e25;
-  border-color: #354132;
+  background-color: #132b2f;
+  border-color: #204349;
 }
 html.dark main section > div[class*="bg-gradient-to-"] {
-  background-image: linear-gradient(135deg, #273126, #313d2f);
-  border-color: #3d4a3a;
+  background-color: #132b2f;
+  background-image: none;
+  border-color: #204349;
 }
 
-/* Soft warm parchment typography */
+/* Primary text (#EEF1F6) & small labels (#A7EAE3) */
 html.dark :is(
   [class*="dark:text-[#F5F2F0]"],
   [class*="dark:text-[#F7F3F5]"],
-  [class*="dark:text-[#EFE9EC]"]
+  [class*="dark:text-[#EFE9EC]"],
+  [class*="dark:text-[#EEF0E8]"],
+  [class*="dark:text-[#E5DDD5]"],
+  [class*="dark:text-[#EEF1F6]"]
 ) {
-  color: #eef0e8;
+  color: #eef1f6;
 }
 
 html.dark :is(
@@ -477,38 +600,26 @@ html.dark :is(
   [class*="dark:text-[#C8C0B8]"],
   [class*="dark:text-[#C0B2B8]"],
   [class*="dark:text-[#C9BFC4]"],
-  [class*="dark:text-[#D2C8CC]"]
+  [class*="dark:text-[#D2C8CC]"],
+  [class*="dark:text-[#BAC2B2]"],
+  [class*="dark:text-[#DFC484]"],
+  [class*="dark:text-amber-300"],
+  [class*="dark:text-amber-400"],
+  [class*="dark:text-emerald-300"],
+  [class*="dark:text-emerald-400"],
+  [class*="dark:text-sky-300"],
+  [class*="dark:text-blue-300"],
+  [class*="dark:text-indigo-300"],
+  [class*="dark:text-teal-300"],
+  [class*="dark:text-violet-300"],
+  [class*="dark:text-rose-200"],
+  [class*="dark:text-rose-300"],
+  [class*="dark:text-[#A7EAE3]"]
 ) {
-  color: #bac2b2;
+  color: #a7eae3;
 }
 
-/* Soft warm sand-gold instead of bright glowing yellow */
-html.dark :is(.dark\:text-amber-300, .dark\:text-amber-400) {
-  color: #dfc484;
-}
-
-/* Subtle active ring on bottom navigation tab */
-html.dark nav.fixed.bottom-0 button[class*="ring-amber"] {
-  background-color: rgba(223, 196, 132, 0.14);
-  --tw-ring-color: rgba(223, 196, 132, 0.5);
-  color: #dfc484;
-}
-
-/* Keep the 3 header circular badge button borders soft & recognizable in dark mode */
-html.dark header button[aria-label="تحديث"] {
-  background-color: #1e352b;
-  border-color: #3f7a5f;
-}
-html.dark header button[aria-label*="الوضع"] {
-  background-color: #2f332b;
-  border-color: #66735b;
-}
-html.dark header button:is([aria-label="حسابي"], [aria-label="دخول"]) {
-  background-color: #24333a;
-  border-color: #496b7a;
-}
-
-/* Unified calm single form-label color across all screens (preserves warning/status pills) */
+/* Unified light-mode form labels (keeps non-AnalysisView screens unchanged) */
 html:not(.dark) main form :is(label, label > span):is(
   .text-indigo-900,
   .text-sky-900,
@@ -554,7 +665,7 @@ html.dark main form :is(label, label > span):is(
   [class*="dark:text-violet-300"],
   [class*="dark:text-rose-200"]
 ) {
-  color: #eef0e8;
+  color: #a7eae3;
 }
 
 html.dark main form label > svg:is(
@@ -566,7 +677,7 @@ html.dark main form label > svg:is(
   [class*="dark:text-violet-"],
   [class*="dark:text-rose-"]
 ) {
-  color: #dfc484;
+  color: #0c9488;
 }
 
 @media (prefers-reduced-motion: reduce) {

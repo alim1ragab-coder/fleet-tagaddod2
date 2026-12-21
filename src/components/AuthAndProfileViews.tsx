@@ -83,7 +83,7 @@ export function LoginView({
               src={BRAND_LOGO_URL}
               alt="مُشغّلي الحركة - الدّلتا | TAGADDOD"
               referrerPolicy="no-referrer"
-              className="w-16 h-12 rounded-2xl object-contain bg-white p-1 border border-amber-400/40 shadow-md"
+              className="w-16 h-12 rounded-2xl object-contain bg-white dark:bg-[#132B2F] p-1 border border-amber-400/40 dark:border-[#204349] shadow-md"
             />
             <div>
               <span className="block text-base font-extrabold tracking-tight text-white">

@@ -21,7 +21,11 @@ import {
 import {Account, DispatchHistoryItem, DispatchVehicleMapping} from '../types';
 import {SharePayload, triggerUniversalShare} from '../utils/shareHelper';
 import {formatDateDMY, matchExistingCanonicalPlace} from '../utils/arabicNormalize';
-import {rankFieldSuggestions, recordFieldSuggestion} from '../utils/suggestionStore';
+import {
+  pruneForeignTermsFromBucket,
+  rankFieldSuggestions,
+  recordFieldSuggestion,
+} from '../utils/suggestionStore';
 import {ConfirmModal, ConfirmModalConfig} from './ConfirmModal';
 import {DispatchSendIcon} from './FleetIcons';
 import {handleFormEnterAsNext, handleFormFocusCapture} from './FormAssist';
@@ -534,8 +538,9 @@ function loadSavedDispatchBlocks(): DispatchBlock[] {
 
 interface DispatchViewProps {
   accounts: Account[];
-  savedClients: string[];
-  savedPlaces: string[];
+  savedClients?: string[];
+  savedPlaces?: string[];
+  foreignPlacesToPrune?: string[];
   serverDispatches?: DispatchHistoryItem[];
   serverVehicles?: DispatchVehicleMapping[];
   serverDismissedVehicleKeys?: string[];
@@ -556,8 +561,9 @@ interface DispatchViewProps {
 
 export function DispatchView({
   accounts,
-  savedClients,
-  savedPlaces,
+  savedClients = [],
+  savedPlaces: _savedPlaces = [],
+  foreignPlacesToPrune = [],
   serverDispatches = [],
   serverVehicles = [],
   serverDismissedVehicleKeys = [],
@@ -644,6 +650,56 @@ export function DispatchView({
       String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
     );
   }, [history, serverDispatches]);
+
+  // Remove polluted places originating from client locations if they were never used in dispatch routes
+  useEffect(() => {
+    if (!foreignPlacesToPrune.length) return;
+    const foreignNorms = new Set(
+      foreignPlacesToPrune.map((p) => normalizeSearchText(p)).filter(Boolean)
+    );
+    if (foreignNorms.size === 0) return;
+
+    const ownFromNorms = new Set<string>();
+    const ownToNorms = new Set<string>();
+    DEFAULT_FROM_ROUTES.forEach((p) => {
+      const norm = normalizeSearchText(p);
+      if (norm) ownFromNorms.add(norm);
+    });
+    DEFAULT_TO_ROUTES.forEach((p) => {
+      const norm = normalizeSearchText(p);
+      if (norm) ownToNorms.add(norm);
+    });
+    mergedHistory.forEach((h) => {
+      const fromNorm = normalizeSearchText(h.routeFrom);
+      const toNorm = normalizeSearchText(h.routeTo);
+      if (fromNorm) ownFromNorms.add(fromNorm);
+      if (toNorm) ownToNorms.add(toNorm);
+    });
+
+    pruneForeignTermsFromBucket('dispatch:from', foreignNorms, ownFromNorms, normalizeSearchText);
+    pruneForeignTermsFromBucket('dispatch:to', foreignNorms, ownToNorms, normalizeSearchText);
+
+    setSavedRoutes((prev) => {
+      const nextFrom = prev.fromList.filter((p) => {
+        const norm = normalizeSearchText(p);
+        return !norm || !foreignNorms.has(norm) || ownFromNorms.has(norm);
+      });
+      const nextTo = prev.toList.filter((p) => {
+        const norm = normalizeSearchText(p);
+        return !norm || !foreignNorms.has(norm) || ownToNorms.has(norm);
+      });
+      if (nextFrom.length === prev.fromList.length && nextTo.length === prev.toList.length) {
+        return prev;
+      }
+      const next = {fromList: nextFrom, toList: nextTo};
+      try {
+        localStorage.setItem(ROUTES_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }, [foreignPlacesToPrune, mergedHistory]);
 
   const repsList = useMemo(
     () =>
@@ -825,24 +881,11 @@ export function DispatchView({
       addConfirmedPlace(h.routeFrom);
       addConfirmedPlace(h.routeTo);
     });
-    savedPlaces.forEach((p) => {
-      const norm = normalizeSearchText(p);
-      if (
-        norm &&
-        !normalizedClientsSet.has(norm) &&
-        !normalizedAccountRepsSet.has(norm) &&
-        !normalizedDriversRawSet.has(norm)
-      ) {
-        set.add(norm);
-      }
-    });
     return set;
   }, [
     mergedHistory,
     savedRoutes.fromList,
     savedRoutes.toList,
-    savedPlaces,
-    normalizedClientsSet,
     normalizedAccountRepsSet,
     normalizedDriversRawSet,
   ]);
@@ -904,7 +947,7 @@ export function DispatchView({
   }, [allRepsMerged]);
 
   const fromSuggestions = useMemo(() => {
-    const confirmed = [
+    return [
       ...mergedHistory.map((h) => h.routeFrom),
       ...savedRoutes.fromList,
       ...DEFAULT_FROM_ROUTES,
@@ -912,27 +955,10 @@ export function DispatchView({
       const norm = normalizeSearchText(place);
       return Boolean(norm) && !normalizedRepsSet.has(norm) && !normalizedDriversRawSet.has(norm);
     });
-    const extraPlaces = savedPlaces.filter((place) => {
-      const norm = normalizeSearchText(place);
-      return (
-        Boolean(norm) &&
-        !normalizedClientsSet.has(norm) &&
-        !normalizedRepsSet.has(norm) &&
-        !normalizedDriversRawSet.has(norm)
-      );
-    });
-    return [...confirmed, ...extraPlaces];
-  }, [
-    mergedHistory,
-    savedRoutes.fromList,
-    savedPlaces,
-    normalizedClientsSet,
-    normalizedRepsSet,
-    normalizedDriversRawSet,
-  ]);
+  }, [mergedHistory, savedRoutes.fromList, normalizedRepsSet, normalizedDriversRawSet]);
 
   const toSuggestions = useMemo(() => {
-    const confirmed = [
+    return [
       ...mergedHistory.map((h) => h.routeTo),
       ...savedRoutes.toList,
       ...DEFAULT_TO_ROUTES,
@@ -940,24 +966,7 @@ export function DispatchView({
       const norm = normalizeSearchText(place);
       return Boolean(norm) && !normalizedRepsSet.has(norm) && !normalizedDriversRawSet.has(norm);
     });
-    const extraPlaces = savedPlaces.filter((place) => {
-      const norm = normalizeSearchText(place);
-      return (
-        Boolean(norm) &&
-        !normalizedClientsSet.has(norm) &&
-        !normalizedRepsSet.has(norm) &&
-        !normalizedDriversRawSet.has(norm)
-      );
-    });
-    return [...confirmed, ...extraPlaces];
-  }, [
-    mergedHistory,
-    savedRoutes.toList,
-    savedPlaces,
-    normalizedClientsSet,
-    normalizedRepsSet,
-    normalizedDriversRawSet,
-  ]);
+  }, [mergedHistory, savedRoutes.toList, normalizedRepsSet, normalizedDriversRawSet]);
 
   const registeredDriverRecords = useMemo(() => {
     interface DriverRec {
@@ -1218,9 +1227,10 @@ export function DispatchView({
   const saveRoutePlaceToStorage = (side: 'from' | 'to', rawPlace: string) => {
     const cleanRaw = stripEdgePunctuation(rawPlace);
     const clean = matchExistingCanonicalPlace(cleanRaw, [
-      ...savedPlaces,
       ...savedRoutes.fromList,
       ...savedRoutes.toList,
+      ...DEFAULT_FROM_ROUTES,
+      ...DEFAULT_TO_ROUTES,
     ]);
     const norm = normalizeSearchText(clean);
     if (
@@ -1425,7 +1435,12 @@ export function DispatchView({
     const plate = block.vehicleNumber.trim();
     const dName = stripEdgePunctuation(block.driverName);
     const dPhone = formatPhoneWithLeadingZero(block.driverPhone);
-    const knownPlaces = [...savedPlaces, ...savedRoutes.fromList, ...savedRoutes.toList];
+    const knownPlaces = [
+      ...savedRoutes.fromList,
+      ...savedRoutes.toList,
+      ...DEFAULT_FROM_ROUTES,
+      ...DEFAULT_TO_ROUTES,
+    ];
     const fromTrimRaw = stripEdgePunctuation(block.routeFrom);
     const toTrimRaw = stripEdgePunctuation(block.routeTo);
     const fromTrim = fromTrimRaw ? matchExistingCanonicalPlace(fromTrimRaw, knownPlaces) : '';

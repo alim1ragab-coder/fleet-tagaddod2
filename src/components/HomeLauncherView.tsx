@@ -1,11 +1,5 @@
 import React, {useState} from 'react';
-import {
-  ChevronLeft,
-  CloudOff,
-  LogIn,
-  RefreshCw,
-  Trash2,
-} from 'lucide-react';
+import {ChevronLeft, LogIn} from 'lucide-react';
 import {Account, TabId} from '../types';
 import {getDisplayRepName} from '../utils/arabicNormalize';
 import {DescribedQueuedItem} from '../utils/queueDescribe';
@@ -55,19 +49,10 @@ export function HomeLauncherView({
   user,
   isAdmin,
   pendingExtraCount,
-  queuedPendingCount,
-  queuedFailedCount,
-  offlineItems = [],
-  online,
-  onSyncQueueNow,
-  onRetryQueueItem,
-  onRemoveQueueItem,
   onOpenTab,
   onOpenLogin,
-  lastUpdate,
 }: HomeLauncherViewProps) {
   const [heroError, setHeroError] = useState(false);
-  const hasOfflineQueue = queuedPendingCount > 0 || queuedFailedCount > 0;
 
   return (
     <div className="space-y-6">
@@ -154,106 +139,6 @@ export function HomeLauncherView({
         )}
       </section>
 
-      {/* Offline Queue Sync Alert (Shown only when pending offline records exist) */}
-      {user && hasOfflineQueue && (
-        <section aria-label="تنبيه المزامنة">
-          <div className="p-4 rounded-2xl bg-[#FDF2F6] dark:bg-[#231018] border-2 border-[#7D0F2E]/40 dark:border-[#6b102e] space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start sm:items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#6b102e] text-white flex items-center justify-center shrink-0">
-                  <CloudOff className="w-5 h-5" />
-                </div>
-                <div className="text-xs sm:text-sm space-y-0.5">
-                  <p className="font-extrabold text-[#6b102e] dark:text-rose-200">
-                    لديك {queuedPendingCount + queuedFailedCount} عملية لم تُرفع للسيرفر بعد
-                  </p>
-                  <p className="font-bold text-amber-800 dark:text-amber-300">
-                    اضغط على «مزامنة الآن» عشان يتسجل
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={onSyncQueueNow}
-                  className="px-4 py-2.5 text-xs font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl inline-flex items-center gap-1.5 min-h-[44px] shadow-2xs"
-                >
-                  <RefreshCw className="w-4 h-4" />
-                  <span>مزامنة الآن</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenTab('recordsTab')}
-                  className="px-4 py-2.5 text-xs font-extrabold border border-[#7D0F2E]/35 text-[#6b102e] dark:text-rose-200 rounded-xl min-h-[44px]"
-                >
-                  السجلات
-                </button>
-              </div>
-            </div>
-
-            {offlineItems.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-[#7D0F2E]/15 dark:border-[#6b102e]/40">
-                {offlineItems.map((item) => (
-                  <div
-                    key={item.requestId}
-                    className="px-3 py-2.5 rounded-xl bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#3A3035] text-xs flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div>
-                        <span className="font-extrabold text-[#6b102e] dark:text-amber-300">
-                          {item.title}:{' '}
-                        </span>
-                        <span className="font-semibold text-[#1E1A18] dark:text-[#F5F2F0] break-words">
-                          {item.detail}
-                        </span>
-                      </div>
-                      {item.failed && item.error && (
-                        <p className="mt-0.5 text-xs font-bold text-red-600 dark:text-red-300 break-words">
-                          {item.error}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-xs font-extrabold ${
-                          item.failed
-                            ? 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-200'
-                            : 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
-                        }`}
-                      >
-                        {item.failed ? 'لم يكتمل' : 'معلق'}
-                      </span>
-                      {onRetryQueueItem && (
-                        <button
-                          type="button"
-                          onClick={() => onRetryQueueItem(item.requestId)}
-                          title="إعادة إرسال العملية"
-                          aria-label="إعادة إرسال العملية"
-                          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center transition-colors"
-                        >
-                          <RefreshCw className="w-4 h-4" />
-                        </button>
-                      )}
-                      {onRemoveQueueItem && (
-                        <button
-                          type="button"
-                          onClick={() => onRemoveQueueItem(item.requestId)}
-                          title="حذف من قائمة المزامنة"
-                          aria-label="حذف من قائمة المزامنة"
-                          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/50 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800 flex items-center justify-center transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
       {/* Admin-Only Command Strip */}
       {isAdmin && (
         <section className="space-y-3">
@@ -296,10 +181,10 @@ export function HomeLauncherView({
             subtitle="حساب الجودة والخصم"
             imageSrc={TILE_IMAGES.analysis}
             imageAlt="تحليل عينات الزيت"
-            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
+            artBg="bg-[#FBF8F4] dark:bg-[#204349]"
             imageFit="cover"
-            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
-            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#204349]"
+            titleClass="text-[#6b102e] dark:text-[#EEF1F6]"
             fallbackBg="bg-[#FBF8F4]"
             fallbackIcon={<OilBeakerIcon className="w-12 h-12 text-[#7D0F2E]" />}
             onClick={() => onOpenTab('analysisTab')}
@@ -310,10 +195,10 @@ export function HomeLauncherView({
             subtitle="الفاتورة والكمية"
             imageSrc={TILE_IMAGES.dailyClosing}
             imageAlt="تقفيل اليوم والفاتورة"
-            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
+            artBg="bg-[#FBF8F4] dark:bg-[#204349]"
             imageFit="cover"
-            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
-            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#204349]"
+            titleClass="text-[#6b102e] dark:text-[#EEF1F6]"
             fallbackBg="bg-[#FBF8F4]"
             fallbackIcon={<DailyClosingIcon className="w-12 h-12 text-rose-600" />}
             onClick={() => onOpenTab('dailyClosingTab')}
@@ -324,10 +209,10 @@ export function HomeLauncherView({
             subtitle="الميزان وإيصالات الطريق"
             imageSrc={TILE_IMAGES.basculeTolls}
             imageAlt="ميزان البسكول والكارتات"
-            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
+            artBg="bg-[#FBF8F4] dark:bg-[#204349]"
             imageFit="cover"
-            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
-            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#204349]"
+            titleClass="text-[#6b102e] dark:text-[#EEF1F6]"
             fallbackBg="bg-[#FBF8F4]"
             fallbackIcon={<BasculeTollIcon className="w-12 h-12 text-amber-600" />}
             onClick={() => onOpenTab('basculeTollsTab')}
@@ -338,10 +223,10 @@ export function HomeLauncherView({
             subtitle="الرحلات والمحافظات"
             imageSrc={TILE_IMAGES.travelTrips}
             imageAlt="رحلات بدل السفر"
-            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
+            artBg="bg-[#FBF8F4] dark:bg-[#204349]"
             imageFit="cover"
-            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
-            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#204349]"
+            titleClass="text-[#6b102e] dark:text-[#EEF1F6]"
             fallbackBg="bg-[#FBF8F4]"
             fallbackIcon={<RouteAllowanceIcon className="w-12 h-12 text-[#18529D]" />}
             onClick={() => onOpenTab('newTripTab')}
@@ -352,10 +237,10 @@ export function HomeLauncherView({
             subtitle="دليل خرائط GPS"
             imageSrc={TILE_IMAGES.clientGps}
             imageAlt="خريطة مواقع العملاء GPS"
-            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
+            artBg="bg-[#FBF8F4] dark:bg-[#204349]"
             imageFit="cover"
-            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
-            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#204349]"
+            titleClass="text-[#6b102e] dark:text-[#EEF1F6]"
             fallbackBg="bg-[#FBF8F4]"
             fallbackIcon={<ClientGpsIcon className="w-12 h-12 text-teal-600" />}
             onClick={() => onOpenTab('locationsTab')}
@@ -364,9 +249,9 @@ export function HomeLauncherView({
           <IllustratedServiceTile
             title="يوم عمل إضافي"
             subtitle="تسجيل ومراجعة"
-            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
-            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
-            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            artBg="bg-[#FBF8F4] dark:bg-[#204349]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#204349]"
+            titleClass="text-[#6b102e] dark:text-[#EEF1F6]"
             customArtwork={<ExtraDayLightIllustration />}
             onClick={() => onOpenTab('extraDayTab')}
           />
@@ -378,9 +263,9 @@ export function HomeLauncherView({
                 ? `${pendingExtraCount} بانتظار المراجعة`
                 : 'سجل الرحلات الشهري'
             }
-            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
-            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
-            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            artBg="bg-[#FBF8F4] dark:bg-[#204349]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#204349]"
+            titleClass="text-[#6b102e] dark:text-[#EEF1F6]"
             badgeCount={isAdmin ? pendingExtraCount : 0}
             customArtwork={<RecordsLightIllustration />}
             onClick={() => onOpenTab('recordsTab')}
@@ -391,10 +276,10 @@ export function HomeLauncherView({
             subtitle="المصروفات والإكراميات"
             imageSrc={TILE_IMAGES.settlement}
             imageAlt="تسوية العهدة والمصروفات"
-            artBg="bg-[#FBF8F4] dark:bg-[#2F392D]"
+            artBg="bg-[#FBF8F4] dark:bg-[#204349]"
             imageFit="cover"
-            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#3D4A3A]"
-            titleClass="text-[#6b102e] dark:text-[#EEF0E8]"
+            borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#204349]"
+            titleClass="text-[#6b102e] dark:text-[#EEF1F6]"
             fallbackBg="bg-[#FBF8F4]"
             fallbackIcon={<SettlementWalletIcon className="w-12 h-12 text-emerald-600" />}
             onClick={() => onOpenTab('settlementTab')}

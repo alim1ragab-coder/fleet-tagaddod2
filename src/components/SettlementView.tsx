@@ -414,7 +414,6 @@ export function SettlementView({
                         ...settlements.flatMap((s) =>
                           (s.expenses || []).map((e) => e.name).filter(Boolean)
                         ),
-                        ...savedClients,
                         'بسكول',
                         'كارتة',
                         'بنزين',

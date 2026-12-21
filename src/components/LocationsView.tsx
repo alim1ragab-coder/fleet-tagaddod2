@@ -281,7 +281,10 @@ export function LocationsView({
         }
       }
       if (finalPlace) {
-        finalPlace = matchExistingCanonicalPlace(finalPlace, savedPlaces);
+        finalPlace = matchExistingCanonicalPlace(finalPlace, [
+          ...clientLocations.map((l) => l.place),
+          ...queuedLocations.map((l) => l.place),
+        ]);
       }
 
       const ok = onEnqueueLocation({
@@ -381,7 +384,10 @@ export function LocationsView({
                 fieldKey="location:client"
                 value={clientName}
                 onChangeValue={setClientName}
-                suggestions={[...clientLocations.map((l) => l.clientName), ...savedClients]}
+                suggestions={[
+                  ...clientLocations.map((l) => l.clientName),
+                  ...queuedLocations.map((l) => l.clientName),
+                ]}
                 suggestionLabel="اختر العميل"
                 maxInlineChips={4}
                 compactChips
@@ -404,7 +410,10 @@ export function LocationsView({
                 fieldKey="location:place"
                 value={place}
                 onChangeValue={setPlace}
-                suggestions={[...clientLocations.map((l) => l.place), ...savedPlaces]}
+                suggestions={[
+                  ...clientLocations.map((l) => l.place),
+                  ...queuedLocations.map((l) => l.place),
+                ]}
                 suggestionLabel="اختر المنطقة"
                 maxInlineChips={4}
                 compactChips
@@ -580,9 +589,10 @@ export function LocationsView({
                       <button
                         type="button"
                         onClick={() => onRemoveQueue(queueItem.requestId)}
-                        className="px-2.5 py-1 text-xs font-bold text-red-600"
+                        className="px-2.5 py-1 text-xs font-bold text-red-600 dark:text-[#EEF1F6] inline-flex items-center gap-1"
                       >
-                        إلغاء
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>حذف</span>
                       </button>
                     </div>
                   ) : (
@@ -701,9 +711,10 @@ export function LocationsView({
                             <button
                               type="button"
                               onClick={() => onRemoveQueue(queueItem.requestId)}
-                              className="px-2 py-1 text-xs font-bold text-red-600"
+                              className="px-2 py-1 text-xs font-bold text-red-600 dark:text-[#EEF1F6] inline-flex items-center gap-1"
                             >
-                              إلغاء
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>حذف</span>
                             </button>
                           </div>
                         ) : canDelete ? (
