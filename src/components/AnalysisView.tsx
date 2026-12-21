@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
-import {AlertCircle, MapPin, RotateCcw, Share2, X} from 'lucide-react';
+import {AlertCircle, MapPin, Plus, RotateCcw, Share2, X} from 'lucide-react';
 import {LabSampleResult} from '../types';
+import {normalizeArabicText} from '../utils/arabicNormalize';
 import {generateAndShareAnalysisImage} from '../utils/canvasShare';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
 import {SmartSuggestionInput} from './FormAssist';
@@ -102,6 +103,7 @@ function persistAnalysisDraft(draft: AnalysisDraftState): void {
 interface AnalysisViewProps {
   repName: string;
   savedClients?: string[];
+  onAddClient?: (clientName: string) => void;
   hasSavedClientLocation: (clientName: string) => boolean;
   onRegisterClientLocation: (clientName: string) => Promise<boolean>;
   onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
@@ -121,6 +123,8 @@ const cleanFloat = (v: number) => Math.round((Number(v || 0) + Number.EPSILON) *
 
 export function AnalysisView({
   repName,
+  savedClients = [],
+  onAddClient,
   hasSavedClientLocation,
   onRegisterClientLocation,
   onToast,
@@ -134,7 +138,30 @@ export function AnalysisView({
   const [shareBusy, setShareBusy] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [missingLocationClient, setMissingLocationClient] = useState('');
+  const [addingNewClient, setAddingNewClient] = useState(false);
+  const [newClientDraft, setNewClientDraft] = useState('');
   const bgRegisteringClientsRef = useRef<Set<string>>(new Set());
+
+  const handleSaveNewClient = () => {
+    const clean = newClientDraft.replace(/\s+/g, ' ').trim();
+    if (!clean) {
+      onToast('اكتب اسم العميل الجديد أولًا.', 'warning');
+      return;
+    }
+    const norm = normalizeArabicText(clean);
+    const existing = savedClients.find((c) => normalizeArabicText(c) === norm);
+    const finalName = existing || clean;
+    if (!existing) {
+      recordFieldSuggestion('analysis:client', clean);
+      onAddClient?.(clean);
+      onToast(`تمت إضافة «${clean}» لقائمة العملاء المشتركة.`, 'success');
+    } else {
+      onToast(`العميل «${existing}» موجود بالفعل، تم اختياره.`, 'info');
+    }
+    updateDraftField('clientName', finalName);
+    setNewClientDraft('');
+    setAddingNewClient(false);
+  };
 
   useEffect(() => {
     if (!missingLocationClient) return;
@@ -390,18 +417,78 @@ export function AnalysisView({
         {/* Stacked Top Fields: اسم العميل + نوع العربية + الأحماض (%) */}
         <div className="space-y-3">
           <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
-            <label htmlFor="analysisClientInput" className="block">
-              اسم العميل
-            </label>
-            <input
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="analysisClientInput" className="block">
+                اسم العميل
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextOpen = !addingNewClient;
+                  setAddingNewClient(nextOpen);
+                  if (nextOpen) {
+                    const currentTrimmed = clientName.trim();
+                    const alreadyExists =
+                      currentTrimmed &&
+                      savedClients.some(
+                        (c) => normalizeArabicText(c) === normalizeArabicText(currentTrimmed)
+                      );
+                    setNewClientDraft(alreadyExists ? '' : currentTrimmed);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-extrabold text-[#7D0F2E] dark:text-amber-400 bg-white dark:bg-[#110D0F] hover:bg-[#F7F1F3] dark:hover:bg-[#261F23] border border-[#DFC7CF] dark:border-[#3D252D] rounded-lg transition-colors"
+              >
+                <Plus className="w-3 h-3 shrink-0" />
+                <span>عميل جديد</span>
+              </button>
+            </div>
+            <SmartSuggestionInput
               id="analysisClientInput"
-              type="text"
-              autoComplete="off"
+              fieldKey="analysis:client"
+              inlineDisplay="onFocus"
               value={clientName}
-              onChange={(e) => updateDraftField('clientName', e.target.value)}
-              placeholder="اسم العميل"
-              className="w-full px-4 py-3 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+              onChangeValue={(v) => updateDraftField('clientName', v)}
+              suggestions={savedClients}
+              suggestionLabel="اسم العميل"
+              placeholder="اختر عميلًا من القائمة أو ابحث بالاسم"
+              className="w-full px-4 py-3 pe-10 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#4A4346] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
             />
+            {addingNewClient && (
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  autoComplete="off"
+                  value={newClientDraft}
+                  onChange={(e) => setNewClientDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSaveNewClient();
+                    }
+                  }}
+                  placeholder="اكتب اسم العميل الجديد..."
+                  className="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] bg-white dark:bg-[#110D0F] border border-[#7D0F2E]/50 dark:border-amber-400/50 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+                />
+                <button
+                  type="button"
+                  data-instant-tap="true"
+                  onClick={handleSaveNewClient}
+                  className="px-3.5 py-2 text-xs font-extrabold text-white bg-[#7D0F2E] hover:bg-[#640B24] rounded-xl shrink-0"
+                >
+                  إضافة
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingNewClient(false);
+                    setNewClientDraft('');
+                  }}
+                  className="px-2.5 py-2 text-xs font-bold text-[#3E3834] dark:text-[#DBD2CA] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-xl shrink-0"
+                >
+                  إلغاء
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1E1A18] dark:text-[#E5DDD5]">
@@ -418,7 +505,7 @@ export function AnalysisView({
               suggestions={DEFAULT_VEHICLE_TYPES}
               suggestionLabel="نوع العربية"
               placeholder="اضغط لاختيار نوع العربية أو اكتب نوعًا جديدًا"
-              className={`w-full px-4 py-3 pe-10 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#7E767A] bg-white dark:bg-[#110D0F] rounded-2xl focus:outline-none focus:ring-2 ${
+              className={`w-full px-4 py-3 pe-10 text-sm font-semibold text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#4A4346] bg-white dark:bg-[#110D0F] rounded-2xl focus:outline-none focus:ring-2 ${
                 validationError && !vehicleType.trim()
                   ? 'border-2 border-red-500 focus:ring-red-500/25'
                   : 'border border-[#E5E1E6] dark:border-[#30262A] focus:ring-[#7D0F2E]/25'
@@ -440,7 +527,7 @@ export function AnalysisView({
               value={acids}
               onChange={(e) => updateDraftField('acids', e.target.value, true)}
               placeholder="0"
-              className="w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-left text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+              className="w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-left text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#B5AAB0] bg-white dark:bg-[#110D0F] border border-[#E5E1E6] dark:border-[#30262A] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
             />
           </label>
         </div>
@@ -460,7 +547,7 @@ export function AnalysisView({
                 key={field.key}
                 className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl p-3 sm:p-3.5 flex flex-col items-center justify-between gap-2.5 text-center"
               >
-                <span className="text-xs sm:text-[13px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] leading-snug">
+                <span className="text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] leading-snug">
                   {field.label}
                 </span>
                 <input
@@ -471,7 +558,7 @@ export function AnalysisView({
                   value={field.val}
                   onChange={(e) => updateDraftField(field.key, e.target.value, true)}
                   placeholder="0"
-                  className="w-full py-2 px-3 text-center text-sm sm:text-base font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#8E8387] bg-white dark:bg-[#1E191B] border border-[#DED9DF] dark:border-[#342A2E] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
+                  className="w-full py-2 px-3 text-center text-sm sm:text-base font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0] placeholder:text-[#2D272A] dark:placeholder:text-[#B5AAB0] bg-white dark:bg-[#1E191B] border border-[#DED9DF] dark:border-[#342A2E] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#7D0F2E]/25"
                 />
               </label>
             ))}
@@ -503,7 +590,7 @@ export function AnalysisView({
         {/* 3-Column Results Panel */}
         <div className="bg-[#E2D9DE] dark:bg-[#231B1F] rounded-2xl p-3 grid grid-cols-3 gap-2.5 text-center">
           <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
-            <span className="block text-[11px] sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
+            <span className="block text-xs sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
               نسبة المياه
             </span>
             <b
@@ -515,7 +602,7 @@ export function AnalysisView({
             </b>
           </div>
           <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
-            <span className="block text-[11px] sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
+            <span className="block text-xs sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
               نسبة الرواسب
             </span>
             <b
@@ -527,7 +614,7 @@ export function AnalysisView({
             </b>
           </div>
           <div className="bg-[#F7F6F8] dark:bg-[#161214] rounded-2xl py-3 px-2">
-            <span className="block text-[11px] sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
+            <span className="block text-xs sm:text-xs font-bold text-[#3D3631] dark:text-[#C5BBB4] mb-1">
               نسبة الأحماض
             </span>
             <b
@@ -558,7 +645,7 @@ export function AnalysisView({
 
         {/* Signature */}
         <p
-          className="text-center text-[11px] font-bold text-[#4A433E] dark:text-[#A89E96]"
+          className="text-center text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]"
           dir="ltr"
         >
           Programmed by .Ali Ragab - TAGADDOD
@@ -578,7 +665,7 @@ export function AnalysisView({
         </div>
 
         {/* Footer Rule Note */}
-        <p className="text-center text-[11px] text-[#5E554F] dark:text-[#A89E96] leading-relaxed pt-1">
+        <p className="text-center text-xs text-[#3E3834] dark:text-[#D0C7BF] leading-relaxed pt-1">
           السماح للأحماض 3%، والسماح للمياه والرواسب معًا 2%. كل زيادة 1% تُحسب 10 كجم لكل طن.
         </p>
       </section>
@@ -606,7 +693,7 @@ export function AnalysisView({
                 type="button"
                 onClick={() => setConfirmClearOpen(false)}
                 aria-label="إغلاق"
-                className="w-8 h-8 rounded-xl bg-white/80 dark:bg-[#261F23] text-[#1E1A18] dark:text-[#F5F2F0] flex items-center justify-center border border-[#DEDAE0] dark:border-[#3A3035]"
+                className="w-11 h-11 rounded-xl bg-white/80 dark:bg-[#261F23] text-[#1E1A18] dark:text-[#F5F2F0] flex items-center justify-center border border-[#DEDAE0] dark:border-[#3A3035]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -671,7 +758,7 @@ export function AnalysisView({
                 » مش متسجل موقع ليه
               </p>
 
-              <p className="text-xs sm:text-sm font-bold text-[#5E554F] dark:text-[#B9ADA6]">
+              <p className="text-xs sm:text-sm font-bold text-[#3E3834] dark:text-[#DDD4CC]">
                 اضغط على زر التسجيل الآن ليتم حفظ موقع العميل تلقائياً في الخلفية والمتابعة.
               </p>
 

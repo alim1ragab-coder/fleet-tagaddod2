@@ -602,7 +602,7 @@ export function KeyboardSuggestionDock() {
       className="fixed left-0 right-0 z-50 bg-[#1B1328]/97 dark:bg-[#140F1C]/98 backdrop-blur-sm border-t-2 border-amber-400/80 shadow-[0_-6px_22px_rgba(0,0,0,0.34)] px-2.5 py-2 transition-[bottom] duration-150"
     >
       <div className="max-w-5xl mx-auto flex items-center gap-2">
-        <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-amber-300 shrink-0 ps-1">
+        <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-300 shrink-0 ps-1">
           <Sparkles className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">{activeSession.label}:</span>
         </span>
@@ -653,7 +653,7 @@ export function KeyboardSuggestionDock() {
           onPointerDown={(e) => e.preventDefault()}
           onClick={dismissKeyboardBar}
           aria-label="إغلاق شريط الاقتراحات"
-          className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white/80 flex items-center justify-center shrink-0"
+          className="w-11 h-11 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -786,7 +786,7 @@ export function SmartSuggestionInput({
             onPointerDown={(e) => e.preventDefault()}
             onClick={() => onChangeValue('')}
             aria-label="مسح النص"
-            className="absolute top-1/2 -translate-y-1/2 end-2 w-7 h-7 rounded-lg text-[#857A72] hover:text-[#6b102e] dark:text-[#A89E96] dark:hover:text-amber-300 flex items-center justify-center transition-colors"
+            className="absolute top-1/2 -translate-y-1/2 end-1 w-11 h-11 rounded-xl text-[#4F4742] hover:text-[#6b102e] dark:text-[#D0C7BF] dark:hover:text-amber-300 flex items-center justify-center transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -824,7 +824,7 @@ export function SmartSuggestionInput({
                       ctx?.clearFocus(id);
                     }
                   }}
-                  className="flex-1 min-w-0 px-2 sm:px-2.5 py-1.5 min-h-[34px] text-[11px] sm:text-xs font-extrabold truncate text-start"
+                  className="flex-1 min-w-0 px-2 sm:px-2.5 py-1.5 min-h-[34px] text-xs sm:text-xs font-extrabold truncate text-start"
                 >
                   {displayLabel}
                 </button>
@@ -838,7 +838,7 @@ export function SmartSuggestionInput({
                     className={`px-1.5 sm:px-2 py-1.5 min-h-[34px] flex items-center justify-center border-s transition-colors shrink-0 ${
                       selected
                         ? 'border-white/20 text-white/85 hover:bg-black/15 hover:text-white'
-                        : 'border-[#EAE2E6] dark:border-[#31282C] text-[#8E8287] hover:text-red-600 hover:bg-red-50 dark:text-[#9F9398] dark:hover:text-red-400 dark:hover:bg-red-950/35'
+                        : 'border-[#EAE2E6] dark:border-[#31282C] text-[#8E8287] hover:text-red-600 hover:bg-red-50 dark:text-[#D2C8CC] dark:hover:text-red-400 dark:hover:bg-red-950/35'
                     }`}
                   >
                     <X className="w-3.5 h-3.5" />
@@ -927,7 +927,7 @@ export function CompactPhotoPicker({
         <label
           className={`cursor-pointer font-extrabold rounded-xl border inline-flex items-center shadow-2xs transition-colors active:scale-[0.98] ${
             compact
-              ? 'w-full justify-center px-2.5 sm:px-3.5 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-[11px] sm:text-sm gap-1.5 text-center'
+              ? 'w-full justify-center px-2.5 sm:px-3.5 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-sm gap-1.5 text-center'
               : 'px-3.5 py-2.5 min-h-[44px] text-xs sm:text-sm gap-2'
           } ${btnStyle}`}
         >

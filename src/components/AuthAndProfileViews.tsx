@@ -126,7 +126,7 @@ export function LoginView({
         </div>
 
         <div className="relative z-10 pt-4 border-t border-white/15 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] text-white/70 inline-flex items-center gap-1.5">
+          <span className="text-xs text-white/70 inline-flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
             مزامنة مشفرة مع Google Sheets
           </span>
@@ -153,7 +153,7 @@ export function LoginView({
                   ? 'تفعيل الحساب لأول مرة'
                   : 'تسجيل دخول المندوب'}
             </h2>
-            <p className="text-xs text-[#6B625C] dark:text-[#A89E96] mt-0.5">
+            <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] mt-0.5">
               {firstLoginMode
                 ? 'أنشئ رقمًا سريًا من أرقام فقط، 4 أرقام على الأقل.'
                 : accountNeedsSetup
@@ -181,7 +181,7 @@ export function LoginView({
           <label className="block space-y-1.5 text-xs font-bold text-[#3D3631] dark:text-[#D5CCC4]">
             <span>رقم التليفون</span>
             <div className="relative">
-              <Phone className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+              <Phone className="w-4 h-4 text-[#4F4742] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
               <input
                 type="tel"
                 inputMode="numeric"
@@ -203,7 +203,7 @@ export function LoginView({
             <label className="block space-y-1.5 text-xs font-bold text-[#3D3631] dark:text-[#D5CCC4]">
               <span>الرقم السري</span>
               <div className="relative">
-                <Lock className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                <Lock className="w-4 h-4 text-[#4F4742] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
@@ -219,7 +219,7 @@ export function LoginView({
                   type="button"
                   onClick={() => setShowPassword((p) => !p)}
                   aria-label={showPassword ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'}
-                  className="absolute top-1/2 -translate-y-1/2 end-3 text-[#857A72] hover:text-[#1E1A18] dark:hover:text-white p-1"
+                  className="absolute top-1/2 -translate-y-1/2 end-3 text-[#4F4742] hover:text-[#1E1A18] dark:hover:text-white p-1"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -358,7 +358,7 @@ export function ProfileView({
             إغلاق
           </button>
         </div>
-        <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+        <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF]">
           اترك الحقول التي لا تريد تغييرها فارغة. تغيير كلمة السر يتطلب كلمة السر الحالية.
         </p>
       </div>
@@ -454,7 +454,7 @@ export function UpdateDownloadModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 text-neutral-400 hover:text-neutral-600 rounded-lg"
+              className="p-1.5 text-neutral-600 hover:text-neutral-600 rounded-lg"
               aria-label="إغلاق"
             >
               <X className="w-4 h-4" />
@@ -471,7 +471,7 @@ export function UpdateDownloadModal({
               <h2 className="text-xl font-extrabold text-[#6b102e] dark:text-amber-300">
                 يوجد تحديث جديد للبرنامج
               </h2>
-              <p className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96] font-mono-tabular">
+              <p className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF] font-mono-tabular">
                 الإصدار الجديد: v{version}
                 {currentVersion ? ` · الحالي: v${currentVersion}` : ''}
               </p>
@@ -502,7 +502,7 @@ export function UpdateDownloadModal({
               <button
                 type="button"
                 onClick={onDownloadApkFallback}
-                className="text-[11px] font-bold text-[#6b102e] dark:text-amber-300 underline inline-flex items-center gap-1 mx-auto pt-1"
+                className="text-xs font-bold text-[#6b102e] dark:text-amber-300 underline inline-flex items-center gap-1 mx-auto pt-1"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>أو تنزيل ملف APK مباشرة</span>
@@ -520,7 +520,7 @@ export function UpdateDownloadModal({
               <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                 جاري تنزيل وتثبيت التحديث
               </h2>
-              <p className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+              <p className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
                 الإصدار v{version} — لا تغلق التطبيق حتى يكتمل التثبيت
               </p>
             </div>
@@ -547,7 +547,7 @@ export function UpdateDownloadModal({
               <h2 className="text-xl font-extrabold text-emerald-800 dark:text-emerald-300">
                 تم تثبيت التحديث بنجاح
               </h2>
-              <p className="text-xs font-bold text-[#5E554F] dark:text-[#B5ABA3]">
+              <p className="text-xs font-bold text-[#3E3834] dark:text-[#DBD2CA]">
                 أنت تستخدم الآن أحدث نسخة من التطبيق (الإصدار v{version})
               </p>
             </div>

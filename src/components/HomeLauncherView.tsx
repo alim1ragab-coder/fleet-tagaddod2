@@ -37,6 +37,7 @@ interface HomeLauncherViewProps {
   onRemoveQueueItem?: (requestId: string) => void;
   onOpenTab: (tab: TabId) => void;
   onOpenLogin: () => void;
+  lastUpdate?: string;
 }
 
 const HERO_TAGADDOD_IMG = '/src/assets/images/hero_tagaddod_modern_1796929705765.jpg';
@@ -63,6 +64,7 @@ export function HomeLauncherView({
   onRemoveQueueItem,
   onOpenTab,
   onOpenLogin,
+  lastUpdate,
 }: HomeLauncherViewProps) {
   const [heroError, setHeroError] = useState(false);
   const hasOfflineQueue = queuedPendingCount > 0 || queuedFailedCount > 0;
@@ -95,7 +97,7 @@ export function HomeLauncherView({
           <div className="min-w-0 space-y-0.5">
             <span
               dir="ltr"
-              className="inline-block text-[11px] font-black tracking-[0.18em] text-amber-300"
+              className="inline-block text-xs font-black tracking-[0.18em] text-amber-300"
             >
               TAGADDOD · DELTA FLEET
             </span>
@@ -154,6 +156,12 @@ export function HomeLauncherView({
         )}
       </section>
 
+      <div className="px-1 -mt-3 flex items-center justify-end">
+        <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF] font-mono-tabular">
+          آخر تحديث: {lastUpdate || 'لم يتزامن بعد'}
+        </span>
+      </div>
+
       {/* Offline Queue Sync Alert (Shown only when pending offline records exist) */}
       {user && hasOfflineQueue && (
         <section aria-label="تنبيه المزامنة">
@@ -172,19 +180,19 @@ export function HomeLauncherView({
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={onSyncQueueNow}
-                  className="px-4 py-2.5 text-xs font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl inline-flex items-center gap-1.5 min-h-[42px] shadow-2xs"
+                  className="px-4 py-2.5 text-xs font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl inline-flex items-center gap-1.5 min-h-[44px] shadow-2xs"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
+                  <RefreshCw className="w-4 h-4" />
                   <span>مزامنة الآن</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenTab('recordsTab')}
-                  className="px-3.5 py-2.5 text-xs font-extrabold border border-[#7D0F2E]/35 text-[#6b102e] dark:text-rose-200 rounded-xl min-h-[42px]"
+                  className="px-4 py-2.5 text-xs font-extrabold border border-[#7D0F2E]/35 text-[#6b102e] dark:text-rose-200 rounded-xl min-h-[44px]"
                 >
                   السجلات
                 </button>
@@ -208,17 +216,17 @@ export function HomeLauncherView({
                         </span>
                       </div>
                       {item.failed && item.error && (
-                        <p className="mt-0.5 text-[11px] font-bold text-red-600 dark:text-red-300 break-words">
+                        <p className="mt-0.5 text-xs font-bold text-red-600 dark:text-red-300 break-words">
                           {item.error}
                         </p>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        className={`px-2.5 py-1 rounded-full text-xs font-extrabold ${
                           item.failed
-                            ? 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300'
-                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                            ? 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-200'
+                            : 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
                         }`}
                       >
                         {item.failed ? 'لم يكتمل' : 'معلق'}
@@ -229,9 +237,9 @@ export function HomeLauncherView({
                           onClick={() => onRetryQueueItem(item.requestId)}
                           title="إعادة إرسال العملية"
                           aria-label="إعادة إرسال العملية"
-                          className="w-8 h-8 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center transition-colors"
+                          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center transition-colors"
                         >
-                          <RefreshCw className="w-3.5 h-3.5" />
+                          <RefreshCw className="w-4 h-4" />
                         </button>
                       )}
                       {onRemoveQueueItem && (
@@ -240,9 +248,9 @@ export function HomeLauncherView({
                           onClick={() => onRemoveQueueItem(item.requestId)}
                           title="حذف من قائمة المزامنة"
                           aria-label="حذف من قائمة المزامنة"
-                          className="w-8 h-8 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/50 text-red-600 dark:text-red-300 border border-red-200 dark:border-red-800 flex items-center justify-center transition-colors"
+                          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/50 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800 flex items-center justify-center transition-colors"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       )}
                     </div>
@@ -261,7 +269,7 @@ export function HomeLauncherView({
             <h2 className="text-base sm:text-lg font-extrabold text-[#1E171A] dark:text-[#F7F3F5]">
               أدوات المشرف
             </h2>
-            <span className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+            <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
               تحكم ومتابعة فورية
             </span>
           </div>
@@ -293,7 +301,7 @@ export function HomeLauncherView({
           <h2 className="text-base sm:text-lg font-extrabold text-[#1E171A] dark:text-[#F5F2F0]">
             خدماتنا
           </h2>
-          <span className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+          <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
             اختر الخدمة المطلوبة
           </span>
         </div>
@@ -449,7 +457,7 @@ function WideCommandTile({
           </p>
         </div>
       </div>
-      <ChevronLeft className="w-5 h-5 text-[#6E6066] group-hover:text-[#6b102e] dark:text-white/60 dark:group-hover:text-amber-300 group-hover:-translate-x-1 transition-all shrink-0" />
+      <ChevronLeft className="w-5 h-5 text-[#4A4346] group-hover:text-[#6b102e] dark:text-white/85 dark:group-hover:text-amber-300 group-hover:-translate-x-1 transition-all shrink-0" />
     </button>
   );
 }
@@ -524,7 +532,7 @@ function IllustratedServiceTile({
 
       {/* Badge for unread admin items */}
       {badgeCount > 0 && (
-        <span className="absolute top-2.5 end-2.5 z-20 px-1.5 min-w-[22px] h-5 text-[10px] font-extrabold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center shadow ring-2 ring-white dark:ring-[#171315]">
+        <span className="absolute top-2.5 end-2.5 z-20 px-1.5 min-w-[22px] h-5 text-xs font-extrabold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center shadow ring-2 ring-white dark:ring-[#171315]">
           {badgeCount > 99 ? '99+' : badgeCount}
         </span>
       )}
@@ -536,7 +544,7 @@ function IllustratedServiceTile({
         >
           {title}
         </h3>
-        <p className="text-[11px] font-bold text-[#4A433F] dark:text-[#C9BFC4] truncate mt-0.5">
+        <p className="text-xs font-bold text-[#4A433F] dark:text-[#C9BFC4] truncate mt-0.5">
           {subtitle}
         </p>
       </div>

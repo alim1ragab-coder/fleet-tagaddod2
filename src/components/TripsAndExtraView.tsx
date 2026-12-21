@@ -18,6 +18,8 @@ import {
   readProofImage,
 } from '../utils/sheetsApi';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
+import {formatDateDMY, matchExistingCanonicalPlace} from '../utils/arabicNormalize';
+import {DateInputDMY} from './DateInputDMY';
 import {ExtraShiftIcon, RouteAllowanceIcon} from './FleetIcons';
 import {
   SmartSuggestionInput,
@@ -123,7 +125,7 @@ export function TripFormView({
 }: TripFormViewProps) {
   const [initialDraft] = useState<TripDraftState>(() => loadTripDraft(user.phone));
   const [date, setDate] = useState(initialDraft.date);
-  const [repPhone, setRepPhone] = useState(isAdmin ? initialDraft.repPhone : user.phone);
+  const [repPhone, setRepPhone] = useState(user.phone);
   const [place, setPlace] = useState(initialDraft.place);
   const [client, setClient] = useState(initialDraft.client);
   const [busy, setBusy] = useState(false);
@@ -185,7 +187,7 @@ export function TripFormView({
     const hasQueuedTripForDate = currentUserQueue.some(
       (item) =>
         item.action === 'add_trip' &&
-        (item.status === 'queued' || item.status === 'failed') &&
+        (item.status === 'queued' || item.status === 'saving' || item.status === 'failed') &&
         item.payload?.date === date &&
         normalizePhone(item.payload.repPhone || item.userPhone) === normalizedRep
     );
@@ -204,16 +206,20 @@ export function TripFormView({
 
     setBusy(true);
     try {
+      const canonicalPlace = matchExistingCanonicalPlace(place.trim(), [
+        ...savedPlaces,
+        ...trips.map((t) => t.place),
+      ]);
       const ok = onEnqueueTrip({
         date,
-        place: place.trim(),
+        place: canonicalPlace,
         client: client.trim(),
         allowance: Number(allowance),
         repPhone: targetPhone,
         timestamp: formatTimestamp(new Date()),
       });
       if (ok) {
-        recordFieldSuggestion('trip:place', place.trim());
+        recordFieldSuggestion('trip:place', canonicalPlace);
         recordFieldSuggestion('trip:client', client.trim());
         skipNextDraftPersistRef.current = true;
         try {
@@ -239,7 +245,7 @@ export function TripFormView({
           <h2 className="text-xl font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
             تسجيل بدل السفر
           </h2>
-          <p className="text-xs text-[#6B625C] dark:text-[#A89E96] mt-0.5">
+          <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] mt-0.5">
             اضغط على الخانة لاختيار المنطقة أو العميل من الشريط العرضي أو اكتب مباشرة
           </p>
         </div>
@@ -260,13 +266,13 @@ export function TripFormView({
               <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
               <span className="truncate">1. تاريخ الرحلة</span>
             </label>
-            <input
+            <DateInputDMY
               id="tripDateInput"
-              type="date"
               required
               value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
+              onChange={setDate}
+              ariaLabel="تاريخ الرحلة"
+              className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
             />
           </div>
 
@@ -293,6 +299,16 @@ export function TripFormView({
                 </option>
               ))}
             </select>
+            {isAdmin && normalizePhone(repPhone) !== normalizePhone(user.phone) && (
+              <p className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/50 border border-amber-400 dark:border-amber-700 text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  تنبيه: أنت تسجّل الآن على حساب «
+                  {reps.find((a) => normalizePhone(a.phone) === normalizePhone(repPhone))?.name || repPhone}
+                  ».
+                </span>
+              </p>
+            )}
           </div>
 
           <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#141918] border-2 border-teal-600 dark:border-teal-400 space-y-1.5 sm:space-y-2 shadow-xs">
@@ -358,7 +374,7 @@ export function TripFormView({
             readOnly
             aria-readonly="true"
             value={Number(allowance).toFixed(2)}
-            className="w-full px-4 py-3 min-h-[48px] text-base font-extrabold font-mono-tabular bg-[#EFEAE1] dark:bg-[#231D20] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl text-[#5E554F] dark:text-[#A89E96] cursor-not-allowed"
+            className="w-full px-4 py-3 min-h-[48px] text-base font-extrabold font-mono-tabular bg-[#EFEAE1] dark:bg-[#231D20] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl text-[#3E3834] dark:text-[#D0C7BF] cursor-not-allowed"
           />
         </div>
 
@@ -429,7 +445,7 @@ export function ExtraDayFormView({
 }: ExtraDayFormViewProps) {
   const [initialDraft] = useState<ExtraDraftState>(() => loadExtraDraft(user.phone));
   const [date, setDate] = useState(initialDraft.date);
-  const [repPhone, setRepPhone] = useState(isAdmin ? initialDraft.repPhone : user.phone);
+  const [repPhone, setRepPhone] = useState(user.phone);
   const [reason, setReason] = useState(initialDraft.reason);
   const [proofFile, setProofFile] = useState<File | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -555,7 +571,7 @@ export function ExtraDayFormView({
           <h2 className="text-xl font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
             تسجيل يوم عمل إضافي
           </h2>
-          <p className="text-xs text-[#6B625C] dark:text-[#A89E96] mt-0.5">
+          <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] mt-0.5">
             تحديد التاريخ وسبب التكليف وإرفاق صورة الإثبات أو الفاتورة
           </p>
         </div>
@@ -576,19 +592,19 @@ export function ExtraDayFormView({
               <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
               <span className="truncate">1. التاريخ</span>
             </label>
-            <input
+            <DateInputDMY
               id="extraDateInput"
-              type="date"
               required
               value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
+              onChange={setDate}
+              ariaLabel="تاريخ اليوم الإضافي"
+              className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
             />
             {hasDuplicateExtraForDate && (
-              <p className="p-2 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-[11px] font-extrabold text-red-700 dark:text-red-300 flex items-center gap-1.5">
+              <p className="p-2 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-xs font-extrabold text-red-700 dark:text-red-300 flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>
-                  مسجل بالفعل يوم إضافي بتاريخ {date} — اختر تاريخًا آخر.
+                  مسجل بالفعل يوم إضافي بتاريخ {formatDateDMY(date)} — اختر تاريخًا آخر.
                 </span>
               </p>
             )}
@@ -617,6 +633,14 @@ export function ExtraDayFormView({
                 </option>
               ))}
             </select>
+            {isAdmin && normalizePhone(repPhone) !== normalizePhone(user.phone) && (
+              <p className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/50 border border-amber-400 dark:border-amber-700 text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  تنبيه: أنت تسجّل الآن على حساب «{selectedRepName || repPhone}».
+                </span>
+              </p>
+            )}
           </div>
         </div>
 

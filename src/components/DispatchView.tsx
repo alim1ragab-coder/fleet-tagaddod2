@@ -20,7 +20,9 @@ import {
 } from 'lucide-react';
 import {Account, DispatchHistoryItem, DispatchVehicleMapping} from '../types';
 import {SharePayload, triggerUniversalShare} from '../utils/shareHelper';
+import {formatDateDMY, matchExistingCanonicalPlace} from '../utils/arabicNormalize';
 import {rankFieldSuggestions, recordFieldSuggestion} from '../utils/suggestionStore';
+import {ConfirmModal, ConfirmModalConfig} from './ConfirmModal';
 import {DispatchSendIcon} from './FleetIcons';
 import {handleFormEnterAsNext, handleFormFocusCapture} from './FormAssist';
 import {ShareAppModal} from './ShareAppModal';
@@ -279,7 +281,7 @@ function DispatchAutocompleteInput({
             setMenuOpen(false);
           }}
           aria-label="مسح النص"
-          className="absolute top-1/2 -translate-y-1/2 end-2 w-7 h-7 rounded-lg text-[#857A72] hover:text-[#6b102e] dark:text-[#A89E96] dark:hover:text-amber-300 flex items-center justify-center transition-colors"
+          className="absolute top-1/2 -translate-y-1/2 end-1 w-11 h-11 rounded-xl text-[#4F4742] hover:text-[#6b102e] dark:text-[#D0C7BF] dark:hover:text-amber-300 flex items-center justify-center transition-colors"
         >
           <X className="w-4 h-4" />
         </button>
@@ -326,8 +328,8 @@ function DispatchAutocompleteInput({
                 <span
                   className={
                     stackedLayout
-                      ? 'w-full text-[11px] sm:text-xs font-bold text-[#6b102e] dark:text-amber-300 font-mono-tabular whitespace-normal break-words leading-tight'
-                      : 'text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96] shrink-0 font-mono-tabular'
+                      ? 'w-full text-xs sm:text-xs font-bold text-[#6b102e] dark:text-amber-300 font-mono-tabular whitespace-normal break-words leading-tight'
+                      : 'text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF] shrink-0 font-mono-tabular'
                   }
                 >
                   {item.subtitle}
@@ -582,6 +584,7 @@ export function DispatchView({
   const [dispatchSearch, setDispatchSearch] = useState('');
   const [showSavedOperations, setShowSavedOperations] = useState(false);
   const [shareModalPayload, setShareModalPayload] = useState<SharePayload | null>(null);
+  const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
   const [duplicateConfirmBlockId, setDuplicateConfirmBlockId] = useState<string | null>(null);
 
   // Add / Edit Vehicle Modal state
@@ -1213,7 +1216,12 @@ export function DispatchView({
   };
 
   const saveRoutePlaceToStorage = (side: 'from' | 'to', rawPlace: string) => {
-    const clean = stripEdgePunctuation(rawPlace);
+    const cleanRaw = stripEdgePunctuation(rawPlace);
+    const clean = matchExistingCanonicalPlace(cleanRaw, [
+      ...savedPlaces,
+      ...savedRoutes.fromList,
+      ...savedRoutes.toList,
+    ]);
     const norm = normalizeSearchText(clean);
     if (
       !clean ||
@@ -1379,16 +1387,37 @@ export function DispatchView({
   };
 
   const handleResetAllBlocks = () => {
-    autoFilledDriverByBlockRef.current.clear();
-    setDuplicateConfirmBlockId(null);
-    const fresh = createInitialTwoBlocks();
-    setBlocks(fresh);
-    try {
-      localStorage.setItem(DISPATCH_BLOCKS_STORAGE_KEY, JSON.stringify(fresh));
-    } catch {
-      // Ignore storage errors
-    }
-    onToast('تم إنهاء المجموعة وتصفير البلوكات بنجاح.', 'info');
+    const filledBlocksCount = blocks.filter(
+      (b) =>
+        b.vehicleNumber.trim() ||
+        b.driverName.trim() ||
+        b.driverPhone.trim() ||
+        b.repName.trim() ||
+        b.routeFrom.trim() ||
+        b.routeTo.trim()
+    ).length;
+    setConfirmModal({
+      title: 'تأكيد إنهاء وتصفير البلوكات',
+      message:
+        filledBlocksCount > 0
+          ? `هتصفّر ${blocks.length} بلوك تحرك سيارة (${filledBlocksCount} منها فيها بيانات مكتوبة) وترجع بلوكين فاضيين. متأكد؟`
+          : `هتصفّر ${blocks.length} بلوك تحرك سيارة وترجع بلوكين فاضيين. متأكد؟`,
+      confirmLabel: 'تأكيد التصفير',
+      tone: 'danger',
+      onConfirm: () => {
+        autoFilledDriverByBlockRef.current.clear();
+        setDuplicateConfirmBlockId(null);
+        const fresh = createInitialTwoBlocks();
+        setBlocks(fresh);
+        try {
+          localStorage.setItem(DISPATCH_BLOCKS_STORAGE_KEY, JSON.stringify(fresh));
+        } catch {
+          // Ignore storage errors
+        }
+        setConfirmModal(null);
+        onToast('تم إنهاء المجموعة وتصفير البلوكات بنجاح.', 'info');
+      },
+    });
   };
 
   const persistDispatchData = (block: DispatchBlock, finalMessage: string): {savedNew: boolean} => {
@@ -1396,8 +1425,11 @@ export function DispatchView({
     const plate = block.vehicleNumber.trim();
     const dName = stripEdgePunctuation(block.driverName);
     const dPhone = formatPhoneWithLeadingZero(block.driverPhone);
-    const fromTrim = stripEdgePunctuation(block.routeFrom);
-    const toTrim = stripEdgePunctuation(block.routeTo);
+    const knownPlaces = [...savedPlaces, ...savedRoutes.fromList, ...savedRoutes.toList];
+    const fromTrimRaw = stripEdgePunctuation(block.routeFrom);
+    const toTrimRaw = stripEdgePunctuation(block.routeTo);
+    const fromTrim = fromTrimRaw ? matchExistingCanonicalPlace(fromTrimRaw, knownPlaces) : '';
+    const toTrim = toTrimRaw ? matchExistingCanonicalPlace(toTrimRaw, knownPlaces) : '';
     const isTwoWay = Boolean(fromTrim && toTrim);
     const singleDestination = fromTrim || toTrim;
     const from = isTwoWay ? fromTrim : singleDestination;
@@ -1697,14 +1729,23 @@ export function DispatchView({
   };
 
   const handleDeleteCustomVehicleType = (targetType: string) => {
-    const next = customVehicleTypes.filter((t) => t !== targetType);
-    persistCustomVehicleTypes(next);
-    if (newVehicleType === targetType) setNewVehicleType('فنطاس');
-    if (editingCustomTypeOriginal === targetType) {
-      setEditingCustomTypeOriginal(null);
-      setCustomVehicleTypeInput('');
-    }
-    onToast(`تم حذف نوع العربية «${targetType}».`, 'info');
+    setConfirmModal({
+      title: 'تأكيد حذف نوع العربية',
+      message: `هتحذف نوع العربية «${targetType}» من الأنواع المحفوظة. متأكد؟`,
+      confirmLabel: 'تأكيد الحذف',
+      tone: 'danger',
+      onConfirm: () => {
+        const next = customVehicleTypes.filter((t) => t !== targetType);
+        persistCustomVehicleTypes(next);
+        if (newVehicleType === targetType) setNewVehicleType('فنطاس');
+        if (editingCustomTypeOriginal === targetType) {
+          setEditingCustomTypeOriginal(null);
+          setCustomVehicleTypeInput('');
+        }
+        setConfirmModal(null);
+        onToast(`تم حذف نوع العربية «${targetType}».`, 'info');
+      },
+    });
   };
 
   const handleSaveNewRegisteredVehicle = () => {
@@ -1833,50 +1874,77 @@ export function DispatchView({
   };
 
   const handleDeleteHistoryItem = (id: string) => {
-    setHistory((prev) => {
-      const next = prev.filter((item) => item.id !== id);
-      try {
-        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore quota
-      }
-      return next;
+    const target = mergedHistory.find((item) => item.id === id);
+    const plateLabel = target?.vehicleNumber || 'غير محددة';
+    const driverLabel = target?.driverName || 'سائق غير محدد';
+    const dateLabel = target?.createdAt ? formatDateDMY(target.createdAt) : '';
+    setConfirmModal({
+      title: 'تأكيد حذف عملية تحرك سيارة',
+      message: `هتحذف عملية تحرك العربية «${plateLabel}» (السائق: ${driverLabel})${
+        dateLabel ? ` بتاريخ ${dateLabel}` : ''
+      } من السجل. متأكد؟`,
+      confirmLabel: 'تأكيد الحذف',
+      tone: 'danger',
+      onConfirm: () => {
+        setHistory((prev) => {
+          const next = prev.filter((item) => item.id !== id);
+          try {
+            localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore quota
+          }
+          return next;
+        });
+        if (
+          dispatchesSupported &&
+          onDeleteDispatchFromSheet &&
+          serverDispatches.some((s) => s.id === id)
+        ) {
+          onDeleteDispatchFromSheet(id);
+        }
+        setConfirmModal(null);
+        onToast('تم حذف العملية من السجلات.', 'info');
+      },
     });
-    if (
-      dispatchesSupported &&
-      onDeleteDispatchFromSheet &&
-      serverDispatches.some((s) => s.id === id)
-    ) {
-      onDeleteDispatchFromSheet(id);
-    }
-    onToast('تم حذف العملية من السجلات.', 'info');
   };
 
   const handleRemoveSavedVehicle = (plate: string) => {
     const key = normalizeVehicleKey(plate);
-    setDismissedVehicleKeys((prev) => {
-      if (prev.includes(key)) return prev;
-      const next = [key, ...prev];
-      try {
-        localStorage.setItem(DISMISSED_VEHICLES_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore quota
-      }
-      return next;
+    const target = linkedVehicles.find((v) => normalizeVehicleKey(v.vehicleNumber) === key);
+    const vehicleDesc = `${target?.vehicleType ? `${target.vehicleType} ` : ''}${plate}`;
+    const driverDesc = target?.driverName ? ` (السائق: ${target.driverName})` : '';
+    setConfirmModal({
+      title: 'تأكيد حذف عربية مسجلة',
+      message: `هتحذف العربية «${vehicleDesc}»${driverDesc} من العربيات المسجلة للربط التلقائي. متأكد؟`,
+      confirmLabel: 'تأكيد الحذف',
+      tone: 'danger',
+      onConfirm: () => {
+        setDismissedVehicleKeys((prev) => {
+          if (prev.includes(key)) return prev;
+          const next = [key, ...prev];
+          try {
+            localStorage.setItem(DISMISSED_VEHICLES_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore quota
+          }
+          return next;
+        });
+        setSavedVehicles((prev) => {
+          const next = prev.filter((item) => normalizeVehicleKey(item.vehicleNumber) !== key);
+          try {
+            localStorage.setItem(VEHICLES_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore quota
+          }
+          return next;
+        });
+        if (dispatchVehiclesSupported && onDeleteVehicleFromSheet) {
+          onDeleteVehicleFromSheet(plate);
+        }
+        setConfirmModal(null);
+        onToast('تم حذف ارتباط العربية من المحفوظات.', 'info');
+      },
     });
-    setSavedVehicles((prev) => {
-      const next = prev.filter((item) => normalizeVehicleKey(item.vehicleNumber) !== key);
-      try {
-        localStorage.setItem(VEHICLES_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore quota
-      }
-      return next;
-    });
-    if (dispatchVehiclesSupported && onDeleteVehicleFromSheet) {
-      onDeleteVehicleFromSheet(plate);
-    }
-    onToast('تم حذف ارتباط العربية من المحفوظات.', 'info');
   };
 
   const handleRefillFromHistory = (item: DispatchHistoryItem) => {
@@ -1979,7 +2047,7 @@ export function DispatchView({
                     : mergedHistory.length}
                   )
                 </h1>
-                <p className="text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
+                <p className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
                   ابحث بكلمة أو أكثر بأي ترتيب عبر السائق والوجهة ورقم العربية
                 </p>
               </div>
@@ -2000,7 +2068,7 @@ export function DispatchView({
 
           {mergedHistory.length > 0 && (
             <div className="relative">
-              <Search className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#4F4742] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
               <input
                 type="search"
                 value={dispatchSearch}
@@ -2013,7 +2081,7 @@ export function DispatchView({
                   type="button"
                   onClick={() => setDispatchSearch('')}
                   aria-label="مسح البحث"
-                  className="absolute top-1/2 -translate-y-1/2 end-2.5 w-8 h-8 rounded-lg text-[#857A72] hover:text-[#1E1A18] dark:hover:text-white flex items-center justify-center"
+                  className="absolute top-1/2 -translate-y-1/2 end-1 w-11 h-11 rounded-xl text-[#4F4742] hover:text-[#1E1A18] dark:hover:text-white flex items-center justify-center"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2023,7 +2091,7 @@ export function DispatchView({
 
           {mergedHistory.length === 0 ? (
             <div className="py-8 px-4 text-center bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#3A3035] space-y-2.5">
-              <p className="text-sm font-bold text-[#6B625C] dark:text-[#A89E96]">
+              <p className="text-sm font-bold text-[#4A433E] dark:text-[#D0C7BF]">
                 لا توجد حركات مسجلة في السجلات بعد.
               </p>
               <button
@@ -2035,7 +2103,7 @@ export function DispatchView({
               </button>
             </div>
           ) : filteredHistory.length === 0 ? (
-            <p className="py-6 text-center text-xs sm:text-sm font-bold text-[#6B625C] dark:text-[#A89E96] bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#3A3035]">
+            <p className="py-6 text-center text-xs sm:text-sm font-bold text-[#4A433E] dark:text-[#D0C7BF] bg-white dark:bg-[#161214] rounded-2xl border border-[#DDD4CA] dark:border-[#3A3035]">
               لا توجد سجلات مطابقة لبحثك.
             </p>
           ) : (
@@ -2045,7 +2113,7 @@ export function DispatchView({
                   key={item.id}
                   className="p-3 rounded-2xl border border-teal-600/60 dark:border-teal-400/50 bg-white dark:bg-[#161214] flex flex-col justify-between gap-2.5 shadow-2xs"
                 >
-                  <pre className="text-xs sm:text-[13px] font-sans whitespace-pre-wrap leading-relaxed text-[#1E1A18] dark:text-[#F5F2F0]">
+                  <pre className="text-xs sm:text-sm font-sans whitespace-pre-wrap leading-relaxed text-[#1E1A18] dark:text-[#F5F2F0]">
                     {item.message}
                   </pre>
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#EFEAE3] dark:border-[#2C2428]">
@@ -2098,6 +2166,11 @@ export function DispatchView({
           onClose={() => setShareModalPayload(null)}
           onToast={onToast}
         />
+
+        <ConfirmModal
+          config={confirmModal}
+          onClose={() => setConfirmModal(null)}
+        />
       </div>
     );
   }
@@ -2115,7 +2188,7 @@ export function DispatchView({
               <h1 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                 توجيه ومشاركة تحرك السيارات
               </h1>
-              <p className="text-[11px] sm:text-xs text-[#6B625C] dark:text-[#A89E96]">
+              <p className="text-xs sm:text-xs text-[#4A433E] dark:text-[#D0C7BF]">
                 نظام البلوكات المتعددة — املأ كل عربية وشاركها بشكل مستقل
               </p>
             </div>
@@ -2206,7 +2279,7 @@ export function DispatchView({
                             key={t}
                             type="button"
                             onClick={() => updateBlock(block.id, (b) => ({...b, vehicleType: t}))}
-                            className={`px-2 py-1 min-h-[32px] text-[11px] font-extrabold rounded-lg border transition-colors ${
+                            className={`px-2 py-1 min-h-[32px] text-xs font-extrabold rounded-lg border transition-colors ${
                               selected
                                 ? 'bg-[#6b102e] text-white border-[#6b102e]'
                                 : 'bg-white dark:bg-[#141012] border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0] hover:border-[#6b102e]/50'
@@ -2219,10 +2292,10 @@ export function DispatchView({
                       <button
                         type="button"
                         onClick={() => updateBlock(block.id, (b) => ({...b, vehicleType: ''}))}
-                        className={`px-2 py-1 min-h-[32px] text-[11px] font-extrabold rounded-lg border transition-colors ${
+                        className={`px-2 py-1 min-h-[32px] text-xs font-extrabold rounded-lg border transition-colors ${
                           block.vehicleType === ''
                             ? 'bg-[#6b102e] text-white border-[#6b102e]'
-                            : 'bg-white dark:bg-[#141012] border-[#DDD4CA] dark:border-[#3A3035] text-[#6B625C] dark:text-[#A89E96]'
+                            : 'bg-white dark:bg-[#141012] border-[#DDD4CA] dark:border-[#3A3035] text-[#4A433E] dark:text-[#D0C7BF]'
                         }`}
                       >
                         بدون
@@ -2237,7 +2310,7 @@ export function DispatchView({
                             ? 'تعديل بيانات العربية الحالية والسائق'
                             : 'إضافة أو حفظ عربية جديدة للربط التلقائي'
                         }
-                        className="px-2 py-1 min-h-[32px] text-[11px] font-extrabold rounded-lg border border-indigo-500/60 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 dark:border-indigo-400/60 dark:text-indigo-300 inline-flex items-center gap-1 transition-colors"
+                        className="px-2 py-1 min-h-[32px] text-xs font-extrabold rounded-lg border border-indigo-500/60 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 dark:border-indigo-400/60 dark:text-indigo-300 inline-flex items-center gap-1 transition-colors"
                       >
                         {isRegisteredPlate ? (
                           <>
@@ -2308,7 +2381,7 @@ export function DispatchView({
                         رقم التليفون *
                       </label>
                       <div className="relative">
-                        <Phone className="w-3.5 h-3.5 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
+                        <Phone className="w-3.5 h-3.5 text-[#4F4742] absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
                         <input
                           id={`blockDriverPhone_${block.id}`}
                           type="tel"
@@ -2371,10 +2444,10 @@ export function DispatchView({
                   {/* Route From & To */}
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
+                      <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
                         خط السير
                       </span>
-                      <span className="text-[11px] font-extrabold text-sky-700 dark:text-sky-300">
+                      <span className="text-xs font-extrabold text-sky-700 dark:text-sky-300">
                         {isTwoWay ? 'وجهتين (من ← إلى)' : 'وجهة واحدة (اترك "إلى" فارغة)'}
                       </span>
                     </div>
@@ -2426,7 +2499,7 @@ export function DispatchView({
                   {/* Optional Rep & Rep Phone */}
                   <div className="pt-1 space-y-1.5 border-t border-[#EFEAE3] dark:border-[#2C2428]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96] inline-flex items-center gap-1">
+                      <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF] inline-flex items-center gap-1">
                         <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         <span>المندوب (اختياري — اتركه فارغاً للسائق فقط)</span>
                       </span>
@@ -2436,7 +2509,7 @@ export function DispatchView({
                           onClick={() =>
                             updateBlock(block.id, (b) => ({...b, repName: '', repPhone: ''}))
                           }
-                          className="px-2 py-0.5 text-[11px] font-extrabold rounded-md border border-emerald-600/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 inline-flex items-center gap-1"
+                          className="px-2 py-0.5 text-xs font-extrabold rounded-md border border-emerald-600/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 inline-flex items-center gap-1"
                         >
                           <UserX className="w-3 h-3" />
                           <span>بدون مندوب</span>
@@ -2477,7 +2550,7 @@ export function DispatchView({
                           هاتف المندوب
                         </label>
                         <div className="relative">
-                          <Phone className="w-3.5 h-3.5 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
+                          <Phone className="w-3.5 h-3.5 text-[#4F4742] absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
                           <input
                             id={`blockRepPhone_${block.id}`}
                             type="tel"
@@ -2518,7 +2591,7 @@ export function DispatchView({
               <span>إضافة عربية ({blocks.length + 1})</span>
             </button>
 
-            <span className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+            <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
               عدد البلوكات الحالية: {blocks.length}
             </span>
           </div>
@@ -2544,7 +2617,7 @@ export function DispatchView({
         </div>
 
         {previewItems.length === 0 ? (
-          <div className="p-4 text-center rounded-2xl bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] text-xs sm:text-sm font-bold text-[#6B625C] dark:text-[#A89E96]">
+          <div className="p-4 text-center rounded-2xl bg-white dark:bg-[#161214] border border-[#DDD4CA] dark:border-[#3A3035] text-xs sm:text-sm font-bold text-[#4A433E] dark:text-[#D0C7BF]">
             أدخل بيانات أي عربية في البلوكات أعلاه لتظهر بطاقة المعاينة المستقلة وزر «حفظ ومشاركة» هنا.
           </div>
         ) : (
@@ -2576,7 +2649,7 @@ export function DispatchView({
                           <span>تم المشاركة</span>
                         </span>
                       ) : (
-                        <span className="text-[11px] font-bold text-white/75">
+                        <span className="text-xs font-bold text-white/75">
                           {hasRep ? 'سائق + مندوب' : 'سائق فقط'}
                         </span>
                       )}
@@ -2632,7 +2705,7 @@ export function DispatchView({
                 <h3 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                   تنبيه: تمت مشاركة هذه البطاقة مسبقاً
                 </h3>
-                <p className="text-xs sm:text-sm font-semibold text-[#5E554F] dark:text-[#B5ABA4] leading-relaxed">
+                <p className="text-xs sm:text-sm font-semibold text-[#3E3834] dark:text-[#DBD2CA] leading-relaxed">
                   تم حفظ ومشاركة «عربية {duplicateConfirmEntry.indexNum}» (
                   {duplicateConfirmEntry.block.vehicleNumber.trim() || 'بدون رقم'}) بالفعل لتجنب
                   التكرار. هل تريد إعادة المشاركة مرة أخرى؟
@@ -2687,7 +2760,7 @@ export function DispatchView({
                       ? 'تعديل بيانات العربية والسائق'
                       : 'إضافة عربية وربطها بسائق'}
                   </h3>
-                  <p className="text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
+                  <p className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
                     تُحفظ للربط التلقائي عند كتابة اسم السائق أو رقم العربية
                   </p>
                 </div>
@@ -2696,7 +2769,7 @@ export function DispatchView({
                 type="button"
                 onClick={closeVehicleModal}
                 aria-label="إغلاق"
-                className="p-2 min-h-[40px] min-w-[40px] rounded-xl text-[#6B625C] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center"
+                className="p-2 min-h-[40px] min-w-[40px] rounded-xl text-[#4A433E] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2725,7 +2798,7 @@ export function DispatchView({
                     className={`px-3 py-1.5 min-h-[36px] text-xs font-extrabold rounded-lg border transition-colors ${
                       newVehicleType === ''
                         ? 'bg-indigo-700 text-white border-indigo-700'
-                        : 'bg-white dark:bg-[#141012] border-[#DDD4CA] dark:border-[#3A3035] text-[#6B625C] dark:text-[#A89E96]'
+                        : 'bg-white dark:bg-[#141012] border-[#DDD4CA] dark:border-[#3A3035] text-[#4A433E] dark:text-[#D0C7BF]'
                     }`}
                   >
                     بدون
@@ -2735,7 +2808,7 @@ export function DispatchView({
                 {/* Add / Edit Custom Vehicle Types */}
                 <div className="p-2.5 rounded-xl bg-[#FAF8F5] dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#30262A] space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-extrabold text-[#6B625C] dark:text-[#A89E96]">
+                    <span className="text-xs font-extrabold text-[#4A433E] dark:text-[#D0C7BF]">
                       {editingCustomTypeOriginal !== null
                         ? `تعديل مسمى النوع: ${editingCustomTypeOriginal}`
                         : 'إضافة مسمى نوع عربية جديد (مثل: فنطاس 35 طن، فنطاس 50 طن)'}
@@ -2747,7 +2820,7 @@ export function DispatchView({
                           setEditingCustomTypeOriginal(null);
                           setCustomVehicleTypeInput('');
                         }}
-                        className="text-[11px] font-extrabold text-[#6b102e] dark:text-amber-300 hover:underline"
+                        className="text-xs font-extrabold text-[#6b102e] dark:text-amber-300 hover:underline"
                       >
                         إلغاء التعديل
                       </button>
@@ -2793,7 +2866,7 @@ export function DispatchView({
                       {customVehicleTypes.map((ct) => (
                         <div
                           key={ct}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#181215] border border-indigo-400/50 text-[11px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#181215] border border-indigo-400/50 text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]"
                         >
                           <button
                             type="button"
@@ -2913,7 +2986,7 @@ export function DispatchView({
             {linkedVehicles.length > 0 && (
               <div className="pt-3 border-t border-[#EFEAE3] dark:border-[#2C2428] space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="text-xs font-extrabold text-[#6B625C] dark:text-[#A89E96]">
+                  <h4 className="text-xs font-extrabold text-[#4A433E] dark:text-[#D0C7BF]">
                     العربيات المسجلة للربط التلقائي (
                     {vehicleModalSearch.trim()
                       ? `${filteredLinkedVehicles.length} من ${linkedVehicles.length}`
@@ -2924,7 +2997,7 @@ export function DispatchView({
 
                 {linkedVehicles.length > 4 && (
                   <div className="relative">
-                    <Search className="w-4 h-4 text-[#857A72] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+                    <Search className="w-4 h-4 text-[#4F4742] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
                     <input
                       type="search"
                       value={vehicleModalSearch}
@@ -2937,7 +3010,7 @@ export function DispatchView({
                         type="button"
                         onClick={() => setVehicleModalSearch('')}
                         aria-label="مسح البحث"
-                        className="absolute top-1/2 -translate-y-1/2 end-2 w-7 h-7 rounded-lg text-[#857A72] hover:text-[#1E1A18] dark:hover:text-white flex items-center justify-center"
+                        className="absolute top-1/2 -translate-y-1/2 end-1 w-11 h-11 rounded-xl text-[#4F4742] hover:text-[#1E1A18] dark:hover:text-white flex items-center justify-center"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -2946,7 +3019,7 @@ export function DispatchView({
                 )}
 
                 {filteredLinkedVehicles.length === 0 ? (
-                  <p className="py-4 text-center text-xs font-bold text-[#6B625C] dark:text-[#A89E96] bg-[#FAF8F5] dark:bg-[#141012] rounded-xl border border-[#DDD4CA] dark:border-[#3A3035]">
+                  <p className="py-4 text-center text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF] bg-[#FAF8F5] dark:bg-[#141012] rounded-xl border border-[#DDD4CA] dark:border-[#3A3035]">
                     لا توجد عربيات مطابقة للبحث.
                   </p>
                 ) : (
@@ -2969,7 +3042,7 @@ export function DispatchView({
                               {v.vehicleType ? `${v.vehicleType} ` : ''}
                               {v.vehicleNumber}
                             </strong>
-                            <span className="block text-[11px] font-semibold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
+                            <span className="block text-xs font-semibold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
                               {v.driverName || 'سائق غير محدد'}
                               {v.driverPhone ? (
                                 <>
@@ -3014,6 +3087,11 @@ export function DispatchView({
         payload={shareModalPayload}
         onClose={() => setShareModalPayload(null)}
         onToast={onToast}
+      />
+
+      <ConfirmModal
+        config={confirmModal}
+        onClose={() => setConfirmModal(null)}
       />
     </div>
   );

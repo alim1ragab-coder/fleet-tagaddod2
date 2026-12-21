@@ -31,6 +31,9 @@ import {
   triggerUniversalShare,
 } from '../utils/shareHelper';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
+import {formatDateDMY} from '../utils/arabicNormalize';
+import {ConfirmModal, ConfirmModalConfig} from './ConfirmModal';
+import {DateInputDMY} from './DateInputDMY';
 import {
   SmartSuggestionInput,
   handleFormEnterAsNext,
@@ -333,7 +336,7 @@ export function BasculeTollsView({
     ledger.currentBalance !== 0 ? String(ledger.currentBalance) : ''
   );
 
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
   const [shareModalPayload, setShareModalPayload] =
     useState<SharePayload | null>(null);
@@ -796,7 +799,7 @@ export function BasculeTollsView({
             onFocusCapture={handleFormFocusCapture}
             className="p-3 rounded-2xl bg-black/25 border border-white/15 space-y-2.5"
           >
-            <p className="text-[11px] sm:text-xs font-extrabold text-amber-200">
+            <p className="text-xs sm:text-xs font-extrabold text-amber-200">
               {currentBalance < 0 ? (
                 <>
                   الرصيد الحالي{' '}
@@ -865,16 +868,16 @@ export function BasculeTollsView({
               >
                 التاريخ:
               </label>
-              <input
-                id="basculeDateInput"
-                type="date"
-                required
-                dir="ltr"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                aria-label="تاريخ العملية"
-                className="px-3 py-2 min-h-[44px] rounded-xl border-2 border-indigo-300 dark:border-indigo-700 bg-[#FAF8F5] dark:bg-[#141012] text-sm sm:text-base font-bold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-indigo-600"
-              />
+              <div className="w-40 sm:w-44">
+                <DateInputDMY
+                  id="basculeDateInput"
+                  required
+                  value={date}
+                  onChange={setDate}
+                  ariaLabel="تاريخ العملية"
+                  className="px-3 py-2 min-h-[44px] rounded-xl border-2 border-indigo-300 dark:border-indigo-700 bg-[#FAF8F5] dark:bg-[#141012] text-sm sm:text-base font-bold font-mono-tabular"
+                />
+              </div>
             </div>
           </div>
 
@@ -1026,7 +1029,7 @@ export function BasculeTollsView({
                               {failedThumbIds[photo.id] ? (
                                 <div
                                   title={photo.name}
-                                  className="w-12 h-12 rounded-xl border-2 border-violet-300 dark:border-violet-600 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 flex flex-col items-center justify-center gap-0.5 text-[9px] font-extrabold"
+                                  className="w-12 h-12 rounded-xl border-2 border-violet-300 dark:border-violet-600 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 flex flex-col items-center justify-center gap-0.5 text-xs font-extrabold"
                                 >
                                   <ImageIcon className="w-4 h-4 shrink-0" />
                                   <span>مرفق</span>
@@ -1214,7 +1217,7 @@ export function BasculeTollsView({
                                 {failedThumbIds[photo.id] ? (
                                   <div
                                     title={photo.name}
-                                    className="w-12 h-12 rounded-xl border-2 border-violet-300 dark:border-violet-600 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 flex flex-col items-center justify-center gap-0.5 text-[9px] font-extrabold"
+                                    className="w-12 h-12 rounded-xl border-2 border-violet-300 dark:border-violet-600 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 flex flex-col items-center justify-center gap-0.5 text-xs font-extrabold"
                                   >
                                     <ImageIcon className="w-4 h-4 shrink-0" />
                                     <span>مرفق</span>
@@ -1280,7 +1283,7 @@ export function BasculeTollsView({
                 معاينة الرسالة قبل الحفظ والمشاركة
               </span>
               {totalDeducted > 0 && (
-                <div className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-extrabold">
+                <div className="flex flex-wrap items-center gap-2 text-xs sm:text-xs font-extrabold">
                   <span className="px-2.5 py-1 rounded-lg bg-black/25 border border-white/15">
                     الخصم:{' '}
                     <span dir="ltr" className="font-mono-tabular inline-block">
@@ -1342,7 +1345,7 @@ export function BasculeTollsView({
         </div>
 
         {visibleLedgerEntries.length === 0 ? (
-          <p className="text-xs sm:text-sm text-[#7A6F67] dark:text-[#A89E96] py-6 text-center">
+          <p className="text-xs sm:text-sm text-[#4F4742] dark:text-[#D0C7BF] py-6 text-center">
             لا توجد مصاريف بسكول أو كارتات مسجلة بعد.
           </p>
         ) : (
@@ -1379,7 +1382,7 @@ export function BasculeTollsView({
                       <span className="font-mono-tabular font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                         {entry.date}
                       </span>
-                      <span className="text-[#857A72]">·</span>
+                      <span className="text-[#4F4742]">·</span>
                       <span className="font-extrabold text-rose-700 dark:text-rose-400 font-mono-tabular">
                         خصم: {formatMoney(entry.totalDeducted)} جنيه
                       </span>
@@ -1429,7 +1432,7 @@ export function BasculeTollsView({
                   </div>
 
                   {entry.notes && entry.notes.trim() && (
-                    <p className="text-xs text-[#5E554F] dark:text-[#C8C0B8]">
+                    <p className="text-xs text-[#3E3834] dark:text-[#C8C0B8]">
                       ملاحظات: {entry.notes}
                     </p>
                   )}
@@ -1451,7 +1454,7 @@ export function BasculeTollsView({
                           />
                         </button>
                       ))}
-                      <span className="text-[11px] text-[#7A6F67] dark:text-[#A89E96] font-mono-tabular">
+                      <span className="text-xs text-[#4F4742] dark:text-[#D0C7BF] font-mono-tabular">
                         {formatTimestamp(entry.createdAt)} · كان معه{' '}
                         <span dir="ltr" className="inline-block">
                           {formatMoney(entry.balanceBefore)}
@@ -1470,36 +1473,24 @@ export function BasculeTollsView({
                         <span>مشاركة</span>
                       </button>
 
-                      {confirmDeleteId === entry.id ? (
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmModal({
+                            title: 'تأكيد حذف حركة البسكول والكارتات',
+                            message: `هتحذف حركة بتاريخ ${formatDateDMY(entry.date)} بإجمالي مخصوم ${formatMoney(entry.totalDeducted)} جنيه وهيرجع الرصيد للعهدة. متأكد؟`,
+                            confirmLabel: 'نعم، احذف الحركة',
+                            onConfirm: () => {
+                              setConfirmModal(null);
                               onDeleteEntry(entry.id);
-                              setConfirmDeleteId(null);
-                            }}
-                            className="px-3 py-2 text-xs font-extrabold text-white bg-red-600 hover:bg-red-700 rounded-xl min-h-[38px]"
-                          >
-                            تأكيد الحذف
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="px-2.5 py-2 text-xs font-bold text-[#5E554F] bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl min-h-[38px]"
-                          >
-                            إلغاء
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(entry.id)}
-                          aria-label="حذف وإرجاع الرصيد"
-                          className="p-2 text-xs text-red-700 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300 rounded-xl min-h-[38px] min-w-[38px] flex items-center justify-center"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
+                            },
+                          });
+                        }}
+                        aria-label="حذف وإرجاع الرصيد"
+                        className="p-2 text-xs text-red-700 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300 rounded-xl min-h-[38px] min-w-[38px] flex items-center justify-center"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
                 </article>
@@ -1516,7 +1507,7 @@ export function BasculeTollsView({
             <h3 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
               سجل العهدة المحفوظ ({visibleCustodySettlements.length})
             </h3>
-            <p className="text-xs text-[#7A6F67] dark:text-[#A89E96] mt-0.5">
+            <p className="text-xs text-[#4F4742] dark:text-[#D0C7BF] mt-0.5">
               حركات البسكول والكارتات وتغذية العهدة المتزامنة (آخر 20 عملية)
             </p>
           </div>
@@ -1532,13 +1523,13 @@ export function BasculeTollsView({
                     <span className="block text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                       {s.repName}
                     </span>
-                    <span className="block text-xs font-mono-tabular font-bold text-[#7A6F67] dark:text-[#A89E96]">
+                    <span className="block text-xs font-mono-tabular font-bold text-[#4F4742] dark:text-[#D0C7BF]">
                       {s.date}
                     </span>
                   </div>
 
                   <div className="text-end">
-                    <span className="block text-[11px] font-bold text-[#7A6F67] dark:text-[#A89E96]">
+                    <span className="block text-xs font-bold text-[#4F4742] dark:text-[#D0C7BF]">
                       الرصيد المتبقي
                     </span>
                     <strong
@@ -1559,7 +1550,7 @@ export function BasculeTollsView({
                 {(s.receivedToday > 0 || s.spent > 0) && (
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="px-3 py-2 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428] flex items-center justify-between">
-                      <span className="text-[#7A6F67] dark:text-[#A89E96] font-bold">
+                      <span className="text-[#4F4742] dark:text-[#D0C7BF] font-bold">
                         تغذية
                       </span>
                       <strong className="font-mono-tabular text-[#066945] dark:text-emerald-400">
@@ -1569,7 +1560,7 @@ export function BasculeTollsView({
                       </strong>
                     </div>
                     <div className="px-3 py-2 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428] flex items-center justify-between">
-                      <span className="text-[#7A6F67] dark:text-[#A89E96] font-bold">
+                      <span className="text-[#4F4742] dark:text-[#D0C7BF] font-bold">
                         منصرف
                       </span>
                       <strong className="font-mono-tabular text-rose-700 dark:text-rose-400">
@@ -1602,7 +1593,7 @@ export function BasculeTollsView({
                                     href={img.url}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-[#066945] dark:text-emerald-300 font-extrabold text-[11px]"
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-[#066945] dark:text-emerald-300 font-extrabold text-xs"
                                   >
                                     صورة {iIdx + 1}
                                   </a>
@@ -1634,7 +1625,7 @@ export function BasculeTollsView({
               type="button"
               onClick={() => setLightboxImg(null)}
               aria-label="إغلاق المعاينة"
-              className="absolute top-4 end-4 w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center"
+              className="absolute top-4 end-4 w-11 h-11 rounded-full bg-black/75 text-white flex items-center justify-center"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1646,6 +1637,8 @@ export function BasculeTollsView({
           </div>
         </div>
       )}
+
+      <ConfirmModal config={confirmModal} onClose={() => setConfirmModal(null)} />
 
       {/* Multi-App Share Modal */}
       <ShareAppModal

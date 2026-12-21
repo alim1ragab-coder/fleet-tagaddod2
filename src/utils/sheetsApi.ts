@@ -89,10 +89,10 @@ export function getTodayDateString(): string {
 
 export function formatShareDate(isoDate?: string): string {
   const raw = String(isoDate || '').trim();
-  const match = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const match = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (!match) return raw || '-';
   const [, yyyy, mm, dd] = match;
-  return `${Number(dd)}-${Number(mm)}-${yyyy}`;
+  return `${dd.padStart(2, '0')}/${mm.padStart(2, '0')}/${yyyy}`;
 }
 
 export function newRequestId(): string {

@@ -23,6 +23,13 @@ import {
 } from '../types';
 import {AnyBackupPayload, SafeMergeDiff} from '../utils/backupRestore';
 import {formatMoney, normalizePhone} from '../utils/sheetsApi';
+import {
+  PlaceAliasesMap,
+  findDuplicatePlaceGroups,
+  loadPlaceAliases,
+  savePlaceAlias,
+} from '../utils/arabicNormalize';
+import {ConfirmModal, ConfirmModalConfig} from './ConfirmModal';
 import {FleetAdminIcon} from './FleetIcons';
 import {handleFormEnterAsNext, handleFormFocusCapture} from './FormAssist';
 
@@ -99,6 +106,8 @@ export function AdminView({
   const [busy, setBusy] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
+  const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
+  const [placeAliases, setPlaceAliases] = useState<PlaceAliasesMap>(() => loadPlaceAliases());
   const [pendingRestore, setPendingRestore] = useState<{
     fileName: string;
     backup: AnyBackupPayload;
@@ -228,7 +237,7 @@ export function AdminView({
             type="button"
             disabled={pendingExtraCount <= 0}
             onClick={onOpenPendingExtraReview}
-            className="self-start px-3 py-1 text-[11px] font-bold bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-200 rounded-lg disabled:opacity-40"
+            className="self-start px-3 py-1 text-xs font-bold bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-200 rounded-lg disabled:opacity-40"
           >
             مراجعة الآن
           </button>
@@ -255,7 +264,7 @@ export function AdminView({
               <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                 تقرير الأداء الشهري والرسوم البيانية
               </h2>
-              <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+              <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF]">
                 مقارنة نشاط المناديب وأكثر المناطق تجميعاً خلال الشهر
               </p>
             </div>
@@ -275,7 +284,7 @@ export function AdminView({
                 className={`px-3 py-1.5 transition-colors ${
                   chartMetric === 'days'
                     ? 'bg-[#6b102e] text-white'
-                    : 'bg-transparent text-[#5E554F] dark:text-[#A89E96]'
+                    : 'bg-transparent text-[#3E3834] dark:text-[#D0C7BF]'
                 }`}
               >
                 الرحلات
@@ -286,7 +295,7 @@ export function AdminView({
                 className={`px-3 py-1.5 transition-colors ${
                   chartMetric === 'allowance'
                     ? 'bg-[#6b102e] text-white'
-                    : 'bg-transparent text-[#5E554F] dark:text-[#A89E96]'
+                    : 'bg-transparent text-[#3E3834] dark:text-[#D0C7BF]'
                 }`}
               >
                 البدلات
@@ -303,7 +312,7 @@ export function AdminView({
             </h3>
 
             {repChartRows.length === 0 ? (
-              <p className="text-xs text-[#6B625C] dark:text-[#A89E96] py-6 text-center bg-[#FAF8F5] dark:bg-[#1E191B] rounded-xl">
+              <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] py-6 text-center bg-[#FAF8F5] dark:bg-[#1E191B] rounded-xl">
                 لا توجد رحلات مسجلة لهذا الشهر بعد.
               </p>
             ) : (
@@ -345,7 +354,7 @@ export function AdminView({
                 <span>أكثر المناطق نشاطاً في الشهر</span>
               </h3>
               {topPlaces.length === 0 ? (
-                <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+                <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF]">
                   تظهر المناطق هنا بعد مزامنة سجل الرحلات.
                 </p>
               ) : (
@@ -380,7 +389,7 @@ export function AdminView({
               </h3>
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900">
-                  <span className="block text-[10px] text-emerald-800 dark:text-emerald-300">
+                  <span className="block text-xs text-emerald-800 dark:text-emerald-300">
                     مقبول
                   </span>
                   <strong className="text-sm font-extrabold font-mono-tabular text-emerald-700 dark:text-emerald-400">
@@ -388,7 +397,7 @@ export function AdminView({
                   </strong>
                 </div>
                 <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900">
-                  <span className="block text-[10px] text-amber-800 dark:text-amber-300">
+                  <span className="block text-xs text-amber-800 dark:text-amber-300">
                     معلّق
                   </span>
                   <strong className="text-sm font-extrabold font-mono-tabular text-amber-700 dark:text-amber-400">
@@ -396,7 +405,7 @@ export function AdminView({
                   </strong>
                 </div>
                 <div className="p-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900">
-                  <span className="block text-[10px] text-red-800 dark:text-red-300">
+                  <span className="block text-xs text-red-800 dark:text-red-300">
                     مرفوض
                   </span>
                   <strong className="text-sm font-extrabold font-mono-tabular text-red-700 dark:text-red-400">
@@ -466,7 +475,7 @@ export function AdminView({
             <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
               مزامنة البيانات
             </h2>
-            <p className="text-xs font-semibold text-[#5E554F] dark:text-[#D5CCC4] bg-white dark:bg-[#161214] border-2 border-sky-400/70 dark:border-sky-700 rounded-xl p-3.5">
+            <p className="text-xs font-semibold text-[#3E3834] dark:text-[#D5CCC4] bg-white dark:bg-[#161214] border-2 border-sky-400/70 dark:border-sky-700 rounded-xl p-3.5">
               {syncStatusMessage}
             </p>
           </div>
@@ -605,7 +614,7 @@ export function AdminView({
                     <p className="text-sm font-bold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
                       {account.name}
                     </p>
-                    <p className="text-xs text-[#6B625C] dark:text-[#A89E96] font-mono-tabular">
+                    <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] font-mono-tabular">
                       {account.phone} · {account.role === 'admin' ? 'مشرف' : 'مندوب'}
                       {account.firstLogin ? ' · يحتاج لإنشاء رقم سري' : ''}
                     </p>
@@ -616,14 +625,17 @@ export function AdminView({
                   <button
                     type="button"
                     disabled={lockReset}
-                    onClick={async () => {
-                      if (
-                        !confirm(
-                          `سيتم إلغاء كلمة سر ${account.name}. عند الدخول التالي سيتعين عليه تعيين كلمة سر جديدة. هل تريد المتابعة؟`
-                        )
-                      )
-                        return;
-                      await onResetPassword(account.phone);
+                    onClick={() => {
+                      setConfirmModal({
+                        title: 'تأكيد تصفير الرقم السري',
+                        message: `هتلغي الرقم السري لحساب «${account.name}» (${account.phone}). عند الدخول القادم سيتعيّن عليه تعيين رقم سري جديد. متأكد؟`,
+                        confirmLabel: 'نعم، صفّر الرقم السري',
+                        tone: 'warning',
+                        onConfirm: async () => {
+                          setConfirmModal(null);
+                          await onResetPassword(account.phone);
+                        },
+                      });
                     }}
                     className="px-3 py-1.5 text-xs font-bold border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg inline-flex items-center gap-1 disabled:opacity-40"
                   >
@@ -634,9 +646,16 @@ export function AdminView({
                   <button
                     type="button"
                     disabled={lockDelete}
-                    onClick={async () => {
-                      if (!confirm(`تأكيد حذف حساب ${account.name}؟`)) return;
-                      await onDeleteAccount(account.phone);
+                    onClick={() => {
+                      setConfirmModal({
+                        title: 'تأكيد حذف الحساب',
+                        message: `هتحذف حساب «${account.name}» (${account.phone} · ${account.role === 'admin' ? 'مشرف' : 'مندوب'}) نهائياً من النظام. متأكد؟`,
+                        confirmLabel: 'نعم، احذف الحساب',
+                        onConfirm: async () => {
+                          setConfirmModal(null);
+                          await onDeleteAccount(account.phone);
+                        },
+                      });
                     }}
                     className="px-3 py-1.5 text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300 rounded-lg inline-flex items-center gap-1 disabled:opacity-40"
                   >
@@ -650,6 +669,88 @@ export function AdminView({
         </ul>
       </section>
 
+      {/* Local Canonical Place Duplicate Merger (no sheet changes) */}
+      {(() => {
+        const duplicateGroups = findDuplicatePlaceGroups(
+          [
+            ...trips.map((t) => t.place),
+            ...queuedTrips.map((t) => t.place),
+            ...queuedLocations.map((l) => l.place),
+          ],
+          placeAliases
+        );
+        return (
+          <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-teal-600 dark:border-teal-400 rounded-2xl p-2.5 sm:p-5 space-y-3">
+            <div className="flex items-start gap-2.5">
+              <MapPin className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                  اقتراحات توحيد أسماء الأماكن المكررة ({duplicateGroups.length})
+                </h2>
+                <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] mt-0.5">
+                  توحيد محلي فقط دون تعديل Google Sheets — اختر الشكل القياسي ليُستخدم في التقارير والاقتراحات والإدخالات الجديدة.
+                </p>
+              </div>
+            </div>
+
+            {duplicateGroups.length === 0 ? (
+              <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-white dark:bg-[#161214] border border-emerald-200 dark:border-emerald-900 rounded-xl p-3">
+                لا توجد أسماء أماكن مكررة حالياً بعد التطبيع العربي.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {duplicateGroups.map((group) => (
+                  <div
+                    key={group.normKey}
+                    className="p-3 rounded-xl bg-white dark:bg-[#161214] border border-teal-300 dark:border-teal-800 space-y-2"
+                  >
+                    <p className="text-xs font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                      المعتمد حالياً:{' '}
+                      <span className="text-teal-700 dark:text-teal-300">
+                        {group.currentCanonical}
+                      </span>{' '}
+                      <span className="text-[#4A433E] dark:text-[#D0C7BF] font-mono-tabular">
+                        ({group.totalCount} سجل)
+                      </span>
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {group.variants.map((variant) => {
+                        const isSelected = group.currentCanonical === variant.label;
+                        return (
+                          <button
+                            key={variant.label}
+                            type="button"
+                            onClick={() => {
+                              const next = savePlaceAlias(group.normKey, variant.label);
+                              setPlaceAliases(next);
+                              onToast(
+                                `تم اعتماد «${variant.label}» كاسم قياسي محلياً.`,
+                                'success'
+                              );
+                            }}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border inline-flex items-center gap-1.5 transition-colors ${
+                              isSelected
+                                ? 'bg-teal-700 text-white border-teal-700'
+                                : 'bg-[#FAF8F5] dark:bg-[#1E191B] text-[#1E1A18] dark:text-[#F5F2F0] border-[#DDD4CA] dark:border-[#3A3035] hover:border-teal-500'
+                            }`}
+                          >
+                            {isSelected && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                            <span>{variant.label}</span>
+                            <span className="opacity-75 font-mono-tabular">
+                              ({variant.count})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })()}
+
       {/* Admin Backup & Safe Merge Restore */}
       <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-[#881337] dark:border-[#881337] rounded-2xl p-2.5 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -661,7 +762,7 @@ export function AdminView({
               <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                 النسخ الاحتياطي ونقل البيانات (دمج آمن)
               </h2>
-              <p className="text-xs text-[#6B625C] dark:text-[#A89E96] mt-0.5">
+              <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] mt-0.5">
                 تصدير نسخة كاملة من الحسابات والرحلات والأيام الإضافية والتسويات والمواقع، أو استرجاعها لبرنامج آخر — إضافة غير الموجود فقط دون استبدال الموجود.
               </p>
             </div>
@@ -755,7 +856,7 @@ export function AdminView({
                   <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span>معاينة الدمج الآمن — {pendingRestore.fileName}</span>
                   {d.isNativeSheetsBackup && (
-                    <span className="px-2 py-0.5 text-[10px] rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
+                    <span className="px-2 py-0.5 text-xs rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
                       نسخة Google Sheets أصلية
                     </span>
                   )}
@@ -764,7 +865,7 @@ export function AdminView({
                   <button
                     type="button"
                     onClick={() => setPendingRestore(null)}
-                    className="p-1 text-[#6B625C] hover:text-[#1E1A18] dark:hover:text-white rounded-lg"
+                    className="p-1 text-[#4A433E] hover:text-[#1E1A18] dark:hover:text-white rounded-lg"
                     aria-label="إلغاء المعاينة"
                   >
                     <X className="w-4 h-4" />
@@ -772,34 +873,34 @@ export function AdminView({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <div className="p-2.5 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428]">
-                  <span className="text-[#6B625C] dark:text-[#A89E96] block">حسابات جديدة</span>
+                  <span className="text-[#4A433E] dark:text-[#D0C7BF] block">حسابات جديدة</span>
                   <strong className="text-sm font-mono-tabular text-emerald-700 dark:text-emerald-400">
                     +{d.newAccountsCount}
                   </strong>
-                  <span className="text-[10px] text-[#857A72] block">تخطي {d.skippedCounts.accounts}</span>
+                  <span className="text-xs text-[#4F4742] block">تخطي {d.skippedCounts.accounts}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428]">
-                  <span className="text-[#6B625C] dark:text-[#A89E96] block">رحلات جديدة</span>
+                  <span className="text-[#4A433E] dark:text-[#D0C7BF] block">رحلات جديدة</span>
                   <strong className="text-sm font-mono-tabular text-emerald-700 dark:text-emerald-400">
                     +{d.newTripsCount}
                   </strong>
-                  <span className="text-[10px] text-[#857A72] block">تخطي {d.skippedCounts.trips}</span>
+                  <span className="text-xs text-[#4F4742] block">تخطي {d.skippedCounts.trips}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428]">
-                  <span className="text-[#6B625C] dark:text-[#A89E96] block">مواقع عملاء جديدة</span>
+                  <span className="text-[#4A433E] dark:text-[#D0C7BF] block">مواقع عملاء جديدة</span>
                   <strong className="text-sm font-mono-tabular text-emerald-700 dark:text-emerald-400">
                     +{d.newLocationsCount}
                   </strong>
-                  <span className="text-[10px] text-[#857A72] block">تخطي {d.skippedCounts.locations}</span>
+                  <span className="text-xs text-[#4F4742] block">تخطي {d.skippedCounts.locations}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white dark:bg-[#141012] border border-[#E5DDD5] dark:border-[#2C2428]">
-                  <span className="text-[#6B625C] dark:text-[#A89E96] block">تقفيل / إضافي / تسويات</span>
+                  <span className="text-[#4A433E] dark:text-[#D0C7BF] block">تقفيل / إضافي / تسويات</span>
                   <strong className="text-sm font-mono-tabular text-emerald-700 dark:text-emerald-400">
                     +{extraOtherNew}
                   </strong>
-                  <span className="text-[10px] text-[#857A72] block">
+                  <span className="text-xs text-[#4F4742] block">
                     تخطي {extraOtherSkipped}
                   </span>
                 </div>
@@ -807,7 +908,7 @@ export function AdminView({
 
               {restoreProgress && (
                 <div className="space-y-1.5">
-                  <div className="flex justify-between text-[11px] font-bold text-[#6b102e] dark:text-amber-300">
+                  <div className="flex justify-between text-xs font-bold text-[#6b102e] dark:text-amber-300">
                     <span>{restoreProgress.label}</span>
                     <span className="font-mono-tabular">
                       {restoreProgress.done} / {restoreProgress.total}
@@ -829,7 +930,7 @@ export function AdminView({
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <span className="text-[11px] font-semibold text-[#5E554F] dark:text-[#B5ABA3]">
+                <span className="text-xs font-semibold text-[#3E3834] dark:text-[#DBD2CA]">
                   {totalNew > 0 || (d.isNativeSheetsBackup && d.newSettingsCount > 0)
                     ? `سيتم إضافة ${totalNew} سجل جديد وتخطي ${totalSkipped} سجل موجود مسبقاً دون المساس به.`
                     : `جميع السجلات (${totalSkipped}) موجودة بالفعل — لا توجد بيانات جديدة للدمج.`}
@@ -891,6 +992,12 @@ export function AdminView({
           </div>
         )}
       </section>
+
+      <ConfirmModal
+        config={confirmModal}
+        busy={busy}
+        onClose={() => setConfirmModal(null)}
+      />
     </div>
   );
 }

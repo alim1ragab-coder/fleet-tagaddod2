@@ -18,6 +18,9 @@ import {
   reverseGeocodePlace,
 } from '../utils/sheetsApi';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
+import {matchExistingCanonicalPlace} from '../utils/arabicNormalize';
+import {ConfirmModal, ConfirmModalConfig} from './ConfirmModal';
+import {SaveStatusBadge} from './SaveStatusBadge';
 import {ClientGpsIcon} from './FleetIcons';
 import {
   SmartSuggestionInput,
@@ -110,6 +113,7 @@ export function LocationsView({
   const [lat, setLat] = useState(initialDraft.lat);
   const [lng, setLng] = useState(initialDraft.lng);
   const [search, setSearch] = useState('');
+  const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
   const isFirstDraftRenderRef = useRef(true);
   const skipNextDraftPersistRef = useRef(false);
 
@@ -276,6 +280,9 @@ export function LocationsView({
           }
         }
       }
+      if (finalPlace) {
+        finalPlace = matchExistingCanonicalPlace(finalPlace, savedPlaces);
+      }
 
       const ok = onEnqueueLocation({
         clientName: trimmedName,
@@ -326,7 +333,7 @@ export function LocationsView({
             <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
               حفظ موقع عميل جديد
             </h2>
-            <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+            <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF]">
               اكتب اسم العميل واضغط «تحديد الموقع وحفظ العميل» وسيتم التقاط موقعك GPS وحفظه تلقائياً فوراً
             </p>
           </div>
@@ -467,7 +474,7 @@ export function LocationsView({
             <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
               دليل مواقع العملاء المحفوظة
             </h2>
-            <p className="text-xs text-[#6B625C] dark:text-[#A89E96] font-mono-tabular">
+            <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] font-mono-tabular">
               إجمالي المواقع المحفوظة: {clientLocations.length}
               {queuedLocations.length ? ` · بانتظار المزامنة: ${queuedLocations.length}` : ''}
             </p>
@@ -475,7 +482,7 @@ export function LocationsView({
 
           <div className="flex items-center gap-2.5">
             <div className="relative flex-1 sm:w-64">
-              <Search className="w-4 h-4 text-neutral-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+              <Search className="w-4 h-4 text-neutral-600 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
               <input
                 type="search"
                 value={search}
@@ -507,7 +514,7 @@ export function LocationsView({
         {/* Mobile Vertical Cards View */}
         <div className="block md:hidden space-y-3">
           {filteredLocations.length === 0 ? (
-            <p className="py-8 text-center text-xs text-[#6B625C] dark:text-[#A89E96] bg-white/70 dark:bg-[#161214] rounded-xl">
+            <p className="py-8 text-center text-xs text-[#4A433E] dark:text-[#D0C7BF] bg-white/70 dark:bg-[#161214] rounded-xl">
               لا توجد مواقع محفوظة مطابقة للبحث.
             </p>
           ) : (
@@ -530,16 +537,23 @@ export function LocationsView({
                       <h3 className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
                         {loc.clientName}
                       </h3>
-                      <p className="text-xs text-[#5E554F] dark:text-[#B5ABA3]">
+                      <p className="text-xs text-[#3E3834] dark:text-[#DBD2CA]">
                         {loc.place || 'بدون منطقة'} · أضافه: {loc.createdByName || '—'}
                       </p>
                     </div>
                     {canDelete && !loc.isLocalQueue && (
                       <button
                         type="button"
-                        onClick={async () => {
-                          if (!confirm(`هل تريد حذف موقع "${loc.clientName}"؟`)) return;
-                          await onDeleteLocation(loc.id);
+                        onClick={() => {
+                          setConfirmModal({
+                            title: 'تأكيد حذف موقع العميل',
+                            message: `هتحذف موقع العميل «${loc.clientName}» (${loc.place || 'بدون منطقة'}) من الدليل ومن Google Sheets. متأكد؟`,
+                            confirmLabel: 'نعم، احذف الموقع',
+                            onConfirm: async () => {
+                              setConfirmModal(null);
+                              await onDeleteLocation(loc.id);
+                            },
+                          });
                         }}
                         className="p-2 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 rounded-xl shrink-0"
                         title="حذف الموقع"
@@ -550,32 +564,30 @@ export function LocationsView({
                   </div>
 
                   {loc.notes && (
-                    <p className="text-xs text-[#6B625C] dark:text-[#A89E96] bg-white dark:bg-[#161214] px-3 py-2 rounded-xl border border-[#EFEAE3] dark:border-[#2A2226]">
+                    <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] bg-white dark:bg-[#161214] px-3 py-2 rounded-xl border border-[#EFEAE3] dark:border-[#2A2226]">
                       {loc.notes}
                     </p>
                   )}
 
-                  {loc.isLocalQueue && queueItem && (
-                    <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-                      <span className="font-semibold text-amber-700 dark:text-amber-400">
-                        {queueItem.status === 'failed' ? 'تعذر الإرسال' : 'بانتظار المزامنة'}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onRetryQueue(queueItem.requestId)}
-                          className="px-2.5 py-1 text-xs font-bold bg-neutral-200 dark:bg-neutral-800 rounded-lg"
-                        >
-                          إعادة
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveQueue(queueItem.requestId)}
-                          className="px-2.5 py-1 text-xs font-bold text-red-600"
-                        >
-                          إلغاء
-                        </button>
-                      </div>
+                  {loc.isLocalQueue && queueItem ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                      <SaveStatusBadge
+                        status={queueItem.status === 'failed' ? 'failed' : queueItem.status === 'saving' ? 'saving' : 'queued'}
+                        error={queueItem.error}
+                        onRetry={queueItem.status === 'failed' ? () => onRetryQueue(queueItem.requestId) : undefined}
+                        compact
+                      />
+                      <button
+                        type="button"
+                        onClick={() => onRemoveQueue(queueItem.requestId)}
+                        className="px-2.5 py-1 text-xs font-bold text-red-600"
+                      >
+                        إلغاء
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="pt-0.5">
+                      <SaveStatusBadge status="saved" compact />
                     </div>
                   )}
 
@@ -610,7 +622,7 @@ export function LocationsView({
         <div className="hidden md:block overflow-x-auto border border-[#E5DDD5] dark:border-[#2C2428] rounded-xl">
           <table className="w-full text-start border-collapse text-xs sm:text-sm">
             <thead>
-              <tr className="bg-[#FAF8F5] dark:bg-[#1E191B] border-b border-[#E5DDD5] dark:border-[#2C2428] text-[11px] font-bold text-[#5E554F] dark:text-[#A89E96]">
+              <tr className="bg-[#FAF8F5] dark:bg-[#1E191B] border-b border-[#E5DDD5] dark:border-[#2C2428] text-xs font-bold text-[#3E3834] dark:text-[#D0C7BF]">
                 <th className="py-3 px-3.5 text-start">العميل</th>
                 <th className="py-3 px-3.5 text-start">المنطقة</th>
                 <th className="py-3 px-3.5 text-start">ملاحظات</th>
@@ -622,7 +634,7 @@ export function LocationsView({
             <tbody className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
               {filteredLocations.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-xs text-[#6B625C]">
+                  <td colSpan={6} className="py-8 text-center text-xs text-[#4A433E]">
                     لا توجد مواقع محفوظة مطابقة للبحث.
                   </td>
                 </tr>
@@ -642,13 +654,13 @@ export function LocationsView({
                       <td className="py-3 px-3.5 font-bold text-[#1E1A18] dark:text-[#F5F2F0] whitespace-nowrap">
                         {loc.clientName}
                       </td>
-                      <td className="py-3 px-3.5 text-[#5E554F] dark:text-[#B5ABA3] whitespace-nowrap">
+                      <td className="py-3 px-3.5 text-[#3E3834] dark:text-[#DBD2CA] whitespace-nowrap">
                         {loc.place || '—'}
                       </td>
-                      <td className="py-3 px-3.5 text-[#5E554F] dark:text-[#B5ABA3] max-w-xs truncate">
+                      <td className="py-3 px-3.5 text-[#3E3834] dark:text-[#DBD2CA] max-w-xs truncate">
                         {loc.notes || '—'}
                       </td>
-                      <td className="py-3 px-3.5 text-xs text-[#6B625C] dark:text-[#A89E96] whitespace-nowrap">
+                      <td className="py-3 px-3.5 text-xs text-[#4A433E] dark:text-[#D0C7BF] whitespace-nowrap">
                         {loc.createdByName || '—'}
                       </td>
                       <td className="py-3 px-3.5 whitespace-nowrap">
@@ -658,7 +670,7 @@ export function LocationsView({
                               href={loc.mapsUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-2.5 py-1.5 text-[11px] font-bold text-white bg-[#6b102e] hover:bg-[#881337] rounded-lg inline-flex items-center gap-1"
+                              className="px-2.5 py-1.5 text-xs font-bold text-white bg-[#6b102e] hover:bg-[#881337] rounded-lg inline-flex items-center gap-1"
                             >
                               <span>فتح</span>
                               <ExternalLink className="w-3 h-3" />
@@ -666,7 +678,7 @@ export function LocationsView({
                             <button
                               type="button"
                               onClick={() => void handleShareLocation(loc)}
-                              className="px-2.5 py-1.5 text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg inline-flex items-center gap-1 transition-colors"
+                              className="px-2.5 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg inline-flex items-center gap-1 transition-colors"
                               title="مشاركة موقع العميل"
                             >
                               <Share2 className="w-3 h-3" />
@@ -680,22 +692,16 @@ export function LocationsView({
                       <td className="py-3 px-3.5 text-end whitespace-nowrap">
                         {loc.isLocalQueue && queueItem ? (
                           <div className="inline-flex items-center gap-1.5">
-                            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                              {queueItem.status === 'failed'
-                                ? 'تعذر الإرسال'
-                                : 'بانتظار المزامنة'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => onRetryQueue(queueItem.requestId)}
-                              className="px-2 py-1 text-[11px] font-bold bg-neutral-200 dark:bg-neutral-800 rounded"
-                            >
-                              إعادة
-                            </button>
+                            <SaveStatusBadge
+                              status={queueItem.status === 'failed' ? 'failed' : queueItem.status === 'saving' ? 'saving' : 'queued'}
+                              error={queueItem.error}
+                              onRetry={queueItem.status === 'failed' ? () => onRetryQueue(queueItem.requestId) : undefined}
+                              compact
+                            />
                             <button
                               type="button"
                               onClick={() => onRemoveQueue(queueItem.requestId)}
-                              className="px-2 py-1 text-[11px] font-bold text-red-600"
+                              className="px-2 py-1 text-xs font-bold text-red-600"
                             >
                               إلغاء
                             </button>
@@ -703,9 +709,16 @@ export function LocationsView({
                         ) : canDelete ? (
                           <button
                             type="button"
-                            onClick={async () => {
-                              if (!confirm(`هل تريد حذف موقع "${loc.clientName}"؟`)) return;
-                              await onDeleteLocation(loc.id);
+                            onClick={() => {
+                              setConfirmModal({
+                                title: 'تأكيد حذف موقع العميل',
+                                message: `هتحذف موقع العميل «${loc.clientName}» (${loc.place || 'بدون منطقة'}) من الدليل ومن Google Sheets. متأكد؟`,
+                                confirmLabel: 'نعم، احذف الموقع',
+                                onConfirm: async () => {
+                                  setConfirmModal(null);
+                                  await onDeleteLocation(loc.id);
+                                },
+                              });
                             }}
                             className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg"
                             title="حذف الموقع"
@@ -713,7 +726,7 @@ export function LocationsView({
                             <Trash2 className="w-4 h-4" />
                           </button>
                         ) : (
-                          <span className="text-xs text-[#857A72]">محفوظ</span>
+                          <SaveStatusBadge status="saved" compact />
                         )}
                       </td>
                     </tr>
@@ -724,6 +737,8 @@ export function LocationsView({
           </table>
         </div>
       </section>
+
+      <ConfirmModal config={confirmModal} onClose={() => setConfirmModal(null)} />
 
       <ShareAppModal
         payload={sharePayload}

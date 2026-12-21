@@ -21,6 +21,9 @@ import {
   getTodayDateString,
   readProofImage,
 } from '../utils/sheetsApi';
+import {formatDateDMY} from '../utils/arabicNormalize';
+import {ConfirmModal, ConfirmModalConfig} from './ConfirmModal';
+import {DateInputDMY} from './DateInputDMY';
 import {
   ShareAttachment,
   SharePayload,
@@ -171,7 +174,7 @@ function InvoiceThumbButton({
           href={photo.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border border-[#6b102e]/30 text-[11px] font-extrabold hover:opacity-90"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border border-[#6b102e]/30 text-xs font-extrabold hover:opacity-90"
           title={label}
         >
           <ExternalLink className="w-3.5 h-3.5 shrink-0" />
@@ -245,6 +248,7 @@ export function DailyClosingView({
   const [truckOwner, setTruckOwner] = useState(initialDraft.truckOwner);
   const [savedTruckOwners, setSavedTruckOwners] = useState<string[]>(loadSavedTruckOwners);
   const [invoicePhotos, setInvoicePhotos] = useState<ProofPhotoItem[]>(initialDraft.invoicePhotos);
+  const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
   const isFirstDraftRenderRef = useRef(true);
   const skipNextDraftPersistRef = useRef(false);
 
@@ -590,13 +594,13 @@ export function DailyClosingView({
                 <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                 <span className="truncate">1. التاريخ</span>
               </label>
-              <input
+              <DateInputDMY
                 id="closingDateInput"
-                type="date"
                 required
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
+                onChange={setDate}
+                ariaLabel="تاريخ تقفيل اليوم"
+                className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus-within:border-indigo-600"
               />
             </div>
 
@@ -700,7 +704,7 @@ export function DailyClosingView({
                   <ClipboardList className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-amber-300 shrink-0" />
                   <span className="truncate">5. الكمية المطلوبة بالأوردر *</span>
                 </label>
-                <span className="hidden sm:inline text-[11px] font-extrabold text-[#6b102e] dark:text-amber-300 shrink-0">
+                <span className="hidden sm:inline text-xs font-extrabold text-[#6b102e] dark:text-amber-300 shrink-0">
                   للمشرف فقط
                 </span>
               </div>
@@ -727,7 +731,7 @@ export function DailyClosingView({
                   <Camera className="w-4 h-4 sm:w-5 sm:h-5 text-violet-700 dark:text-violet-400 shrink-0" />
                   <span className="truncate">6. صورة الفاتورة *</span>
                 </span>
-                <span className="text-[10px] sm:text-xs font-extrabold text-[#6b102e] dark:text-amber-400 shrink-0">
+                <span className="text-xs sm:text-xs font-extrabold text-[#6b102e] dark:text-amber-400 shrink-0">
                   إجباري
                 </span>
               </div>
@@ -774,19 +778,21 @@ export function DailyClosingView({
                 <h3 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                   متابعة المشرف للأوردرات المقفلة
                 </h3>
-                <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+                <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF]">
                   اختر يوماً معيناً لعرض المندوب، عربية مين، الكمية المستلمة، كمية الأوردر، وصور الفواتير
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-              <input
-                type="date"
-                value={adminSelectedDate}
-                onChange={(e) => setAdminSelectedDate(e.target.value)}
-                className="px-3 py-2 text-xs font-bold font-mono-tabular bg-white dark:bg-[#1E191B] border-2 border-[#6b102e]/40 dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
-              />
+              <div className="w-40">
+                <DateInputDMY
+                  value={adminSelectedDate}
+                  onChange={setAdminSelectedDate}
+                  ariaLabel="تاريخ متابعة المشرف"
+                  className="px-3 py-2 min-h-[38px] text-xs font-bold font-mono-tabular bg-white dark:bg-[#1E191B] border-2 border-[#6b102e]/40 dark:border-[#3A3035] rounded-xl"
+                />
+              </div>
               {adminSelectedDate !== getTodayDateString() && (
                 <button
                   type="button"
@@ -801,7 +807,7 @@ export function DailyClosingView({
 
           <div className="grid grid-cols-2 gap-3 text-center">
             <div className="p-3 rounded-xl bg-white dark:bg-[#1E191B] border-2 border-sky-500/75 dark:border-sky-400/60">
-              <span className="block text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
+              <span className="block text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
                 عدد الأوردرات في اليوم المختار
               </span>
               <strong className="block text-lg font-extrabold font-mono-tabular text-[#6b102e] dark:text-amber-400 mt-0.5">
@@ -809,7 +815,7 @@ export function DailyClosingView({
               </strong>
             </div>
             <div className="p-3 rounded-xl bg-white dark:bg-[#1E191B] border-2 border-emerald-600/75 dark:border-emerald-400/60">
-              <span className="block text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
+              <span className="block text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
                 إجمالي الكمية المستلمة
               </span>
               <strong className="block text-lg font-extrabold font-mono-tabular text-emerald-700 dark:text-emerald-400 mt-0.5">
@@ -821,7 +827,7 @@ export function DailyClosingView({
           </div>
 
           {adminDayRecords.length === 0 ? (
-            <p className="text-xs text-[#6B625C] dark:text-[#A89E96] py-5 text-center bg-white/70 dark:bg-[#161214] rounded-xl">
+            <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] py-5 text-center bg-white/70 dark:bg-[#161214] rounded-xl">
               لا توجد عمليات تقفيل مسجلة في تاريخ {formatShareDate(adminSelectedDate)}.
             </p>
           ) : (
@@ -843,27 +849,27 @@ export function DailyClosingView({
                           {formatShareDate(rec.date)}
                         </span>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                      <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
                         <div>
-                          <span className="text-[#6B625C] dark:text-[#A89E96]">عربية: </span>
+                          <span className="text-[#4A433E] dark:text-[#D0C7BF]">عربية: </span>
                           <strong className="text-[#1E1A18] dark:text-[#F5F2F0]">
                             {rec.truckOwner}
                           </strong>
                         </div>
                         <div>
-                          <span className="text-[#6B625C] dark:text-[#A89E96]">العميل: </span>
+                          <span className="text-[#4A433E] dark:text-[#D0C7BF]">العميل: </span>
                           <strong className="text-[#1E1A18] dark:text-[#F5F2F0]">
                             {rec.clientName || '-'}
                           </strong>
                         </div>
                         <div>
-                          <span className="text-[#6B625C] dark:text-[#A89E96]">الكمية المستلمة: </span>
+                          <span className="text-[#4A433E] dark:text-[#D0C7BF]">الكمية المستلمة: </span>
                           <strong className="font-mono-tabular text-emerald-700 dark:text-emerald-400">
                             {rec.quantity}
                           </strong>
                         </div>
                         <div>
-                          <span className="text-[#6B625C] dark:text-[#A89E96]">نازل بالأوردر: </span>
+                          <span className="text-[#4A433E] dark:text-[#D0C7BF]">نازل بالأوردر: </span>
                           <strong className="font-mono-tabular text-amber-700 dark:text-amber-300">
                             {rec.orderedQuantity || '—'}
                           </strong>
@@ -871,7 +877,7 @@ export function DailyClosingView({
                       </div>
 
                       <div className="pt-2 border-t border-[#EFEAE3] dark:border-[#261F23] flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
+                        <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
                           الفواتير ({photos.length}):
                         </span>
                         {photos.length > 0 ? (
@@ -893,14 +899,14 @@ export function DailyClosingView({
                                   title: `فاتورة ${rec.clientName || rec.repName || ''}`,
                                 })
                               }
-                              className="px-2.5 py-1.5 rounded-lg bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border border-[#6b102e]/30 text-[11px] font-extrabold inline-flex items-center gap-1"
+                              className="px-2.5 py-1.5 rounded-lg bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border border-[#6b102e]/30 text-xs font-extrabold inline-flex items-center gap-1"
                             >
                               <Eye className="w-3.5 h-3.5" />
                               <span>عرض الفاتورة</span>
                             </button>
                           </div>
                         ) : (
-                          <span className="text-[11px] text-[#857A72]">لا توجد صورة مرفوعة</span>
+                          <span className="text-xs text-[#4F4742]">لا توجد صورة مرفوعة</span>
                         )}
                       </div>
                     </div>
@@ -912,7 +918,7 @@ export function DailyClosingView({
               <div className="hidden md:block overflow-x-auto border border-[#E5DDD5] dark:border-[#2C2428] rounded-xl">
                 <table className="w-full text-start border-collapse text-xs sm:text-sm">
                   <thead>
-                    <tr className="bg-[#FAF8F5] dark:bg-[#1E191B] border-b border-[#E5DDD5] dark:border-[#2C2428] text-[11px] font-bold">
+                    <tr className="bg-[#FAF8F5] dark:bg-[#1E191B] border-b border-[#E5DDD5] dark:border-[#2C2428] text-xs font-bold">
                       <th className="py-2.5 px-3 text-start">التاريخ</th>
                       <th className="py-2.5 px-3 text-start">اسم المندوب</th>
                       <th className="py-2.5 px-3 text-start">اتحرك بعربية مين</th>
@@ -961,7 +967,7 @@ export function DailyClosingView({
                                 ))}
                               </div>
                             ) : (
-                              <span className="text-[11px] text-[#857A72]">لا توجد</span>
+                              <span className="text-xs text-[#4F4742]">لا توجد</span>
                             )}
                           </td>
                         </tr>
@@ -981,13 +987,13 @@ export function DailyClosingView({
           <h3 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
             سجل تقفيل اليوم المحفوظ ({records.length})
           </h3>
-          <span className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+          <span className="text-xs text-[#4A433E] dark:text-[#D0C7BF]">
             مرتبة من الأحدث للأقدم
           </span>
         </div>
 
         {records.length === 0 ? (
-          <p className="text-xs text-[#6B625C] dark:text-[#A89E96] py-6 text-center bg-white/70 dark:bg-[#161214] rounded-xl">
+          <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] py-6 text-center bg-white/70 dark:bg-[#161214] rounded-xl">
             لا توجد سجلات تقفيل محفوظة بعد. املأ البيانات بالأعلى واضغط حفظ ومشاركة.
           </p>
         ) : (
@@ -1011,7 +1017,7 @@ export function DailyClosingView({
                           />
                         ))
                       ) : (
-                        <div className="w-12 h-12 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] flex items-center justify-center text-[#857A72] shrink-0">
+                        <div className="w-12 h-12 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] flex items-center justify-center text-[#4F4742] shrink-0">
                           <DailyClosingIcon className="w-6 h-6" />
                         </div>
                       )}
@@ -1024,22 +1030,22 @@ export function DailyClosingView({
                         </span>
                         {rec.clientName && (
                           <>
-                            <span className="text-[#857A72]">·</span>
+                            <span className="text-[#4F4742]">·</span>
                             <span className="font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
                               {rec.clientName}
                             </span>
                           </>
                         )}
-                        <span className="text-[#857A72]">·</span>
+                        <span className="text-[#4F4742]">·</span>
                         <span className="font-mono-tabular font-extrabold text-emerald-700 dark:text-emerald-400">
                           {rec.quantity}
                         </span>
-                        <span className="text-[#857A72]">·</span>
+                        <span className="text-[#4F4742]">·</span>
                         <span className="font-bold text-[#3D3631] dark:text-[#D5CCC4]">
                           عربية {rec.truckOwner}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#7A6F67] dark:text-[#A89E96] font-mono-tabular">
+                      <p className="text-xs text-[#4F4742] dark:text-[#D0C7BF] font-mono-tabular">
                         {rec.repName ? `المندوب: ${rec.repName} · ` : ''}
                         {rec.orderedQuantity ? `نازل: ${rec.orderedQuantity} · ` : ''}
                         {photos.length > 0 ? `${photos.length} صور · ` : ''}
@@ -1059,7 +1065,17 @@ export function DailyClosingView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onDeleteRecord(rec.id)}
+                      onClick={() => {
+                        setConfirmModal({
+                          title: 'تأكيد حذف سجل تقفيل اليوم',
+                          message: `هتحذف سجل تقفيل اليوم للعميل «${rec.clientName}» بتاريخ ${formatDateDMY(rec.date)} بكمية ${rec.quantity} كجم. متأكد؟`,
+                          confirmLabel: 'نعم، احذف السجل',
+                          onConfirm: () => {
+                            setConfirmModal(null);
+                            onDeleteRecord(rec.id);
+                          },
+                        });
+                      }}
                       aria-label="حذف"
                       className="p-2 text-xs text-red-700 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300 rounded-lg"
                     >
@@ -1091,7 +1107,7 @@ export function DailyClosingView({
                 type="button"
                 onClick={() => setLightboxImg(null)}
                 aria-label="إغلاق المعاينة"
-                className="w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center shrink-0"
+                className="w-11 h-11 rounded-full bg-black/75 text-white flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1106,7 +1122,7 @@ export function DailyClosingView({
               />
             ) : (
               <div className="py-10 px-4 text-center space-y-2 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428]">
-                <p className="text-xs font-bold text-[#6B625C] dark:text-[#A89E96]">
+                <p className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
                   تعذر عرض معاينة الصورة مباشرة داخل النافذة.
                 </p>
               </div>
@@ -1127,6 +1143,8 @@ export function DailyClosingView({
           </div>
         </div>
       )}
+
+      <ConfirmModal config={confirmModal} onClose={() => setConfirmModal(null)} />
 
       {/* Multi-App Share Modal */}
       <ShareAppModal

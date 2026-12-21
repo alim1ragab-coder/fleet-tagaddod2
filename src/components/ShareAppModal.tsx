@@ -74,7 +74,7 @@ export function ShareAppModal({payload, onClose, onToast}: ShareAppModalProps) {
               <h3 className="text-sm sm:text-base font-extrabold">
                 مشاركة عبر أي تطبيق مراسلة
               </h3>
-              <p className="text-[11px] text-white/80">
+              <p className="text-xs text-white/80">
                 اختر التطبيق المناسب أو انسخ النص وحمّل الصور المرفقة
               </p>
             </div>
@@ -83,7 +83,7 @@ export function ShareAppModal({payload, onClose, onToast}: ShareAppModalProps) {
             type="button"
             onClick={onClose}
             aria-label="إغلاق"
-            className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center"
+            className="w-11 h-11 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center"
           >
             <X className="w-4 h-4" />
           </button>
@@ -92,7 +92,7 @@ export function ShareAppModal({payload, onClose, onToast}: ShareAppModalProps) {
         <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
           {/* Message preview */}
           <div className="p-3.5 rounded-2xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] space-y-2">
-            <div className="flex items-center justify-between text-[11px] font-bold text-[#6B625C] dark:text-[#A89E96]">
+            <div className="flex items-center justify-between text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
               <span>نص الرسالة الجاهز للإرسال</span>
               <button
                 type="button"
@@ -186,7 +186,7 @@ export function ShareAppModal({payload, onClose, onToast}: ShareAppModalProps) {
                       className="w-11 h-11 rounded-lg object-cover border border-[#DDD4CA] shrink-0"
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[11px] font-bold truncate text-[#1E1A18] dark:text-[#F5F2F0]">
+                      <p className="text-xs font-bold truncate text-[#1E1A18] dark:text-[#F5F2F0]">
                         {att.filename}
                       </p>
                       <button
@@ -195,7 +195,7 @@ export function ShareAppModal({payload, onClose, onToast}: ShareAppModalProps) {
                           downloadDataUrl(att.dataUrl, att.filename);
                           onToast('تم تنزيل الصورة لإرفاقها في المحادثة.', 'success');
                         }}
-                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#6b102e] dark:text-amber-400 underline"
+                        className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#6b102e] dark:text-amber-400 underline"
                       >
                         <Download className="w-3 h-3" />
                         <span>حفظ الصورة على الجهاز</span>

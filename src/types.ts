@@ -152,7 +152,7 @@ export interface QueuedMutation {
   payload: Record<string, any>;
   userPhone: string;
   createdAt: string;
-  status: 'queued' | 'failed';
+  status: 'queued' | 'saving' | 'failed';
   error?: string;
   hasAttempted?: boolean;
   localRecordId?: string;

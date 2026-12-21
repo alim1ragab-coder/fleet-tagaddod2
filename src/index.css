@@ -1,6 +1,21 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.55;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.65;
+  --text-base: 1rem;
+  --text-base--line-height: 1.65;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.55;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.45;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 1.4;
+}
+
 :root {
   --brand: #6b102e;
   --brand-hover: #881337;
@@ -8,8 +23,30 @@
   --oil-gold: #d97706;
 }
 
+html {
+  font-size: 16px;
+  scroll-padding-bottom: max(7rem, calc(5.5rem + env(safe-area-inset-bottom)));
+}
+
 body {
   font-family: "Cairo", "Plus Jakarta Sans", "Segoe UI", Tahoma, sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+}
+
+@layer base {
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
+    line-height: 1.55;
+  }
+
+  button,
+  [role="button"] {
+    min-height: 44px;
+    line-height: 1.45;
+  }
 }
 
 .font-mono-tabular {
@@ -25,9 +62,13 @@ body {
   text-wrap: balance;
 }
 
-/* Safe area padding for mobile bottom navigation */
+/* Safe area padding for notched top header and mobile bottom navigation */
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
 .pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
 @keyframes sheetProgressSlide {
@@ -72,12 +113,8 @@ body {
 }
 
 input, select, textarea {
-  scroll-margin-top: 96px;
-  scroll-margin-bottom: 140px;
-}
-
-html {
-  scroll-padding-bottom: max(5.5rem, env(safe-area-inset-bottom));
+  scroll-margin-top: 72px;
+  scroll-margin-bottom: 156px;
 }
 
 button, a, [role="button"] {

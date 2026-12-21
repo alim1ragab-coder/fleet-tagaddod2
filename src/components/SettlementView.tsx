@@ -1,9 +1,12 @@
 import {useEffect, useRef, useState} from 'react';
-import {Plus, Share2, Trash2} from 'lucide-react';
+import {AlertTriangle, Plus, Share2, Trash2} from 'lucide-react';
 import {Account, QueuedMutation, Settlement, SettlementExpense} from '../types';
 import {generateAndShareSettlementImage} from '../utils/canvasShare';
 import {formatMoney, getTodayDateString, normalizePhone} from '../utils/sheetsApi';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
+import {formatDateDMY} from '../utils/arabicNormalize';
+import {DateInputDMY} from './DateInputDMY';
+import {SaveStatusBadge} from './SaveStatusBadge';
 import {SettlementWalletIcon} from './FleetIcons';
 import {
   SmartSuggestionInput,
@@ -95,13 +98,18 @@ export function SettlementView({
   onRemoveQueue,
   onToast,
 }: SettlementViewProps) {
-  const settlementReps = isAdmin ? accounts.filter((a) => a.role === 'rep') : [user];
-  const defaultRepPhone = settlementReps[0]?.phone || user.phone;
+  const settlementReps = isAdmin ? (accounts.length ? accounts : [user]) : [user];
+  const defaultRepPhone = user.phone;
   const [initialDraft] = useState<SettlementDraftState>(() =>
     loadSettlementDraft(defaultRepPhone)
   );
   const [date, setDate] = useState(initialDraft.date);
-  const [repPhone, setRepPhone] = useState(isAdmin ? initialDraft.repPhone : user.phone);
+  const [repPhone, setRepPhone] = useState(isAdmin ? user.phone : user.phone);
+  const selectedRepAccount = settlementReps.find(
+    (acc) => normalizePhone(acc.phone) === normalizePhone(isAdmin ? repPhone : user.phone)
+  );
+  const isWritingForOther =
+    isAdmin && normalizePhone(repPhone) !== normalizePhone(user.phone);
   const [receivedToday, setReceivedToday] = useState(initialDraft.receivedToday);
   const [priorBalance, setPriorBalance] = useState(initialDraft.priorBalance);
   const [rows, setRows] = useState<DraftExpenseRow[]>(initialDraft.rows);
@@ -274,7 +282,7 @@ export function SettlementView({
             <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
               تسوية العهدة
             </h2>
-            <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+            <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF]">
               تُحفظ التسوية على الجهاز عند انقطاع الإنترنت، ثم تُزامَن مع Google Sheets تلقائياً
             </p>
           </div>
@@ -287,18 +295,18 @@ export function SettlementView({
           className="p-2.5 sm:p-5 space-y-4 bg-[#EDF2F7] dark:bg-[#0D0A0B]"
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <label className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-2 shadow-xs">
+            <div className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-[#171418] border-2 border-indigo-500 dark:border-indigo-400 space-y-2 shadow-xs">
               <span className="block text-base sm:text-[17px] font-extrabold text-indigo-900 dark:text-indigo-200">
                 1. التاريخ
               </span>
-              <input
-                type="date"
+              <DateInputDMY
                 required
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-indigo-600"
+                onChange={setDate}
+                ariaLabel="تاريخ التسوية"
+                className="w-full px-4 py-3 min-h-[48px] text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
               />
-            </label>
+            </div>
 
             <label className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-2 shadow-xs">
               <span className="block text-base sm:text-[17px] font-extrabold text-sky-900 dark:text-sky-200">
@@ -314,9 +322,18 @@ export function SettlementView({
                 {(settlementReps.length ? settlementReps : [user]).map((acc) => (
                   <option key={acc.phone} value={acc.phone}>
                     {acc.name}
+                    {acc.role === 'admin' ? ' (مشرف)' : ''}
                   </option>
                 ))}
               </select>
+              {isWritingForOther && (
+                <p className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-amber-100 dark:bg-amber-950/50 border border-amber-400 dark:border-amber-700 text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    تنبيه: أنت تسجّل الآن على حساب «{selectedRepAccount?.name || repPhone}».
+                  </span>
+                </p>
+              )}
             </label>
 
             <label className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-2 shadow-xs">
@@ -478,7 +495,7 @@ export function SettlementView({
           {/* Totals Summary Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#141918] border-2 border-teal-600 dark:border-teal-400 shadow-xs">
             <div>
-              <span className="block text-xs font-extrabold text-[#6B625C] dark:text-[#A89E96]">
+              <span className="block text-xs font-extrabold text-[#4A433E] dark:text-[#D0C7BF]">
                 إجمالي المبلغ معك
               </span>
               <strong className="text-xl font-extrabold font-mono-tabular text-[#1E1A18] dark:text-[#F5F2F0]">
@@ -486,7 +503,7 @@ export function SettlementView({
               </strong>
             </div>
             <div>
-              <span className="block text-xs font-extrabold text-[#6B625C] dark:text-[#A89E96]">
+              <span className="block text-xs font-extrabold text-[#4A433E] dark:text-[#D0C7BF]">
                 إجمالي المصروف اليوم
               </span>
               <strong className="text-xl font-extrabold font-mono-tabular text-amber-700 dark:text-amber-400">
@@ -494,7 +511,7 @@ export function SettlementView({
               </strong>
             </div>
             <div>
-              <span className="block text-xs font-extrabold text-[#6B625C] dark:text-[#A89E96]">
+              <span className="block text-xs font-extrabold text-[#4A433E] dark:text-[#D0C7BF]">
                 المتبقي معك
               </span>
               <strong
@@ -535,7 +552,7 @@ export function SettlementView({
           <h2 className="text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]">
             التسويات المسجلة
           </h2>
-          <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+          <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF]">
             آخر 10 تسويات محفوظة في Google Sheets
             {queuedRows.length ? ` · ${queuedRows.length} بانتظار المزامنة` : ''}
           </p>
@@ -544,7 +561,7 @@ export function SettlementView({
         <div className="overflow-x-auto border border-[#E5DDD5] dark:border-[#2C2428] rounded-xl">
           <table className="w-full text-start border-collapse text-xs sm:text-sm">
             <thead>
-              <tr className="bg-[#FAF8F5] dark:bg-[#1E191B] border-b border-[#E5DDD5] dark:border-[#2C2428] text-[11px] font-bold text-[#5E554F] dark:text-[#A89E96]">
+              <tr className="bg-[#FAF8F5] dark:bg-[#1E191B] border-b border-[#E5DDD5] dark:border-[#2C2428] text-xs font-bold text-[#3E3834] dark:text-[#D0C7BF]">
                 <th className="py-3 px-3.5 text-start">التاريخ</th>
                 <th className="py-3 px-3.5 text-start">المندوب</th>
                 <th className="py-3 px-3.5 text-end">إجمالي المبلغ</th>
@@ -556,7 +573,7 @@ export function SettlementView({
             <tbody className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
               {allSettlements.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-xs text-[#6B625C]">
+                  <td colSpan={6} className="py-8 text-center text-xs text-[#4A433E]">
                     لا توجد تسويات مسجلة بعد.
                   </td>
                 </tr>
@@ -564,7 +581,7 @@ export function SettlementView({
                 allSettlements.map((s) => (
                   <tr key={s.id} className="hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B]/60">
                     <td className="py-3 px-3.5 font-mono-tabular whitespace-nowrap">
-                      {s.date}
+                      {formatDateDMY(s.date)}
                     </td>
                     <td className="py-3 px-3.5 font-semibold whitespace-nowrap">
                       {s.repName}
@@ -581,30 +598,32 @@ export function SettlementView({
                     <td className="py-3 px-3.5 text-end whitespace-nowrap">
                       {s.localQueueItem ? (
                         <div className="inline-flex items-center gap-1.5">
-                          <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                            {s.localQueueItem.status === 'failed'
-                              ? 'تعذرت المزامنة'
-                              : 'بانتظار المزامنة'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => onRetryQueue(s.localQueueItem!.requestId)}
-                            className="px-2 py-1 text-[11px] font-bold bg-neutral-200 dark:bg-neutral-800 rounded"
-                          >
-                            إعادة
-                          </button>
+                          <SaveStatusBadge
+                            status={
+                              s.localQueueItem.status === 'failed'
+                                ? 'failed'
+                                : s.localQueueItem.status === 'saving'
+                                  ? 'saving'
+                                  : 'queued'
+                            }
+                            error={s.localQueueItem.error}
+                            onRetry={
+                              s.localQueueItem.status === 'failed'
+                                ? () => onRetryQueue(s.localQueueItem!.requestId)
+                                : undefined
+                            }
+                            compact
+                          />
                           <button
                             type="button"
                             onClick={() => onRemoveQueue(s.localQueueItem!.requestId)}
-                            className="px-2 py-1 text-[11px] font-bold text-red-600"
+                            className="px-2 py-1 text-xs font-bold text-red-600"
                           >
                             إلغاء
                           </button>
                         </div>
                       ) : (
-                        <span className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
-                          محفوظة في الشيت
-                        </span>
+                        <SaveStatusBadge status="saved" savedAt={s.createdAt} compact />
                       )}
                     </td>
                   </tr>

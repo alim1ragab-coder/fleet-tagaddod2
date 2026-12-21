@@ -10,6 +10,10 @@ import {
   LayoutGrid,
   Loader2,
   LogIn,
+  Moon,
+  RefreshCw,
+  Sun,
+  User,
   Wifi,
   WifiOff,
   X,
@@ -23,6 +27,7 @@ import {
   UpdateDownloadModal,
 } from './components/AuthAndProfileViews';
 import {BasculeTollsView} from './components/BasculeTollsView';
+import {ConfirmModal, ConfirmModalConfig} from './components/ConfirmModal';
 import {DailyClosingView} from './components/DailyClosingView';
 import {DispatchView} from './components/DispatchView';
 import {
@@ -75,8 +80,14 @@ import {
   SafeMergeDiff,
   SheetsBackupPayload,
 } from './utils/backupRestore';
+import {
+  buildCanonicalPlaceList,
+  normalizeArabicText,
+  resolveCanonicalPlace,
+} from './utils/arabicNormalize';
 import {exportExtraDaysExcelReport, exportTripsExcelReport} from './utils/excelExport';
 import {describeQueuedMutation} from './utils/queueDescribe';
+import {rankFieldSuggestions, recordFieldSuggestion} from './utils/suggestionStore';
 import {
   APP_CONFIG,
   apiGet,
@@ -165,13 +176,13 @@ function loadMutationQueue(): QueuedMutation[] {
   try {
     const saved = JSON.parse(localStorage.getItem(APP_CONFIG.queueKey) || '[]');
     if (!Array.isArray(saved)) return [];
-    return saved.filter(
-      (item) =>
-        !(
-          (item.action === 'review_records' && item.payload?.type === 'trip') ||
-          (item.action === 'add_trip' && item.status === 'failed')
-        )
-    );
+    return saved
+      .filter(
+        (item) => !(item.action === 'review_records' && item.payload?.type === 'trip')
+      )
+      .map((item) =>
+        item && item.status === 'saving' ? {...item, status: 'queued' as const} : item
+      );
   } catch {
     return [];
   }
@@ -263,8 +274,40 @@ function AppContent() {
   const [view, setView] = useState<'app' | 'auth' | 'profile'>(initialNav.view);
   const [activeTab, setActiveTab] = useState<TabId>(initialNav.activeTab);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [headerHidden, setHeaderHidden] = useState(false);
+  const lastScrollYRef = useRef(0);
   const [recordsSubView, setRecordsSubView] = useState<RecordsSubView>(initialNav.recordsSubView);
   const [online, setOnline] = useState<boolean>(navigator.onLine);
+
+  useEffect(() => {
+    setHeaderHidden(false);
+    lastScrollYRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
+  }, [view, activeTab, recordsSubView]);
+
+  useEffect(() => {
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        const y = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
+        const delta = y - lastScrollYRef.current;
+        if (y <= 16 || moreSheetOpen) {
+          setHeaderHidden(false);
+        } else if (delta > 6 && y > 56) {
+          setHeaderHidden(true);
+        } else if (delta < -6) {
+          setHeaderHidden(false);
+        }
+        if (Math.abs(delta) >= 6 || y <= 16) {
+          lastScrollYRef.current = y;
+        }
+        ticking = false;
+      });
+    };
+    window.addEventListener('scroll', onScroll, {passive: true});
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [moreSheetOpen]);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [extraCurrentPage, setExtraCurrentPage] = useState(1);
@@ -299,6 +342,8 @@ function AppContent() {
   const inFlightPullRef = useRef<Promise<boolean> | null>(null);
 
   const [updateState, setUpdateState] = useState<InAppUpdateState | null>(null);
+  const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
+  const [sharedClientVersion, setSharedClientVersion] = useState(0);
   const pendingApkRef = useRef<{url: string; version: string} | null>(null);
   const [dismissedOfflineSig, setDismissedOfflineSig] = useState('');
   const [dismissedTripReminderKey, setDismissedTripReminderKey] = useState('');
@@ -758,11 +803,13 @@ function AppContent() {
         );
         if (!item) break;
 
-        setMutationQueue((prev) =>
-          prev.map((q) =>
-            q.requestId === item.requestId ? {...q, hasAttempted: true} : q
-          )
+        const savingQueue = queueRef.current.map((q) =>
+          q.requestId === item.requestId
+            ? {...q, status: 'saving' as const, hasAttempted: true, error: ''}
+            : q
         );
+        queueRef.current = savingQueue;
+        setMutationQueue(savingQueue);
 
         const taskId = startSheetTask(
           'write',
@@ -884,14 +931,6 @@ function AppContent() {
               /تعذر تأكيد|انتهت مهلة|انقطع الإنترنت|تعذر الاتصال|لم يصل تأكيد|راجع السجل|راجع سجل|failed to fetch|network|abort|timeout|load failed/i.test(
                 msg
               ));
-          if (item.action === 'add_trip' && !isTransient) {
-            const afterDrop = queueRef.current.filter((q) => q.requestId !== item.requestId);
-            queueRef.current = afterDrop;
-            setMutationQueue(afterDrop);
-            await pullState(false);
-            showToast(`لم يتم تسجيل الرحلة: ${msg}`, 'error', 8000);
-            continue;
-          }
           const afterFail = queueRef.current.map((q) =>
             q.requestId === item.requestId
               ? {...q, status: isTransient ? ('queued' as const) : ('failed' as const), error: msg}
@@ -1095,7 +1134,8 @@ function AppContent() {
       return currentUserQueue
         .filter(
           (item) =>
-            item.action === action && (item.status === 'queued' || item.status === 'failed')
+            item.action === action &&
+            (item.status === 'queued' || item.status === 'saving' || item.status === 'failed')
         )
         .map((item) => {
           const payload = item.payload || {};
@@ -1144,7 +1184,7 @@ function AppContent() {
       .filter(
         (item) =>
           item.action === 'add_close_day' &&
-          (item.status === 'queued' || item.status === 'failed')
+          (item.status === 'queued' || item.status === 'saving' || item.status === 'failed')
       )
       .map((item) => {
         const payload = item.payload || {};
@@ -1176,28 +1216,52 @@ function AppContent() {
       currentUserQueue.filter(
         (item) =>
           item.action === 'add_settlement' &&
-          (item.status === 'queued' || item.status === 'failed')
+          (item.status === 'queued' || item.status === 'saving' || item.status === 'failed')
       ),
     [currentUserQueue]
   );
 
+  const handleAddSharedClient = useCallback((rawName: string) => {
+    const clean = String(rawName || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return;
+    recordFieldSuggestion('shared:client', clean);
+    setState((prev) => {
+      const norm = normalizeArabicText(clean);
+      if (prev.savedClients.some((c) => normalizeArabicText(c) === norm)) return prev;
+      return {...prev, savedClients: [...prev.savedClients, clean]};
+    });
+    setSharedClientVersion((v) => v + 1);
+  }, []);
+
   const allSavedPlaces = useMemo(() => {
-    const s = new Set([
+    const canonical = buildCanonicalPlaceList([
       ...state.savedPlaces,
-      ...queuedTrips.map((t) => t.place.trim()),
-      ...queuedLocations.map((l) => l.place.trim()),
+      ...state.trips.map((t) => t.place),
+      ...state.clientLocations.map((l) => l.place),
+      ...queuedTrips.map((t) => t.place),
+      ...queuedLocations.map((l) => l.place),
     ]);
-    return [...s].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ar'));
-  }, [state.savedPlaces, queuedTrips, queuedLocations]);
+    return canonical.sort((a, b) => a.localeCompare(b, 'ar'));
+  }, [state.savedPlaces, state.trips, state.clientLocations, queuedTrips, queuedLocations]);
 
   const allSavedClients = useMemo(() => {
-    const s = new Set([
+    const locallyAdded = rankFieldSuggestions('shared:client', []).map((item) => item.label);
+    const seen = new Map<string, string>();
+    for (const raw of [
       ...state.savedClients,
-      ...queuedTrips.map((t) => t.client.trim()),
-      ...queuedLocations.map((l) => l.clientName.trim()),
-    ]);
-    return [...s].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ar'));
-  }, [state.savedClients, queuedTrips, queuedLocations]);
+      ...locallyAdded,
+      ...queuedTrips.map((t) => t.client),
+      ...queuedLocations.map((l) => l.clientName),
+    ]) {
+      const clean = String(raw || '').replace(/\s+/g, ' ').trim();
+      if (!clean) continue;
+      const norm = normalizeArabicText(clean);
+      if (norm && !seen.has(norm)) {
+        seen.set(norm, clean);
+      }
+    }
+    return [...seen.values()].sort((a, b) => a.localeCompare(b, 'ar'));
+  }, [state.savedClients, queuedTrips, queuedLocations, sharedClientVersion]);
 
   // Keep duplicate historical entries so SmartSuggestionInput ranks most frequent choices first
   const weightedClientSuggestions = useMemo(
@@ -1226,10 +1290,10 @@ function AppContent() {
     () =>
       [
         ...allSavedPlaces,
-        ...state.trips.map((t) => (t.place || '').trim()),
-        ...queuedTrips.map((t) => (t.place || '').trim()),
-        ...state.clientLocations.map((l) => (l.place || '').trim()),
-        ...queuedLocations.map((l) => (l.place || '').trim()),
+        ...state.trips.map((t) => resolveCanonicalPlace(t.place)),
+        ...queuedTrips.map((t) => resolveCanonicalPlace(t.place)),
+        ...state.clientLocations.map((l) => resolveCanonicalPlace(l.place)),
+        ...queuedLocations.map((l) => resolveCanonicalPlace(l.place)),
       ].filter(Boolean),
     [allSavedPlaces, state.trips, queuedTrips, state.clientLocations, queuedLocations]
   );
@@ -2181,56 +2245,68 @@ function AppContent() {
     label: string;
     icon: React.ReactNode;
     badge?: number;
-  }[] = [
-    {id: 'homeTab', label: 'الرئيسية', icon: <TankerTruckIcon className="w-5 h-5" />},
-    {id: 'analysisTab', label: 'التحليل', icon: <OilBeakerIcon className="w-5 h-5" />},
-    {id: 'dailyClosingTab', label: 'تقفيل اليوم', icon: <DailyClosingIcon className="w-5 h-5" />},
-    {id: 'basculeTollsTab', label: 'البسكول', icon: <BasculeTollIcon className="w-5 h-5" />},
-    {
-      id: 'more',
-      label: 'المزيد',
-      icon: <LayoutGrid className="w-5 h-5" />,
-      badge: isAdmin ? state.pendingExtraCount : 0,
-    },
-  ];
+  }[] = isAdmin
+    ? [
+        {id: 'homeTab', label: 'الرئيسية', icon: <TankerTruckIcon className="w-5 h-5 shrink-0" />},
+        {id: 'adminTab', label: 'الإدارة', icon: <FleetAdminIcon className="w-5 h-5 shrink-0" />},
+        {
+          id: 'recordsTab',
+          label: 'السجلات',
+          icon: <RecordsLedgerIcon className="w-5 h-5 shrink-0" />,
+          badge: state.pendingExtraCount,
+        },
+        {id: 'dispatchTab', label: 'تحرك', icon: <DispatchSendIcon className="w-5 h-5 shrink-0" />},
+        {
+          id: 'more',
+          label: 'المزيد',
+          icon: <LayoutGrid className="w-5 h-5 shrink-0" />,
+        },
+      ]
+    : [
+        {id: 'homeTab', label: 'الرئيسية', icon: <TankerTruckIcon className="w-5 h-5 shrink-0" />},
+        {id: 'analysisTab', label: 'التحليل', icon: <OilBeakerIcon className="w-5 h-5 shrink-0" />},
+        {id: 'dailyClosingTab', label: 'التقفيل', icon: <DailyClosingIcon className="w-5 h-5 shrink-0" />},
+        {
+          id: 'recordsTab',
+          label: 'السجلات',
+          icon: <RecordsLedgerIcon className="w-5 h-5 shrink-0" />,
+        },
+        {
+          id: 'more',
+          label: 'المزيد',
+          icon: <LayoutGrid className="w-5 h-5 shrink-0" />,
+        },
+      ];
+
+  const primaryBottomTabIds = mobileBottomTabs
+    .filter((t) => t.id !== 'more')
+    .map((t) => t.id);
 
   const moreDrawerItems = navItems.filter(
     (item) =>
-      [
-        'recordsTab',
-        'newTripTab',
-        'extraDayTab',
-        'locationsTab',
-        'settlementTab',
-        'dispatchTab',
-        'adminTab',
-      ].includes(item.id) &&
+      !primaryBottomTabIds.includes(item.id) &&
       (!item.adminOnly || isAdmin)
   );
-  const showMobileBottomNav = view === 'app' && activeTab !== 'homeTab';
+  const showMobileBottomNav = view !== 'auth';
   const isMoreTabActive =
     moreSheetOpen ||
-    (view === 'app' &&
-      [
-        'recordsTab',
-        'newTripTab',
-        'extraDayTab',
-        'locationsTab',
-        'settlementTab',
-        'dispatchTab',
-        'adminTab',
-      ].includes(activeTab));
+    (view === 'app' && moreDrawerItems.some((item) => item.id === activeTab));
 
   const todayStr = getTodayDateString();
   const todayTripsCount =
     state.trips.filter((t) => t.date === todayStr).length +
     queuedTrips.filter((t) => t.date === todayStr).length;
   const todayClosingsCount = dailyClosings.filter((d) => d.date === todayStr).length;
-  const queuedPendingCount = currentUserQueue.filter((q) => q.status === 'queued').length;
+  const queuedPendingCount = currentUserQueue.filter(
+    (q) => q.status === 'queued' || q.status === 'saving'
+  ).length;
   const queuedFailedCount = currentUserQueue.filter((q) => q.status === 'failed').length;
 
   const offlinePendingItems = useMemo(
-    () => currentUserQueue.filter((q) => q.status === 'queued' || q.status === 'failed'),
+    () =>
+      currentUserQueue.filter(
+        (q) => q.status === 'queued' || q.status === 'saving' || q.status === 'failed'
+      ),
     [currentUserQueue]
   );
   const describedOfflineItems = useMemo(
@@ -2369,7 +2445,7 @@ function AppContent() {
   return (
     <div className="min-h-screen flex bg-[#F4F5F8] dark:bg-[#0D0A0B] text-[#1E1A18] dark:text-[#F5F2F0]">
       {/* Executive Dark Fleet Command Sidebar */}
-      <aside className="hidden lg:flex w-68 shrink-0 flex-col justify-between border-e border-[#321720] bg-gradient-to-b from-[#230B13] via-[#1B0910] to-[#13070B] text-white sticky top-0 h-screen p-4">
+      <aside className="hidden lg:flex w-72 shrink-0 flex-col justify-between border-e border-[#321720] bg-gradient-to-b from-[#230B13] via-[#1B0910] to-[#13070B] text-white sticky top-0 h-screen p-4 overflow-y-auto">
         <div className="space-y-5">
           {/* Brand Header */}
           <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-white/5 border border-white/10">
@@ -2380,10 +2456,10 @@ function AppContent() {
               className="w-13 h-10 rounded-xl object-contain bg-white p-0.5 border border-amber-400/40 shrink-0"
             />
             <div className="min-w-0">
-              <strong className="block text-base font-extrabold text-white truncate">
+              <strong className="block text-base font-extrabold text-white leading-snug">
                 مشغلي الحركة
               </strong>
-              <span className="block text-[11px] font-semibold text-amber-300 truncate">
+              <span className="block text-xs font-semibold text-amber-300 leading-snug">
                 TAGADDOD · رجالة الدلتا
               </span>
             </div>
@@ -2391,10 +2467,10 @@ function AppContent() {
 
           {/* Connection Status */}
           <div
-            className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+            className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
               online
-                ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
-                : 'bg-red-500/15 border-red-400/30 text-red-300'
+                ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                : 'bg-red-500/15 border-red-400/35 text-red-200'
             }`}
           >
             {online ? <Wifi className="w-4 h-4 shrink-0" /> : <WifiOff className="w-4 h-4 shrink-0" />}
@@ -2402,11 +2478,11 @@ function AppContent() {
           </div>
 
           {/* Navigation Links */}
-          <div className="space-y-1.5">
-            <span className="block px-3 text-[10px] font-bold uppercase tracking-wider text-white/45">
+          <div className="space-y-2">
+            <span className="block px-3 text-xs font-bold text-white/80">
               عمليات المندوب والأسطول
             </span>
-            <nav className="space-y-1">
+            <nav className="space-y-1.5">
               {navItems
                 .filter((item) => !item.adminOnly || isAdmin)
                 .map((item) => {
@@ -2416,20 +2492,20 @@ function AppContent() {
                       key={item.id}
                       type="button"
                       onClick={() => handleOpenTab(item.id)}
-                      className={`w-full px-3 py-2.5 text-xs sm:text-sm font-bold rounded-xl flex items-center justify-between gap-2 transition-all ${
+                      className={`w-full px-3.5 py-2.5 min-h-[44px] text-sm font-bold rounded-xl flex items-center justify-between gap-2 transition-all ${
                         active
-                          ? 'bg-gradient-to-l from-[#6b102e] to-[#8f1840] text-white shadow-md ring-1 ring-amber-400/30'
-                          : 'text-white/75 hover:text-white hover:bg-white/8'
+                          ? 'bg-gradient-to-l from-[#6b102e] to-[#8f1840] text-white shadow-md ring-1 ring-amber-400/40'
+                          : 'text-white/90 hover:text-white hover:bg-white/10'
                       }`}
                     >
-                      <span className="inline-flex items-center gap-2.5 truncate">
-                        <span className={active ? 'text-amber-300' : 'text-white/60'}>
+                      <span className="inline-flex items-center gap-2.5 min-w-0">
+                        <span className={active ? 'text-amber-300 shrink-0' : 'text-white/85 shrink-0'}>
                           {item.icon}
                         </span>
-                        <span className="truncate">{item.label}</span>
+                        <span className="text-start leading-snug">{item.label}</span>
                       </span>
                       {item.badge && item.badge > 0 ? (
-                        <span className="px-1.5 py-0.5 text-[10px] font-mono-tabular bg-red-500 text-white rounded-md">
+                        <span className="px-2 py-0.5 text-xs font-extrabold font-mono-tabular bg-red-600 text-white rounded-md shrink-0">
                           {item.badge > 99 ? '99+' : item.badge}
                         </span>
                       ) : null}
@@ -2441,62 +2517,62 @@ function AppContent() {
         </div>
 
         {/* Sidebar Footer: Theme + Update + Account */}
-        <div className="space-y-3 pt-4 border-t border-white/10">
-          <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-3 pt-4 border-t border-white/15">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-              className="px-2.5 py-2.5 text-xs font-extrabold border border-amber-400/35 bg-white/10 hover:bg-white/15 text-white rounded-xl flex flex-col items-center justify-center gap-1 transition-colors"
+              className="px-2.5 py-2.5 min-h-[44px] text-xs font-extrabold border border-amber-400/40 bg-white/10 hover:bg-white/15 text-white rounded-xl flex flex-col items-center justify-center gap-1.5 transition-colors"
             >
               {themeMode === 'dark' ? (
                 <HeaderSunBadgeIcon className="w-6 h-6" />
               ) : (
                 <HeaderMoonBadgeIcon className="w-6 h-6" />
               )}
-              <span className="text-[11px]">
-                {themeMode === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'}
+              <span className="text-xs text-center leading-snug">
+                {themeMode === 'dark' ? 'النهاري' : 'الليلي'}
               </span>
             </button>
             <button
               type="button"
               onClick={() => checkForUpdate(true)}
-              className="px-2.5 py-2.5 text-xs font-extrabold border border-white/15 bg-white/5 hover:bg-white/10 text-white rounded-xl flex flex-col items-center justify-center gap-1 transition-colors"
+              className="px-2.5 py-2.5 min-h-[44px] text-xs font-extrabold border border-white/20 bg-white/10 hover:bg-white/15 text-white rounded-xl flex flex-col items-center justify-center gap-1.5 transition-colors"
             >
               <HeaderUpdateBadgeIcon className="w-6 h-6" />
-              <span className="text-[11px] text-center leading-tight">البحث عن تحديثات</span>
+              <span className="text-xs text-center leading-snug">تحديثات</span>
             </button>
           </div>
 
           {state.user ? (
-            <div className="p-3 rounded-2xl bg-white/6 border border-white/10 space-y-2.5">
+            <div className="p-3 rounded-2xl bg-white/8 border border-white/15 space-y-2.5">
               <div className="flex items-center gap-2.5">
                 {state.user.avatar ? (
                   <img
                     src={state.user.avatar}
                     alt={state.user.name}
-                    className="w-9 h-9 rounded-full object-cover border border-amber-400/50 shrink-0"
+                    className="w-10 h-10 rounded-full object-cover border border-amber-400/50 shrink-0"
                   />
                 ) : (
-                  <div className="w-9 h-9 rounded-full bg-amber-400 text-[#1E1A18] text-xs font-extrabold flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-full bg-amber-400 text-[#1E1A18] text-xs font-extrabold flex items-center justify-center shrink-0">
                     {state.user.name.slice(0, 2)}
                   </div>
                 )}
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-white truncate">{state.user.name}</p>
-                  <p className="text-[11px] text-white/65 font-mono-tabular truncate">
+                  <p className="text-sm font-bold text-white leading-snug break-words">{state.user.name}</p>
+                  <p className="text-xs text-white/85 font-mono-tabular leading-snug">
                     {state.user.phone} · {isAdmin ? 'مشرف' : 'مندوب'}
                   </p>
                 </div>
               </div>
               <div
-                className={`grid gap-1.5 ${
+                className={`grid gap-2 ${
                   view === 'app' && activeTab === 'homeTab' ? 'grid-cols-2' : 'grid-cols-1'
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => setView('profile')}
-                  className="py-1.5 text-[11px] font-bold border border-white/20 hover:bg-white/10 text-white rounded-lg"
+                  className="py-2 min-h-[44px] text-xs font-extrabold border border-white/25 hover:bg-white/15 text-white rounded-xl"
                 >
                   حسابي
                 </button>
@@ -2515,7 +2591,7 @@ function AppContent() {
                       setRecordsSubView('home');
                       showToast('تم تسجيل الخروج.', 'success');
                     }}
-                    className="py-1.5 text-[11px] font-bold text-red-200 bg-red-500/20 hover:bg-red-500/30 rounded-lg"
+                    className="py-2 min-h-[44px] text-xs font-extrabold text-red-100 bg-red-600/35 hover:bg-red-600/50 border border-red-400/40 rounded-xl"
                   >
                     خروج
                   </button>
@@ -2526,7 +2602,7 @@ function AppContent() {
             <button
               type="button"
               onClick={() => setView('auth')}
-              className="w-full py-2.5 text-xs font-extrabold text-[#1E1A18] bg-gradient-to-l from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 rounded-xl inline-flex items-center justify-center gap-1.5 shadow-sm"
+              className="w-full py-2.5 min-h-[44px] text-sm font-extrabold text-[#1E1A18] bg-gradient-to-l from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 rounded-xl inline-flex items-center justify-center gap-2 shadow-sm"
             >
               <LogIn className="w-4 h-4" />
               <span>تسجيل دخول المندوب</span>
@@ -2538,162 +2614,77 @@ function AppContent() {
       {/* Main Content Shell */}
       <div
         className={`flex-1 min-w-0 flex flex-col ${
-          !showMobileBottomNav ? 'pb-6 lg:pb-8' : 'pb-24 lg:pb-8'
+          !showMobileBottomNav ? 'pb-6 lg:pb-8' : 'pb-28 lg:pb-8'
         }`}
       >
-        {/* Compact Top Bar with Enlarged Colorful Tile Icons */}
-        <header className="min-h-[68px] sm:min-h-[72px] px-3 sm:px-7 py-2 lg:py-0 bg-white/95 dark:bg-[#141012]/95 backdrop-blur-xs border-b border-[#E5DDD5] dark:border-[#2C2428] sticky top-0 z-30 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-1.5 lg:gap-2">
-          <div className="w-full flex items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="min-w-0 flex flex-col justify-center gap-0.5">
-                <span className="text-sm sm:text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate leading-tight">
-                  {view === 'auth'
-                    ? 'بوابة دخول المناديب'
-                    : view === 'profile'
-                      ? 'بيانات الحساب'
-                      : navItems.find((n) => n.id === activeTab)?.label || 'مشغلي الحركة'}
-                </span>
-                <div className="hidden lg:flex items-center gap-2 text-[11px] font-bold leading-none min-w-0">
-                  <span
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md shrink-0 ${
-                      online
-                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                        : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
-                    }`}
-                  >
-                    {online ? (
-                      <Wifi className="w-3 h-3 shrink-0" />
-                    ) : (
-                      <WifiOff className="w-3 h-3 shrink-0" />
-                    )}
-                    <span>{online ? 'متصل' : 'أوفلاين'}</span>
-                  </span>
-                  <span className="text-[#5E554F] dark:text-[#A89E96] font-mono-tabular whitespace-nowrap">
-                    آخر تحديث: {recordsLastUpdate || 'لم يتزامن بعد'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Slim Single-Row Header v3: max 52px + notch safe area, zero hidden menus */}
+        <header
+          dir="rtl"
+          className={`sticky top-0 z-[35] pt-safe bg-white/95 dark:bg-[#141012]/95 backdrop-blur-xs border-b border-[#E5DDD5] dark:border-[#2C2428] transition-transform duration-200 ease-out will-change-transform ${
+            headerHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
+          }`}
+        >
+          <div className="h-[52px] px-2.5 sm:px-5 flex items-center justify-between gap-2 min-w-0">
             <button
               type="button"
-              onClick={() => checkForUpdate(true)}
-              className="lg:hidden min-h-[52px] min-w-[60px] px-2 py-1 rounded-2xl border-2 border-[#6EE7B7] dark:border-emerald-700/80 bg-gradient-to-br from-[#ECFDF5] via-[#F7FEFA] to-[#D1FAE5] dark:from-[#0E241A] dark:to-[#132E21] text-emerald-950 dark:text-emerald-200 flex flex-col items-center justify-center gap-0.5 shadow-xs active:scale-95 transition-transform"
-              aria-label="البحث عن تحديثات"
+              onClick={() => handleOpenTab('homeTab')}
+              className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-gradient-to-l from-[#6b102e] to-[#881337] hover:from-[#5a0c26] hover:to-[#781031] text-white border border-amber-300/45 shadow-xs active:scale-95 inline-flex items-center gap-1.5 shrink-0 transition-all"
             >
-              <HeaderUpdateBadgeIcon className="w-6 h-6 shrink-0" />
-              <span className="text-[9.5px] font-extrabold leading-[1.1] text-center whitespace-nowrap">
-                البحث عن
-                <br />
-                تحديثات
+              <ArrowRight className="w-5 h-5 text-amber-300 shrink-0" />
+              <span className="text-xs sm:text-sm font-extrabold leading-none whitespace-nowrap">
+                الصفحة الرئيسية
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-              className="lg:hidden min-h-[52px] min-w-[54px] px-2 py-1 rounded-2xl border-2 border-[#E5A7BA] dark:border-[#772641] bg-gradient-to-br from-[#FFF4F6] via-[#FFFAFB] to-[#FCE2EA] dark:from-[#28111A] dark:to-[#311420] text-[#690D28] dark:text-amber-200 flex flex-col items-center justify-center gap-0.5 shadow-xs active:scale-95 transition-transform"
-              aria-label="تبديل الوضع الليلي والنهاري"
-            >
-              {themeMode === 'dark' ? (
-                <HeaderSunBadgeIcon className="w-6 h-6 shrink-0" />
-              ) : (
-                <HeaderMoonBadgeIcon className="w-6 h-6 shrink-0" />
-              )}
-              <span className="text-[10px] font-extrabold leading-none whitespace-nowrap">
-                {themeMode === 'dark' ? 'نهاري' : 'ليلي'}
-              </span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => checkForUpdate(true)}
+                aria-label="تحديث"
+                title="تحديث"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border border-[#6EE7B7] dark:border-emerald-700/80 bg-gradient-to-br from-[#ECFDF5] to-[#D1FAE5] dark:from-[#0E241A] dark:to-[#132E21] inline-flex items-center justify-center shadow-2xs active:scale-95 transition-transform"
+              >
+                <HeaderUpdateBadgeIcon className="w-6 h-6 shrink-0" />
+              </button>
 
-            {state.user ? (
-              <div className="flex items-center gap-1.5 lg:hidden">
+              <button
+                type="button"
+                onClick={() => setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+                aria-label={themeMode === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'}
+                title={themeMode === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'}
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border border-[#E5A7BA] dark:border-[#772641] bg-gradient-to-br from-[#FFF4F6] to-[#FCE2EA] dark:from-[#28111A] dark:to-[#311420] inline-flex items-center justify-center shadow-2xs active:scale-95 transition-transform"
+              >
+                {themeMode === 'dark' ? (
+                  <HeaderSunBadgeIcon className="w-6 h-6 shrink-0" />
+                ) : (
+                  <HeaderMoonBadgeIcon className="w-6 h-6 shrink-0" />
+                )}
+              </button>
+
+              {state.user ? (
                 <button
                   type="button"
                   onClick={() => setView('profile')}
-                  className="min-h-[52px] min-w-[54px] px-2 py-1 rounded-2xl border-2 border-[#8EC0FA] dark:border-sky-800/80 bg-gradient-to-br from-[#F0F7FF] via-[#F7FBFF] to-[#DBEAFE] dark:from-[#0F1C2E] dark:to-[#132640] text-[#123D77] dark:text-sky-200 flex flex-col items-center justify-center gap-0.5 shadow-xs active:scale-95 transition-transform"
                   aria-label="حسابي"
+                  title="حسابي"
+                  className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border border-[#8EC0FA] dark:border-sky-800/80 bg-gradient-to-br from-[#F0F7FF] to-[#DBEAFE] dark:from-[#0F1C2E] dark:to-[#132640] inline-flex items-center justify-center shadow-2xs active:scale-95 transition-transform"
                 >
                   <HeaderProfileBadgeIcon className="w-6 h-6 shrink-0" />
-                  <span className="text-[10px] font-extrabold leading-none whitespace-nowrap">
-                    حسابي
-                  </span>
                 </button>
-                {view === 'app' && activeTab === 'homeTab' && (
+              ) : (
+                view !== 'auth' && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (navigator.onLine && sessionToken()) {
-                        apiPost('logout', {}, sessionToken()).catch(() => {});
-                      }
-                      localStorage.removeItem(APP_CONFIG.sessionKey);
-                      localStorage.removeItem(NAV_STATE_STORAGE_KEY);
-                      setState((prev) => ({...prev, user: null, accounts: [], trips: []}));
-                      setView('app');
-                      setActiveTab('homeTab');
-                      setRecordsSubView('home');
-                      showToast('تم تسجيل الخروج.', 'success');
-                    }}
-                    className="min-h-[52px] min-w-[54px] px-2 py-1 rounded-2xl border-2 border-[#FDA4AF] dark:border-rose-800/80 bg-gradient-to-br from-[#FFF1F2] via-[#FFF8F9] to-[#FFE4E6] dark:from-[#291017] dark:to-[#34141F] text-red-900 dark:text-rose-200 flex flex-col items-center justify-center gap-0.5 shadow-xs active:scale-95 transition-transform"
-                    aria-label="تسجيل الخروج"
+                    onClick={() => setView('auth')}
+                    aria-label="تسجيل الدخول"
+                    title="تسجيل الدخول"
+                    className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border border-[#E5A7BA] dark:border-[#772641] bg-gradient-to-br from-[#6b102e] to-[#881337] text-white inline-flex items-center justify-center shadow-2xs active:scale-95 transition-transform"
                   >
-                    <HeaderLogoutBadgeIcon className="w-6 h-6 shrink-0" />
-                    <span className="text-[10px] font-extrabold leading-none whitespace-nowrap">
-                      خروج
-                    </span>
+                    <LogIn className="w-5 h-5 shrink-0" />
                   </button>
-                )}
-              </div>
-            ) : (
-              view !== 'auth' && (
-                <button
-                  type="button"
-                  onClick={() => setView('auth')}
-                  className="lg:hidden min-h-[48px] px-3.5 py-2 text-xs font-extrabold text-white bg-gradient-to-l from-[#6b102e] to-[#881337] rounded-2xl whitespace-nowrap shrink-0 shadow-xs"
-                >
-                  دخول
-                </button>
-              )
-            )}
-
-            <button
-              type="button"
-              onClick={() => checkForUpdate(true)}
-              className="hidden lg:inline-flex px-3.5 py-2 text-xs font-extrabold border-2 border-[#6EE7B7] dark:border-emerald-700 bg-gradient-to-br from-[#ECFDF5] to-[#D1FAE5] hover:opacity-90 dark:from-[#0E241A] dark:to-[#132E21] text-emerald-900 dark:text-emerald-200 rounded-xl items-center gap-2 whitespace-nowrap shrink-0 shadow-2xs"
-            >
-              <HeaderUpdateBadgeIcon className="w-5 h-5" />
-              <span>البحث عن تحديثات</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleOpenTab('analysisTab')}
-              className="hidden lg:inline-flex px-3.5 py-2 text-xs font-extrabold text-white bg-gradient-to-l from-[#6b102e] to-[#881337] hover:opacity-95 rounded-xl items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs"
-            >
-              <OilBeakerIcon className="w-4 h-4 text-amber-300" />
-              <span>تحليل عينة زيت</span>
-            </button>
-            </div>
-          </div>
-
-          <div className="flex lg:hidden w-full items-center justify-between gap-2 pt-1.5 border-t border-[#EFEAE3] dark:border-[#261F23] text-[11px] font-bold leading-none">
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md shrink-0 ${
-                online
-                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                  : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
-              }`}
-            >
-              {online ? (
-                <Wifi className="w-3 h-3 shrink-0" />
-              ) : (
-                <WifiOff className="w-3 h-3 shrink-0" />
+                )
               )}
-              <span>{online ? 'متصل' : 'أوفلاين'}</span>
-            </span>
-            <span className="text-[#5E554F] dark:text-[#A89E96] font-mono-tabular whitespace-nowrap">
-              آخر تحديث: {recordsLastUpdate || 'لم يتزامن بعد'}
-            </span>
+            </div>
           </div>
         </header>
 
@@ -2779,6 +2770,7 @@ function AppContent() {
                   onRemoveQueueItem={handleRemoveQueuedItem}
                   onOpenTab={handleOpenTab}
                   onOpenLogin={() => setView('auth')}
+                  lastUpdate={recordsLastUpdate}
                 />
               )}
 
@@ -2787,6 +2779,7 @@ function AppContent() {
                   <AnalysisView
                     repName={state.user.name || ''}
                     savedClients={weightedClientSuggestions}
+                    onAddClient={handleAddSharedClient}
                     hasSavedClientLocation={hasSavedClientLocation}
                     onRegisterClientLocation={handleRegisterCurrentClientLocation}
                     onToast={showToast}
@@ -3109,13 +3102,16 @@ function AppContent() {
                       return;
                     }
                     const verb = status === 'approved' ? 'قبول' : 'رفض';
-                    if (
-                      !confirm(
-                        `سيتم ${verb} ${ids.length} يوم إضافي معلّق دفعة واحدة. هل تريد المتابعة؟`
-                      )
-                    )
-                      return;
-                    enqueueMutation('review_records', {type: 'extra', ids, status});
+                    setConfirmModal({
+                      title: `تأكيد ${verb} الأيام الإضافية`,
+                      message: `هيتم ${verb} ${ids.length} يوم إضافي معلّق دفعة واحدة. متأكد؟`,
+                      confirmLabel: `تأكيد ال${verb}`,
+                      tone: status === 'approved' ? 'warning' : 'danger',
+                      onConfirm: () => {
+                        enqueueMutation('review_records', {type: 'extra', ids, status});
+                        setConfirmModal(null);
+                      },
+                    });
                   }}
                   onSingleReviewExtra={(id, status) => {
                     enqueueMutation('review_records', {
@@ -3286,7 +3282,7 @@ function AppContent() {
           )}
         </main>
 
-        <footer className="hidden lg:block text-center text-[11px] text-[#7A6F67] dark:text-[#8E837B] py-4">
+        <footer className="hidden lg:block text-center text-xs text-[#4F4742] dark:text-[#CBC3BC] py-4">
           TAGADDOD Fleet Operations · Structured by ALI RAGAB
         </footer>
       </div>
@@ -3294,37 +3290,38 @@ function AppContent() {
       {/* Mobile "المزيد" Bottom Sheet Drawer */}
       {showMobileBottomNav && moreSheetOpen && (
         <div
+          dir="rtl"
           className="lg:hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end"
           onClick={() => setMoreSheetOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="المزيد من الخدمات"
+            aria-label="المزيد من الأقسام"
             onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white dark:bg-[#161214] border-t-2 border-amber-400/60 rounded-t-3xl px-5 pt-3 pb-7 space-y-4 shadow-2xl max-h-[82vh] overflow-y-auto"
+            className="w-full bg-white dark:bg-[#161214] border-t-2 border-amber-400/70 rounded-t-3xl px-5 pt-3.5 pb-safe space-y-4 shadow-2xl max-h-[82vh] overflow-y-auto"
           >
-            <div className="w-12 h-1.5 rounded-full bg-[#D9D0C7] dark:bg-[#3A3035] mx-auto" />
+            <div className="w-12 h-1.5 rounded-full bg-[#C9C0B7] dark:bg-[#4A3F45] mx-auto" />
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] leading-snug">
                   المزيد من الأقسام
                 </h2>
-                <p className="text-xs text-[#6B625C] dark:text-[#A89E96]">
+                <p className="text-xs font-semibold text-[#4A433E] dark:text-[#D0C7BF] leading-snug">
                   اختر الصفحة المطلوبة للانتقال السريع
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setMoreSheetOpen(false)}
-                className="p-2 rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#E5DDD5] dark:border-[#2C2428] text-[#1E1A18] dark:text-[#F5F2F0]"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0] flex items-center justify-center shrink-0"
                 aria-label="إغلاق"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-2">
+            <div className="grid grid-cols-1 gap-2.5 pb-2">
               {moreDrawerItems.map((item) => {
                 const isSelected = view === 'app' && activeTab === item.id;
                 return (
@@ -3332,31 +3329,31 @@ function AppContent() {
                     key={item.id}
                     type="button"
                     onClick={() => handleOpenTab(item.id)}
-                    className={`w-full px-4 py-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-colors ${
+                    className={`w-full px-4 py-3 min-h-[54px] rounded-2xl border flex items-center justify-between gap-3 transition-colors ${
                       isSelected
-                        ? 'bg-[#FDF2F6] dark:bg-[#2C141E] border-[#6b102e]/40 text-[#6b102e] dark:text-amber-300 font-extrabold'
-                        : 'bg-[#FAF8F5] dark:bg-[#1E191B] border-[#E5DDD5] dark:border-[#2C2428] text-[#1E1A18] dark:text-[#F5F2F0] font-bold hover:border-[#6b102e]/30'
+                        ? 'bg-[#FDF2F6] dark:bg-[#2C141E] border-[#6b102e]/60 text-[#6b102e] dark:text-amber-300 font-extrabold'
+                        : 'bg-[#FAF8F5] dark:bg-[#1E191B] border-[#E5DDD5] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0] font-bold hover:border-[#6b102e]/40'
                     }`}
                   >
                     <span className="inline-flex items-center gap-3 min-w-0">
                       <span
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                           isSelected
                             ? 'bg-[#6b102e] text-amber-300'
-                            : 'bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#2C2428] text-[#6b102e] dark:text-amber-400'
+                            : 'bg-white dark:bg-[#161214] border border-[#E5DDD5] dark:border-[#3A3035] text-[#6b102e] dark:text-amber-400'
                         }`}
                       >
                         {item.icon}
                       </span>
-                      <span className="text-sm truncate">{item.label}</span>
+                      <span className="text-sm text-start leading-snug">{item.label}</span>
                     </span>
                     <span className="inline-flex items-center gap-2 shrink-0">
                       {item.badge && item.badge > 0 ? (
-                        <span className="px-2 py-0.5 text-xs font-extrabold font-mono-tabular bg-red-600 text-white rounded-full">
+                        <span className="px-2.5 py-0.5 text-xs font-extrabold font-mono-tabular bg-red-600 text-white rounded-full">
                           {item.badge > 99 ? '99+' : item.badge}
                         </span>
                       ) : null}
-                      <ChevronLeft className="w-4 h-4 opacity-60" />
+                      <ChevronLeft className="w-5 h-5" />
                     </span>
                   </button>
                 );
@@ -3366,14 +3363,15 @@ function AppContent() {
         </div>
       )}
 
-      {/* Distinct High-Contrast Mobile Bottom Navigation Bar (shown only inside a tab) */}
+      {/* Role-aware, High-Contrast Mobile Bottom Navigation Bar (visible on all screens) */}
       {showMobileBottomNav && (
         <nav
+          dir="rtl"
           aria-label="التنقل السريع"
           className={
             keyboardOpen
               ? 'hidden'
-              : 'lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-gradient-to-t from-[#3B0818] to-[#580C25] text-white/80 border-t-2 border-amber-400/50 shadow-[0_-6px_24px_rgba(35,11,19,0.28)] grid grid-cols-5 min-h-16 pt-1 pb-safe px-1'
+              : 'lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-gradient-to-t from-[#3B0818] to-[#580C25] text-white border-t-2 border-amber-400/60 shadow-[0_-8px_28px_rgba(35,11,19,0.34)] grid grid-cols-5 gap-1 min-h-[70px] pt-1.5 pb-safe px-1.5'
           }
         >
           {mobileBottomTabs.map((item) => {
@@ -3385,6 +3383,7 @@ function AppContent() {
               <button
                 key={item.id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => {
                   if (item.id === 'more') {
                     setMoreSheetOpen((prev) => !prev);
@@ -3392,18 +3391,18 @@ function AppContent() {
                     handleOpenTab(item.id);
                   }
                 }}
-                className={`relative flex flex-col items-center justify-center gap-0.5 my-1 rounded-xl transition-all ${
+                className={`relative flex flex-col items-center justify-center gap-1 min-h-[54px] px-0.5 py-1.5 rounded-2xl transition-all ${
                   active
-                    ? 'bg-white/15 text-amber-300 font-extrabold ring-1 ring-amber-400/40'
-                    : 'text-white/80 hover:text-white font-semibold'
+                    ? 'bg-white/20 text-amber-300 font-extrabold ring-1 ring-amber-300/60 shadow-inner'
+                    : 'text-white/90 hover:text-white hover:bg-white/10 font-bold'
                 }`}
               >
                 {item.icon}
-                <span className="text-[10px] tracking-tight truncate max-w-full px-1">
+                <span className="text-xs leading-none whitespace-nowrap">
                   {item.label}
                 </span>
                 {item.badge && item.badge > 0 ? (
-                  <span className="absolute top-0.5 start-1/2 translate-x-2 px-1 min-w-[16px] h-4 text-[9px] font-bold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center ring-1 ring-[#3B0818]">
+                  <span className="absolute top-1 end-1.5 px-1.5 min-w-[20px] h-5 text-xs font-extrabold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center ring-2 ring-[#3B0818]">
                     {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 ) : null}
@@ -3470,17 +3469,17 @@ function AppContent() {
                 ? 'bottom-5'
                 : keyboardOpen
                   ? 'bottom-14'
-                  : 'bottom-[74px]'
+                  : 'bottom-[90px]'
             } lg:bottom-5 left-1/2 -translate-x-1/2 z-[46] max-w-[92vw] pointer-events-none`}
           >
-            <div className="bg-[#230B13]/95 dark:bg-[#1E161A]/95 backdrop-blur-md text-white border border-amber-400/55 rounded-2xl px-3.5 py-2 shadow-[0_8px_24px_rgba(20,5,10,0.38)] flex items-center gap-2.5">
+            <div className="bg-[#230B13]/95 dark:bg-[#1E161A]/95 backdrop-blur-md text-white border border-amber-400/55 rounded-2xl px-4 py-2.5 shadow-[0_8px_24px_rgba(20,5,10,0.38)] flex items-center gap-2.5">
               <Loader2 className="w-4 h-4 text-amber-300 animate-spin shrink-0" />
               <div className="min-w-0 text-start">
-                <p className="text-[11.5px] sm:text-xs font-extrabold leading-tight truncate">
+                <p className="text-xs font-extrabold leading-snug truncate">
                   {primary}
                 </p>
                 {secondary && (
-                  <p className="text-[10px] font-bold text-amber-200/95 leading-tight mt-0.5 truncate">
+                  <p className="text-xs font-bold text-amber-200 leading-snug mt-0.5 truncate">
                     {secondary}
                   </p>
                 )}
@@ -3500,14 +3499,14 @@ function AppContent() {
             (online &&
               currentUserQueue.some((q) => q.status === 'queued' && !q.hasAttempted))
               ? !showMobileBottomNav
-                ? 'bottom-[74px] lg:bottom-[74px]'
+                ? 'bottom-[78px] lg:bottom-[78px]'
                 : keyboardOpen
-                  ? 'bottom-[116px] lg:bottom-[74px]'
-                  : 'bottom-[132px] lg:bottom-[74px]'
+                  ? 'bottom-[120px] lg:bottom-[78px]'
+                  : 'bottom-[156px] lg:bottom-[78px]'
               : !showMobileBottomNav
                 ? 'bottom-6 lg:bottom-6'
-                : 'bottom-20 lg:bottom-6'
-          } left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white shadow-lg max-w-[92vw] text-center transition-all ${
+                : 'bottom-[92px] lg:bottom-6'
+          } left-1/2 -translate-x-1/2 z-50 px-4 py-3 rounded-xl text-sm font-bold text-white shadow-lg max-w-[92vw] text-center leading-snug transition-all ${
             toast.kind === 'success'
               ? 'bg-emerald-700'
               : toast.kind === 'warning'
@@ -3526,6 +3525,11 @@ function AppContent() {
         onStartInstall={installInAppUpdate}
         onDownloadApkFallback={triggerApkDownload}
         onClose={() => setUpdateState(null)}
+      />
+
+      <ConfirmModal
+        config={confirmModal}
+        onClose={() => setConfirmModal(null)}
       />
     </div>
   );
