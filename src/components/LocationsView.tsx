@@ -14,7 +14,6 @@ import {
   checkGeolocationPermission,
   extractLatLngFromMapsUrl,
   getCurrentGpsCoordinates,
-  normalizePhone,
   reverseGeocodePlace,
 } from '../utils/sheetsApi';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
@@ -608,19 +607,21 @@ export function LocationsView({
               />
             </div>
 
-            <button
-              type="button"
-              onClick={handleCleanupDuplicates}
-              className="px-3.5 py-2 text-xs font-bold border-2 border-amber-500 dark:border-amber-400 bg-white dark:bg-[#1E191B] text-amber-900 dark:text-amber-200 rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-amber-50 dark:hover:bg-amber-950/30 min-h-[40px]"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>تنظيف التكرار</span>
-              {duplicateExtrasCount > 0 && (
-                <span className="px-1.5 min-w-[20px] h-5 text-xs font-extrabold font-mono-tabular bg-red-600 text-white rounded-full inline-flex items-center justify-center">
-                  {duplicateExtrasCount > 99 ? '99+' : duplicateExtrasCount}
-                </span>
-              )}
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={handleCleanupDuplicates}
+                className="px-3.5 py-2 text-xs font-bold border-2 border-amber-500 dark:border-amber-400 bg-white dark:bg-[#1E191B] text-amber-900 dark:text-amber-200 rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-amber-50 dark:hover:bg-amber-950/30 min-h-[40px]"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>تنظيف التكرار</span>
+                {duplicateExtrasCount > 0 && (
+                  <span className="px-1.5 min-w-[20px] h-5 text-xs font-extrabold font-mono-tabular bg-red-600 text-white rounded-full inline-flex items-center justify-center">
+                    {duplicateExtrasCount > 99 ? '99+' : duplicateExtrasCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             <button
               type="button"
@@ -652,9 +653,8 @@ export function LocationsView({
               const queueItem = loc.isLocalQueue
                 ? findQueueItem('add_location', loc.id)
                 : null;
-              const canDelete =
-                isAdmin ||
-                normalizePhone(loc.createdByPhone) === normalizePhone(user.phone);
+              // Only the admin removes a location; a rep can add one but never delete one.
+              const canDelete = isAdmin;
               const hasValidUrl = Boolean(loc.mapsUrl && /^https?:\/\//i.test(loc.mapsUrl));
 
               return (
@@ -774,9 +774,8 @@ export function LocationsView({
                   const queueItem = loc.isLocalQueue
                     ? findQueueItem('add_location', loc.id)
                     : null;
-                  const canDelete =
-                    isAdmin ||
-                    normalizePhone(loc.createdByPhone) === normalizePhone(user.phone);
+                  // Only the admin removes a location; a rep can add one but never delete one.
+                  const canDelete = isAdmin;
                   return (
                     <tr
                       key={loc.id}

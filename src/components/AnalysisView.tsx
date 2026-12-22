@@ -161,7 +161,10 @@ export function AnalysisView({
   const [shareBusy, setShareBusy] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [missingLocationClient, setMissingLocationClient] = useState('');
-  const bgRegisteringClientsRef = useRef<Set<string>>(new Set());
+  const [registeringMissing, setRegisteringMissing] = useState(false);
+  const [registerError, setRegisterError] = useState('');
+  // The analysis that is waiting for its client's location to be registered.
+  const pendingResultRef = useRef<LabSampleResult | null>(null);
 
   useEffect(() => {
     if (!missingLocationClient) return;
@@ -202,6 +205,9 @@ export function AnalysisView({
     });
     setCalculatedResult(null);
     setValidationError('');
+    pendingResultRef.current = null;
+    setRegisterError('');
+    setMissingLocationClient('');
   };
 
   const toNum = (raw: string) => {
@@ -213,6 +219,9 @@ export function AnalysisView({
   };
 
   const validateLabInputs = (): string => {
+    if (!clientName.trim()) {
+      return 'اكتب اسم العميل الأول — التحليلة لازم تكون باسم عميل مسجل في المواقع.';
+    }
     if (!vehicleType.trim()) {
       return 'من فضلك اختر أو اكتب نوع العربية أولًا (حقل إجباري).';
     }
@@ -369,18 +378,19 @@ export function AnalysisView({
       recordFieldSuggestion('analysis:client', trimmedClient);
     }
     setValidationError('');
+
+    // A registered client goes straight through with no extra prompt.
+    if (!hasSavedClientLocation(trimmedClient)) {
+      pendingResultRef.current = nextResult;
+      setRegisterError('');
+      setMissingLocationClient(trimmedClient);
+      return;
+    }
+
+    pendingResultRef.current = null;
+    setMissingLocationClient('');
     setCalculatedResult(nextResult);
     onToast('تم حساب نتائج التحليل.', 'success');
-
-    if (
-      trimmedClient &&
-      !hasSavedClientLocation(trimmedClient) &&
-      !bgRegisteringClientsRef.current.has(trimmedClient)
-    ) {
-      setMissingLocationClient(trimmedClient);
-    } else {
-      setMissingLocationClient('');
-    }
   };
 
   const handleShare = async () => {
@@ -427,32 +437,44 @@ export function AnalysisView({
     }
   };
 
-  const handleRegisterLocationFromModal = () => {
+  const handleRegisterLocationFromModal = async () => {
     const targetClient = missingLocationClient.trim();
-    // Close modal immediately so the rep continues without any delay or indicator
-    setMissingLocationClient('');
+    if (!targetClient || registeringMissing) return;
 
-    if (!targetClient || hasSavedClientLocation(targetClient)) {
-      return;
-    }
-
-    if (bgRegisteringClientsRef.current.has(targetClient)) {
-      return;
-    }
-
-    bgRegisteringClientsRef.current.add(targetClient);
-    void (async () => {
-      try {
-        await onRegisterClientLocation(targetClient);
-      } catch {
-        // Silent background fallback: never interrupt the rep or throw errors to UI
-      } finally {
-        bgRegisteringClientsRef.current.delete(targetClient);
+    setRegisteringMissing(true);
+    setRegisterError('');
+    try {
+      const registered = await onRegisterClientLocation(targetClient);
+      if (!registered && !hasSavedClientLocation(targetClient)) {
+        setRegisterError(
+          'معرفناش نسجل الموقع. اتأكد إن إذن الموقع (GPS) مفتوح للتطبيق وإن النت شغال، وبعدين جرب تاني.'
+        );
+        return;
       }
-    })();
+      const pending = pendingResultRef.current;
+      pendingResultRef.current = null;
+      setMissingLocationClient('');
+      if (pending) {
+        setCalculatedResult(pending);
+        onToast('تم تسجيل موقع العميل وحساب التحليلة ✓', 'success');
+      }
+    } catch {
+      setRegisterError('معرفناش نسجل الموقع. جرب تاني.');
+    } finally {
+      setRegisteringMissing(false);
+    }
+  };
+
+  const handleBackFromMissingLocation = () => {
+    if (registeringMissing) return;
+    pendingResultRef.current = null;
+    setRegisterError('');
+    setMissingLocationClient('');
   };
 
   const handleConfirmClear = () => {
+    pendingResultRef.current = null;
+    setRegisterError('');
     setDraft(EMPTY_ANALYSIS_DRAFT);
     persistAnalysisDraft(EMPTY_ANALYSIS_DRAFT);
     try {
@@ -808,27 +830,46 @@ export function AnalysisView({
               </div>
             </div>
 
-            <div className="p-5 sm:p-7 space-y-5 text-center bg-[#FAF8F5] dark:bg-[#191417]">
+            <div className="p-5 sm:p-7 space-y-4 text-center bg-[#FAF8F5] dark:bg-[#191417]">
               <p className="text-base sm:text-xl font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] leading-relaxed break-words">
                 العميل «
                 <span className="text-emerald-700 dark:text-emerald-400">
                   {missingLocationClient}
                 </span>
-                » مش متسجل موقع ليه
+                » مش متسجل في المواقع
               </p>
 
               <p className="text-xs sm:text-sm font-bold text-[#3E3834] dark:text-[#DDD4CC]">
-                اضغط على زر التسجيل الآن ليتم حفظ موقع العميل تلقائياً في الخلفية والمتابعة.
+                سجّل موقع العميل الأول، وبعدها التحليلة هتتحسب لوحدها. من غير التسجيل مش هينفع تكمل.
               </p>
+
+              {registerError && (
+                <p
+                  role="alert"
+                  className="text-xs sm:text-sm font-extrabold text-[#6b102e] dark:text-amber-200 bg-[#FDF2F6] dark:bg-[#2C141E] border border-[#7D0F2E]/40 dark:border-[#9B1D42] rounded-xl px-3 py-2 leading-relaxed"
+                >
+                  {registerError}
+                </p>
+              )}
 
               <button
                 type="button"
                 data-instant-tap="true"
+                disabled={registeringMissing}
                 onClick={handleRegisterLocationFromModal}
-                className="btn-primary-app w-full"
+                className="btn-primary-app w-full disabled:opacity-60"
               >
                 <MapPin className="w-5 h-5 shrink-0" />
-                <span>اضغط للتسجيل</span>
+                <span>{registeringMissing ? 'جاري تسجيل الموقع...' : 'سجّل موقع العميل'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={registeringMissing}
+                onClick={handleBackFromMissingLocation}
+                className="w-full py-2.5 min-h-[42px] text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] bg-[#F6F5F8] dark:bg-[#261F23] border-2 border-[#C7C1CB] dark:border-[#4A3F45] rounded-xl disabled:opacity-60"
+              >
+                رجوع لتعديل اسم العميل
               </button>
             </div>
           </section>

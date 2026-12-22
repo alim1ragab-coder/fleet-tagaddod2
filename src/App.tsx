@@ -1491,16 +1491,15 @@ function AppContent() {
 
   const hasSavedClientLocation = useCallback(
     (clientName: string) => {
-      const norm = (val: string) =>
-        String(val || '')
-          .trim()
-          .replace(/\s+/g, ' ')
-          .toLocaleLowerCase('ar-EG');
-      const target = norm(clientName);
+      // Same Arabic normalization as the duplicate guard, so a registered client is recognized
+      // whatever spelling the rep types (احمد / أحمد, ى / ي, ة / ه).
+      const target = normalizeArabicText(clientName);
       if (!target) return false;
       const locs = [...queuedLocations, ...state.clientLocations];
       return locs.some(
-        (l) => norm(l.clientName) === target && Boolean(String(l.mapsUrl || '').trim())
+        (l) =>
+          normalizeArabicText(l.clientName) === target &&
+          Boolean(String(l.mapsUrl || '').trim())
       );
     },
     [queuedLocations, state.clientLocations]

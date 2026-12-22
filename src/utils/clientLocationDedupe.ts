@@ -15,10 +15,10 @@ export type DuplicateLocationResolution =
  * Names are compared after Arabic normalization, so "أحمد  على" and "احمد علي" are one client.
  *
  * - Same client + same area/URL -> nothing is written.
- * - Same client, saved record has no area yet -> that record is filled in (and its time refreshed)
- *   instead of adding a second row.
- * - Same client with a different saved area -> nothing is written until the person confirms the
- *   replacement, so a location is never silently overwritten.
+ * - Same client, saved record has no area yet -> an admin fills that record in (and refreshes its
+ *   time) instead of adding a second row; a rep is told to ask the admin.
+ * - Same client with a different saved area -> an admin is asked to confirm the replacement, a rep
+ *   is told to ask the admin. A location is never silently overwritten and never duplicated.
  */
 export function resolveDuplicateClientLocation(
   payload: Record<string, any>,
@@ -88,20 +88,27 @@ export function resolveDuplicateClientLocation(
   const placeMatches = Boolean(normNextPlace) && normNextPlace === normRowPlace;
   const urlMatches = Boolean(nextMapsUrl) && nextMapsUrl === rowMapsUrl;
 
+  // Changing a saved row means removing the old one, and only the admin removes locations.
+  const isAdmin = activeUser.role === 'admin';
+
   if (!normRowPlace) {
     if (!normNextPlace) return {kind: 'unchanged'};
-    const canReplace =
-      activeUser.role === 'admin' || normalizePhone(existing.createdByPhone) === ownerPhone;
-    if (!canReplace) {
+    if (!isAdmin) {
       return {
         kind: 'blocked',
-        message: `سجل «${rawName}» أضافه مندوب تاني، فمش هينفع يتحدّث من هنا. اطلب من المشرف يحدّث المنطقة.`,
+        message: `سجل «${rawName}» موجود من غير منطقة، وتعديله من صلاحية المشرف. اطلب من المشرف يحدّثه.`,
       };
     }
     return {kind: 'replaced', payload: {...payload, replaceLocationId: existing.id}};
   }
 
   if (!normNextPlace || placeMatches || urlMatches) return {kind: 'unchanged'};
+  if (!isAdmin) {
+    return {
+      kind: 'blocked',
+      message: `موقع «${rawName}» محفوظ بالفعل بمنطقة تانية. لو محتاج تغيّره، اطلب من المشرف.`,
+    };
+  }
   return {
     kind: 'confirm-replace',
     message: `موقع «${rawName}» محفوظ بالفعل بمنطقة تانية. تحب تغيّره للمنطقة الجديدة؟`,

@@ -215,14 +215,12 @@ function handleAction_(request) {
       return {ok:true,locationId:locationRecord.id};
     }
     case 'delete_location': {
+      // Locations are removed by the admin only: a rep can add one, never delete one.
+      requireAdmin_(admin);
       const sh = getSheet_(CONFIG.CLIENT_LOCATIONS_SHEET,LOCATION_HEADERS);
       const rows = sh.getDataRange().getValues();
       const index = rows.findIndex((row,i) => i > 0 && String(row[0]) === String(payload.id));
       if (index < 1) throw new Error('الموقع غير موجود.');
-      const headers = rows[0].map(v => String(v || '').trim());
-      const phoneCol = headers.indexOf('createdByPhone');
-      const creatorPhone = normalizePhone_(rows[index][phoneCol >= 0 ? phoneCol : 7]);
-      if (!admin && creatorPhone !== actor.phone) throw new Error('لا يمكنك حذف موقع أضافه مندوب آخر.');
       sh.deleteRow(index + 1);
       invalidateCache_('clientLocations');
       return {ok:true};

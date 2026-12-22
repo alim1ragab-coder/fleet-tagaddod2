@@ -18,7 +18,11 @@ import {
   readProofImage,
 } from '../utils/sheetsApi';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
-import {formatDateDMY, matchExistingCanonicalPlace} from '../utils/arabicNormalize';
+import {
+  formatDateDMY,
+  matchExistingCanonicalPlace,
+  normalizeArabicText,
+} from '../utils/arabicNormalize';
 import {DateInputDMY} from './DateInputDMY';
 import {ExtraShiftIcon, RouteAllowanceIcon} from './FleetIcons';
 import {
@@ -154,11 +158,11 @@ export function TripFormView({
   const reps = isAdmin ? accounts : [user];
 
   const matchedLocation = useMemo(() => {
-    const trimmed = client.trim();
-    if (!trimmed) return null;
+    const target = normalizeArabicText(client);
+    if (!target) return null;
     return (
       clientLocations.find(
-        (loc) => String(loc.clientName || '').trim() === trimmed && loc.mapsUrl
+        (loc) => normalizeArabicText(loc.clientName) === target && loc.mapsUrl
       ) || null
     );
   }, [client, clientLocations]);
