@@ -519,7 +519,7 @@ export function AnalysisView({
         {/* Stacked Top Fields: اسم العميل + نوع العربية + الأحماض (%) */}
         <div className="space-y-3">
           <div className="block space-y-2 text-xs sm:text-sm font-extrabold text-[#1D242E] dark:text-[#A7EAE3]">
-            <label htmlFor="analysisClientInput" className="block text-right text-[#1D242E] dark:text-[#A7EAE3]">
+            <label htmlFor="analysisClientInput" className="block text-center text-[#1D242E] dark:text-[#A7EAE3]">
               اسم العميل
             </label>
             <SmartSuggestionInput
@@ -536,7 +536,7 @@ export function AnalysisView({
           </div>
 
           <div className="block space-y-2 text-xs sm:text-sm font-extrabold text-[#1D242E] dark:text-[#A7EAE3]">
-            <label htmlFor="analysisVehicleInput" className="block text-right text-[#1D242E] dark:text-[#A7EAE3]">
+            <label htmlFor="analysisVehicleInput" className="block text-center text-[#1D242E] dark:text-[#A7EAE3]">
               نوع العربية <span className="text-[#891336] dark:text-[#A7EAE3]">*</span>
             </label>
             <SmartSuggestionInput
@@ -558,7 +558,7 @@ export function AnalysisView({
           </div>
 
           <label className="block space-y-2 text-xs sm:text-sm font-extrabold text-[#1D242E] dark:text-[#A7EAE3]">
-            <span className="block text-right text-[#1D242E] dark:text-[#A7EAE3]">
+            <span className="block text-center text-[#1D242E] dark:text-[#A7EAE3]">
               الأحماض (%) <span className="text-[#891336] dark:text-[#A7EAE3]">*</span>
             </span>
             <input
@@ -603,7 +603,7 @@ export function AnalysisView({
                   key={field.key}
                   className="bg-[#F9FAFC] dark:bg-[#204349] rounded-2xl p-3 sm:p-3.5 flex flex-col items-stretch gap-2 text-right border border-[#D1D4DB]/70 dark:border-[#204349]"
                 >
-                  <span className="block min-h-[2.75rem] text-xs sm:text-sm font-extrabold leading-snug text-right text-[#1D242E] dark:text-[#A7EAE3]">
+                  <span className="block min-h-[2.75rem] text-xs sm:text-sm font-extrabold leading-snug text-center text-[#1D242E] dark:text-[#A7EAE3]">
                     {field.label}
                   </span>
                   <input

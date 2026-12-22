@@ -1,4 +1,5 @@
 import {useEffect, useMemo, useState} from 'react';
+import {normalizeArabicText} from './arabicNormalize';
 
 const STORAGE_KEY = 'tagaddod_field_suggestions_v1';
 
@@ -20,10 +21,9 @@ interface FieldSuggestionBucket {
 type SuggestionStoreShape = Record<string, FieldSuggestionBucket>;
 
 export function normalizeSuggestionTerm(value: string): string {
-  return String(value || '')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLocaleLowerCase('ar-EG');
+  // Same Arabic folding as the rest of the app: أ إ آ -> ا, ى -> ي, ة -> ه,
+  // and tatweel/diacritics stripped, so «اش» finds «أشرف».
+  return normalizeArabicText(String(value || ''));
 }
 
 function cleanLabel(value: string): string {

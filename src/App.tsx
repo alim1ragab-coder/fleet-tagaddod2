@@ -3083,7 +3083,7 @@ function AppContent() {
                 (state.user ? (
                   <AnalysisView
                     repName={state.user.name || ''}
-                    savedClients={locationOnlyClients}
+                    savedClients={state.savedClients}
                     hasSavedClientLocation={hasSavedClientLocation}
                     onRegisterClientLocation={handleRegisterCurrentClientLocation}
                     onToast={showToast}

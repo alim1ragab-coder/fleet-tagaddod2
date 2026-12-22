@@ -743,11 +743,13 @@ export function SmartSuggestionInput({
   const typedQuery = normalizeSuggestionTerm(value);
   const menuItems = useMemo(() => {
     if (variant !== 'menu' || !typedQuery) return [];
-    return rankedItems
-      .filter(
-        (item) => item.norm.startsWith(typedQuery) || item.norm.includes(typedQuery)
-      )
-      .slice(0, 4);
+    const starts: RankedSuggestionItem[] = [];
+    const contains: RankedSuggestionItem[] = [];
+    for (const item of rankedItems) {
+      if (item.norm.startsWith(typedQuery)) starts.push(item);
+      else if (item.norm.includes(typedQuery)) contains.push(item);
+    }
+    return [...starts, ...contains].slice(0, 4);
   }, [variant, rankedItems, typedQuery]);
   const menuOpen = menuItems.length > 0 && focused && typedQuery.length > 0;
   const opensOnFocus = inlineDisplay === 'onFocus' || variant === 'menu';
