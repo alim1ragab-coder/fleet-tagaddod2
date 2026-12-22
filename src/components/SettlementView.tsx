@@ -375,19 +375,6 @@ export function SettlementView({
               <h3 className="text-lg font-extrabold text-[#6b102e] dark:text-amber-300">
                 5. المبالغ المصروفة
               </h3>
-              <button
-                type="button"
-                onClick={() =>
-                  setRows((prev) => [
-                    ...prev,
-                    {id: `row-${Date.now()}-${prev.length}`, name: '', amount: '', gratuity: ''},
-                  ])
-                }
-                className="px-4 py-2 text-xs sm:text-sm font-extrabold border-2 border-[#6b102e]/40 dark:border-rose-400/50 bg-white dark:bg-[#161214] rounded-xl inline-flex items-center gap-1.5 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] min-h-[42px]"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إضافة بند</span>
-              </button>
             </div>
 
             <div className="space-y-3">
@@ -489,6 +476,20 @@ export function SettlementView({
                 </div>
               ))}
             </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                setRows((prev) => [
+                  ...prev,
+                  {id: `row-${Date.now()}-${prev.length}`, name: '', amount: '', gratuity: ''},
+                ])
+              }
+              className="w-full px-4 py-2.5 text-xs sm:text-sm font-extrabold border-2 border-[#6b102e]/40 dark:border-rose-400/50 bg-white dark:bg-[#161214] rounded-xl inline-flex items-center justify-center gap-1.5 hover:bg-[#FAF8F5] dark:hover:bg-[#1E191B] min-h-[44px]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة بند</span>
+            </button>
           </div>
 
           {/* Totals Summary Strip */}

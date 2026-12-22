@@ -901,14 +901,6 @@ export function BasculeTollsView({
               <span className="text-base sm:text-lg font-extrabold text-[#066945] dark:text-emerald-400">
                 وزنات البسكول
               </span>
-              <button
-                type="button"
-                onClick={addBasculeRow}
-                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إضافة بسكول</span>
-              </button>
             </div>
 
             <div className="space-y-3.5">
@@ -1081,6 +1073,17 @@ export function BasculeTollsView({
                 </div>
               ))}
             </div>
+
+            <div className="flex justify-start">
+              <button
+                type="button"
+                onClick={addBasculeRow}
+                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
+              >
+                <Plus className="w-4 h-4" />
+                <span>إضافة بسكول</span>
+              </button>
+            </div>
           </div>
 
           {/* Road Tolls Section (Optional, 0 rows initially) */}
@@ -1090,14 +1093,6 @@ export function BasculeTollsView({
                 <Ticket className="w-5 h-5 shrink-0" />
                 <span>كارتات الطريق (اختياري)</span>
               </span>
-              <button
-                type="button"
-                onClick={addTollRow}
-                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إضافة كارتة</span>
-              </button>
             </div>
 
             {tollRows.length > 0 && (
@@ -1270,6 +1265,17 @@ export function BasculeTollsView({
                 ))}
               </div>
             )}
+
+            <div className="flex justify-start">
+              <button
+                type="button"
+                onClick={addTollRow}
+                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
+              >
+                <Plus className="w-4 h-4" />
+                <span>إضافة كارتة</span>
+              </button>
+            </div>
           </div>
 
           {/* General Notes Input */}
