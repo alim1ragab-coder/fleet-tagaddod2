@@ -2597,6 +2597,22 @@ export function DispatchView({
               );
             })}
           </div>
+
+          {/* Add-another control: right after the last block, above the preview cards. */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={handleAddBlock}
+              className="btn-secondary-app px-5"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>إضافة بلوك ({blocks.length + 1})</span>
+            </button>
+
+            <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+              عدد البلوكات الحالية: {blocks.length}
+            </span>
+          </div>
         </form>
       </section>
 
@@ -2690,22 +2706,6 @@ export function DispatchView({
           </div>
         )}
       </section>
-
-      {/* Add-another control sits below the cards it appends to, where the user finishes. */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <button
-          type="button"
-          onClick={handleAddBlock}
-          className="btn-secondary-app px-5"
-        >
-          <Plus className="w-4 h-4 shrink-0" />
-          <span>إضافة بلوك ({blocks.length + 1})</span>
-        </button>
-
-        <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
-          عدد البلوكات الحالية: {blocks.length}
-        </span>
-      </div>
 
       {/* Duplicate Share Confirmation Modal */}
       {duplicateConfirmEntry && (
