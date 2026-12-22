@@ -1491,6 +1491,31 @@ function AppContent() {
     [state.clientLocations, queuedLocations]
   );
 
+  /**
+   * Every field in the real state that can carry a customer name, folded into one
+   * list for the analysis autocomplete. The locations' clientName is where the rep
+   * registered names actually live, so it must stay in the list.
+   */
+  const analysisClientSuggestions = useMemo(() => {
+    const raw = [
+      ...state.savedClients,
+      ...state.clientLocations.map((l) => l.clientName),
+      ...state.trips.map((t) => t.client),
+      ...queuedLocations.map((l) => l.clientName),
+    ];
+    const seen = new Map<string, string>();
+    for (const value of raw) {
+      const clean = String(value || '')
+        .trim()
+        .replace(/\s+/g, ' ');
+      if (!clean) continue;
+      const key = normalizeArabicText(clean);
+      if (!key || seen.has(key)) continue;
+      seen.set(key, clean);
+    }
+    return [...seen.values()];
+  }, [state.savedClients, state.clientLocations, state.trips, queuedLocations]);
+
   const hasSavedClientLocation = useCallback(
     (clientName: string) => {
       // Same Arabic normalization as the duplicate guard, so a registered client is recognized
@@ -3166,7 +3191,7 @@ function AppContent() {
                 (state.user ? (
                   <AnalysisView
                     repName={state.user.name || ''}
-                    savedClients={state.savedClients}
+                    savedClients={analysisClientSuggestions}
                     hasSavedClientLocation={hasSavedClientLocation}
                     onRegisterClientLocation={handleRegisterCurrentClientLocation}
                     onToast={showToast}

@@ -1,7 +1,14 @@
 import {useEffect, useMemo, useState} from 'react';
 import {normalizeArabicText} from './arabicNormalize';
 
-const STORAGE_KEY = 'tagaddod_field_suggestions_v1';
+const STORAGE_KEY = 'tagaddod_field_suggestions_v2';
+const LEGACY_STORAGE_KEY = 'tagaddod_field_suggestions_v1';
+/**
+ * Buckets dropped when moving to v2. The client-name field used to keep a list on
+ * the device that could survive a deploy and keep offering stale names, so it is
+ * rebuilt from the real state instead.
+ */
+const DROPPED_ON_MIGRATION = new Set(['analysis:client']);
 
 interface TermStat {
   label: string;
@@ -56,8 +63,28 @@ function collectLocationNorms(store: SuggestionStoreShape): Set<string> {
   return norms;
 }
 
+function migrateLegacyStore(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (localStorage.getItem(STORAGE_KEY) !== null) return;
+    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!legacyRaw) return;
+    const legacy = JSON.parse(legacyRaw);
+    const migrated: SuggestionStoreShape =
+      legacy && typeof legacy === 'object' && !Array.isArray(legacy) ? legacy : {};
+    DROPPED_ON_MIGRATION.forEach((key) => {
+      delete migrated[key];
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // A failed migration only costs the old list; never block the app on it.
+  }
+}
+
 function readStore(): SuggestionStoreShape {
   if (typeof window === 'undefined') return {};
+  migrateLegacyStore();
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
