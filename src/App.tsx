@@ -57,6 +57,7 @@ import {
 import {HomeLauncherView} from './components/HomeLauncherView';
 import {LocationsView} from './components/LocationsView';
 import {RecordsView} from './components/RecordsView';
+import {QueueDetailsPanel, QueueDetailLine} from './components/QueueDetailsPanel';
 import {SettlementView} from './components/SettlementView';
 import {ExtraDayFormView, TripFormView} from './components/TripsAndExtraView';
 import {
@@ -398,6 +399,7 @@ function AppContent() {
   });
   const [syncStatusMessage, setSyncStatusMessage] = useState('حالة المزامنة جاهزة.');
 
+  const [queuePanelOpen, setQueuePanelOpen] = useState(false);
   const [toast, setToast] = useState<{
     message: string;
     kind: 'info' | 'success' | 'warning' | 'error';
@@ -2399,6 +2401,71 @@ function AppContent() {
     (q) => q.status === 'queued' || q.status === 'saving' || q.status === 'failed'
   ).length;
 
+  const hasFailedQueued = currentUserQueue.some((q) => q.status === 'failed');
+  const queueBadgeColor = hasFailedQueued ? 'bg-red-600' : 'bg-amber-500';
+
+  const queueKindLabel = (action: string): string => {
+    switch (action) {
+      case 'add_trip':
+        return 'سجل سفر';
+      case 'add_extra_day':
+        return 'يوم إضافي';
+      case 'add_settlement':
+        return 'تسوية عهدة';
+      case 'add_close_day':
+        return 'تقفيل يوم';
+      case 'add_dispatch':
+        return 'حركة سيارة';
+      case 'add_location':
+        return 'موقع عميل';
+      case 'set_allowance':
+        return 'بدل سفر';
+      case 'delete_trip':
+        return 'حذف رحلة';
+      case 'delete_extra_day':
+        return 'حذف يوم إضافي';
+      case 'delete_location':
+        return 'حذف موقع';
+      default:
+        return 'عملية';
+    }
+  };
+
+  const queueWhenLabel = (raw?: string): string => {
+    const d = raw ? new Date(raw) : new Date();
+    if (Number.isNaN(d.getTime())) return '';
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm} - ${hh}:${min}`;
+  };
+
+  const queueDetailLines: QueueDetailLine[] = [
+    ...currentUserQueue.map((q) => ({
+      id: q.requestId,
+      source: 'queue' as const,
+      title: queueKindLabel(q.action),
+      owner: String(q.payload?.repName || state.user?.name || ''),
+      when: queueWhenLabel(q.createdAt),
+      status: q.status,
+      error: q.error,
+    })),
+    ...(isAdmin
+      ? state.extraDays
+          .filter((d) => d.status === 'pending')
+          .slice(0, 20)
+          .map((d) => ({
+            id: `extra:${d.id}`,
+            source: 'extraReview' as const,
+            title: 'يوم إضافي للمراجعة',
+            owner: d.repName || d.ownerPhone,
+            when: queueWhenLabel(d.timestamp || d.createdAt || d.date),
+            status: 'pending' as const,
+          }))
+      : []),
+  ];
+
   const navItems: {
     id: TabId;
     label: string;
@@ -2739,7 +2806,23 @@ function AppContent() {
                         <span className="text-start leading-snug">{item.label}</span>
                       </span>
                       {item.badge && item.badge > 0 ? (
-                        <span className="px-2 py-0.5 text-xs font-extrabold font-mono-tabular bg-red-600 text-white rounded-md shrink-0">
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          aria-label="تفاصيل المستني في السجلات"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setQueuePanelOpen(true);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              setQueuePanelOpen(true);
+                            }
+                          }}
+                          className={`px-2 py-0.5 text-xs font-extrabold font-mono-tabular ${queueBadgeColor} text-white rounded-md shrink-0`}
+                        >
                           {item.badge > 99 ? '99+' : item.badge}
                         </span>
                       ) : null}
@@ -3677,7 +3760,23 @@ function AppContent() {
                   {item.label}
                 </span>
                 {item.badge && item.badge > 0 ? (
-                  <span className="absolute top-1 end-1.5 px-1.5 min-w-[20px] h-5 text-xs font-extrabold font-mono-tabular bg-red-600 text-white rounded-full flex items-center justify-center ring-2 ring-[#3B0818]">
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    aria-label="تفاصيل المستني في السجلات"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setQueuePanelOpen(true);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setQueuePanelOpen(true);
+                      }
+                    }}
+                    className={`absolute top-1 end-1.5 px-1.5 min-w-[20px] h-5 text-xs font-extrabold font-mono-tabular ${queueBadgeColor} text-white rounded-full flex items-center justify-center ring-2 ring-[#3B0818]`}
+                  >
                     {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 ) : null}
@@ -3685,6 +3784,25 @@ function AppContent() {
             );
           })}
         </nav>
+      )}
+
+      {queuePanelOpen && (
+        <QueueDetailsPanel
+          lines={queueDetailLines}
+          onClose={() => setQueuePanelOpen(false)}
+          onRetry={(requestId) => {
+            void handleRetryQueuedItem(requestId);
+          }}
+          onDismiss={(requestId) => {
+            requestRemoveQueuedItem(requestId);
+          }}
+          onReviewExtra={() => {
+            setQueuePanelOpen(false);
+            setActiveTab('recordsTab');
+            setRecordsSubView('extra');
+            pullState(false);
+          }}
+        />
       )}
 
       <KeyboardSuggestionDock />
