@@ -525,7 +525,7 @@ export function AnalysisView({
             <SmartSuggestionInput
               id="analysisClientInput"
               fieldKey="analysis:client"
-              inlineDisplay="onFocus"
+              variant="menu"
               value={clientName}
               onChangeValue={(v) => updateDraftField('clientName', v)}
               suggestions={savedClients}

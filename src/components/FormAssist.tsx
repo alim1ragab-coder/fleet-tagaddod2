@@ -681,6 +681,12 @@ interface SmartSuggestionInputProps
    * 'onFocus': chips expand only while focused.
    */
   inlineDisplay?: 'always' | 'onFocus';
+  /**
+   * 'chips' (default): the chip row described above.
+   * 'menu': nothing is shown until something is typed; matching names then drop down
+   * as a list under the field (standard autocomplete). Ignores inlineDisplay.
+   */
+  variant?: 'chips' | 'menu';
   maxInlineChips?: number;
   compactChips?: boolean;
   renderChipLabel?: (item: string) => string;
@@ -694,6 +700,7 @@ export function SmartSuggestionInput({
   suggestions,
   suggestionLabel,
   inlineDisplay = 'always',
+  variant = 'chips',
   maxInlineChips = 4,
   compactChips = false,
   renderChipLabel,
@@ -733,9 +740,22 @@ export function SmartSuggestionInput({
     }
   }, [focused, value, rankedItems, id, ctx]);
 
+  const typedQuery = normalizeSuggestionTerm(value);
+  const menuItems = useMemo(() => {
+    if (variant !== 'menu' || !typedQuery) return [];
+    return rankedItems
+      .filter(
+        (item) => item.norm.startsWith(typedQuery) || item.norm.includes(typedQuery)
+      )
+      .slice(0, 6);
+  }, [variant, rankedItems, typedQuery]);
+  const menuOpen = menuItems.length > 0 && focused && typedQuery.length > 0;
+  const opensOnFocus = inlineDisplay === 'onFocus' || variant === 'menu';
+
   const hasMore = visibleItems.length > maxInlineChips;
   const displayedChips = expandedAll ? visibleItems : visibleItems.slice(0, maxInlineChips);
-  const showInline = rankedItems.length > 0 && (inlineDisplay === 'always' || focused);
+  const showInline =
+    variant === 'chips' && rankedItems.length > 0 && (inlineDisplay === 'always' || focused);
 
   return (
     <div className="space-y-2">
@@ -745,26 +765,28 @@ export function SmartSuggestionInput({
           value={value}
           autoComplete="off"
           onChange={(e) => {
-            if (inlineDisplay === 'onFocus') setFocused(true);
+            if (opensOnFocus) setFocused(true);
             onChangeValue(e.target.value);
           }}
           onClick={() => {
-            if (inlineDisplay === 'onFocus') setFocused(true);
+            if (opensOnFocus) setFocused(true);
           }}
           onFocus={(e) => {
             setFocused(true);
-            ctx?.registerFocus({
-              id,
-              fieldKey,
-              label: suggestionLabel,
-              value: e.currentTarget.value,
-              items: rankedItems,
-              onSelect: (chosen) => {
-                onChangeValue(chosen);
-                if (inlineDisplay === 'onFocus') setFocused(false);
-              },
-              onDismiss: fieldKey ? handleDismissChip : undefined,
-            });
+            if (variant === 'chips') {
+              ctx?.registerFocus({
+                id,
+                fieldKey,
+                label: suggestionLabel,
+                value: e.currentTarget.value,
+                items: rankedItems,
+                onSelect: (chosen) => {
+                  onChangeValue(chosen);
+                  if (inlineDisplay === 'onFocus') setFocused(false);
+                },
+                onDismiss: fieldKey ? handleDismissChip : undefined,
+              });
+            }
             onFocus?.(e);
           }}
           onBlur={(e) => {
@@ -792,6 +814,41 @@ export function SmartSuggestionInput({
           </button>
         )}
       </div>
+
+      {menuOpen && (
+        <ul
+          role="listbox"
+          aria-label={suggestionLabel}
+          className="rounded-2xl border border-[#D1D4DB] dark:border-[#204349] bg-white dark:bg-[#14262A] shadow-[0_10px_24px_rgba(17,24,39,0.12)] overflow-hidden divide-y divide-[#EFE7EA] dark:divide-[#204349]"
+        >
+          {menuItems.map((item) => {
+            const selected = normalizeSuggestionTerm(value) === item.norm;
+            return (
+              <li key={item.norm}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onChangeValue(item.label);
+                    setFocused(false);
+                    ctx?.clearFocus(id);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-4 py-3 min-h-[44px] text-start text-sm font-extrabold break-words transition-colors ${
+                    selected
+                      ? 'bg-[#F6EFF1] dark:bg-[#204349]/60 text-[#6b102e] dark:text-[#A7EAE3]'
+                      : 'text-[#1D242E] dark:text-[#EEF1F6] hover:bg-[#F6F1F3] dark:hover:bg-[#204349]/40'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {selected && <Check className="w-4 h-4 shrink-0" />}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
       {showInline && (
         <div
