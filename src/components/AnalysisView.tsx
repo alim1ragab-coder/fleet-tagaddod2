@@ -518,8 +518,8 @@ export function AnalysisView({
 
         {/* Stacked Top Fields: اسم العميل + نوع العربية + الأحماض (%) */}
         <div className="space-y-3">
-          <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1D242E] dark:text-[#A7EAE3]">
-            <label htmlFor="analysisClientInput" className="block text-[#1D242E] dark:text-[#A7EAE3]">
+          <div className="block space-y-2 text-xs sm:text-sm font-extrabold text-[#1D242E] dark:text-[#A7EAE3]">
+            <label htmlFor="analysisClientInput" className="block text-right text-[#1D242E] dark:text-[#A7EAE3]">
               اسم العميل
             </label>
             <SmartSuggestionInput
@@ -535,8 +535,8 @@ export function AnalysisView({
             />
           </div>
 
-          <div className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1D242E] dark:text-[#A7EAE3]">
-            <label htmlFor="analysisVehicleInput" className="block text-[#1D242E] dark:text-[#A7EAE3]">
+          <div className="block space-y-2 text-xs sm:text-sm font-extrabold text-[#1D242E] dark:text-[#A7EAE3]">
+            <label htmlFor="analysisVehicleInput" className="block text-right text-[#1D242E] dark:text-[#A7EAE3]">
               نوع العربية <span className="text-[#891336] dark:text-[#A7EAE3]">*</span>
             </label>
             <SmartSuggestionInput
@@ -557,8 +557,8 @@ export function AnalysisView({
             />
           </div>
 
-          <label className="block space-y-1.5 text-xs sm:text-sm font-bold text-[#1D242E] dark:text-[#A7EAE3]">
-            <span className="block text-[#1D242E] dark:text-[#A7EAE3]">
+          <label className="block space-y-2 text-xs sm:text-sm font-extrabold text-[#1D242E] dark:text-[#A7EAE3]">
+            <span className="block text-right text-[#1D242E] dark:text-[#A7EAE3]">
               الأحماض (%) <span className="text-[#891336] dark:text-[#A7EAE3]">*</span>
             </span>
             <input
@@ -572,7 +572,7 @@ export function AnalysisView({
               onChange={(e) => updateDraftField('acids', e.target.value, true)}
               placeholder="0"
               aria-invalid={Boolean(fieldErrors.acids)}
-              className={`w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-right text-[#090F1B] dark:text-[#EEF1F6] placeholder:text-[#090F1B]/50 dark:placeholder:text-[#A7EAE3]/70 bg-[#FFFFFF] dark:bg-[#1C3B40] rounded-2xl focus:outline-none focus:ring-2 ${
+              className={`w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-center text-[#090F1B] dark:text-[#EEF1F6] placeholder:text-[#090F1B]/50 dark:placeholder:text-[#A7EAE3]/70 bg-[#FFFFFF] dark:bg-[#1C3B40] rounded-2xl focus:outline-none focus:ring-2 ${
                 fieldErrors.acids
                   ? 'border-2 border-[#891336] dark:border-[#7A3340] focus:ring-[#891336]/25'
                   : 'border border-[#D1D4DB] dark:border-[#204349] focus:ring-[#891336]/25 dark:focus:ring-[#0C9488]'
@@ -601,9 +601,9 @@ export function AnalysisView({
               return (
                 <label
                   key={field.key}
-                  className="bg-[#F9FAFC] dark:bg-[#204349] rounded-2xl p-3 sm:p-3.5 flex flex-col items-stretch justify-between gap-2 text-right border border-[#D1D4DB]/70 dark:border-[#204349]"
+                  className="bg-[#F9FAFC] dark:bg-[#204349] rounded-2xl p-3 sm:p-3.5 flex flex-col items-stretch gap-2 text-right border border-[#D1D4DB]/70 dark:border-[#204349]"
                 >
-                  <span className="text-xs sm:text-sm font-extrabold text-[#1D242E] dark:text-[#A7EAE3] leading-snug text-center">
+                  <span className="block min-h-[2.75rem] text-xs sm:text-sm font-extrabold leading-snug text-right text-[#1D242E] dark:text-[#A7EAE3]">
                     {field.label}
                   </span>
                   <input
@@ -615,17 +615,15 @@ export function AnalysisView({
                     onChange={(e) => updateDraftField(field.key, e.target.value, true)}
                     placeholder="0"
                     aria-invalid={Boolean(fErr)}
-                    className={`w-full py-2 px-3 text-right text-sm sm:text-base font-extrabold font-mono-tabular text-[#090F1B] dark:text-[#EEF1F6] placeholder:text-[#090F1B]/50 dark:placeholder:text-[#A7EAE3]/70 bg-[#FFFFFF] dark:bg-[#1C3B40] rounded-xl focus:outline-none focus:ring-2 ${
+                    className={`w-full px-3 py-3 text-center text-sm font-extrabold font-mono-tabular text-[#090F1B] dark:text-[#EEF1F6] placeholder:text-[#090F1B]/50 dark:placeholder:text-[#A7EAE3]/70 bg-[#FFFFFF] dark:bg-[#1C3B40] rounded-2xl focus:outline-none focus:ring-2 ${
                       fErr
                         ? 'border-2 border-[#891336] dark:border-[#7A3340] focus:ring-[#891336]/25'
                         : 'border border-[#D1D4DB] dark:border-[#204349] focus:ring-[#891336]/25 dark:focus:ring-[#0C9488]'
                     }`}
                   />
-                  {fErr && (
-                    <span className="text-[11px] leading-snug font-bold text-[#891336] dark:text-[#EEF1F6] text-center">
-                      {fErr}
-                    </span>
-                  )}
+                  <span className="block min-h-[1rem] text-[11px] leading-4 font-bold text-[#891336] dark:text-[#EEF1F6] text-center">
+                    {fErr ?? ''}
+                  </span>
                 </label>
               );
             })}
@@ -663,7 +661,7 @@ export function AnalysisView({
             {/* 3-Column Results Panel */}
             <div className="bg-[#D1D4DB]/55 dark:bg-[#132B2F] rounded-2xl p-3 grid grid-cols-3 gap-2.5 text-center">
               <div className="bg-[#F9FAFC] dark:bg-[#204349] rounded-2xl py-3 px-2 border border-[#D1D4DB]/70 dark:border-[#204349]">
-                <span className="block text-xs sm:text-xs font-bold text-[#1D242E] dark:text-[#A7EAE3] mb-1">
+                <span className="block min-h-[2.75rem] text-xs sm:text-sm font-extrabold text-center text-[#1D242E] dark:text-[#A7EAE3] mb-1">
                   نسبة المياه
                 </span>
                 <b
@@ -675,7 +673,7 @@ export function AnalysisView({
                 </b>
               </div>
               <div className="bg-[#F9FAFC] dark:bg-[#204349] rounded-2xl py-3 px-2 border border-[#D1D4DB]/70 dark:border-[#204349]">
-                <span className="block text-xs sm:text-xs font-bold text-[#1D242E] dark:text-[#A7EAE3] mb-1">
+                <span className="block min-h-[2.75rem] text-xs sm:text-sm font-extrabold text-center text-[#1D242E] dark:text-[#A7EAE3] mb-1">
                   نسبة الرواسب
                 </span>
                 <b
@@ -687,7 +685,7 @@ export function AnalysisView({
                 </b>
               </div>
               <div className="bg-[#F9FAFC] dark:bg-[#204349] rounded-2xl py-3 px-2 border border-[#D1D4DB]/70 dark:border-[#204349]">
-                <span className="block text-xs sm:text-xs font-bold text-[#1D242E] dark:text-[#A7EAE3] mb-1">
+                <span className="block min-h-[2.75rem] text-xs sm:text-sm font-extrabold text-center text-[#1D242E] dark:text-[#A7EAE3] mb-1">
                   نسبة الأحماض
                 </span>
                 <b
