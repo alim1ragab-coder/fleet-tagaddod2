@@ -161,8 +161,6 @@ export function AnalysisView({
   const [shareBusy, setShareBusy] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [missingLocationClient, setMissingLocationClient] = useState('');
-  const [registeringMissing, setRegisteringMissing] = useState(false);
-  const [registerError, setRegisterError] = useState('');
   // The analysis that is waiting for its client's location to be registered.
   const pendingResultRef = useRef<LabSampleResult | null>(null);
   const registerGateButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -209,7 +207,6 @@ export function AnalysisView({
     setCalculatedResult(null);
     setValidationError('');
     pendingResultRef.current = null;
-    setRegisterError('');
     setMissingLocationClient('');
   };
 
@@ -385,7 +382,6 @@ export function AnalysisView({
     // A registered client goes straight through with no extra prompt.
     if (!hasSavedClientLocation(trimmedClient)) {
       pendingResultRef.current = nextResult;
-      setRegisterError('');
       setMissingLocationClient(trimmedClient);
       return;
     }
@@ -440,37 +436,38 @@ export function AnalysisView({
     }
   };
 
-  const handleRegisterLocationFromModal = async () => {
+  // The gate closes the moment he taps: the location keeps registering in the background,
+  // and the analysis it was holding is released straight away.
+  const handleRegisterLocationFromModal = () => {
     const targetClient = missingLocationClient.trim();
-    if (!targetClient || registeringMissing) return;
+    if (!targetClient) return;
 
-    setRegisteringMissing(true);
-    setRegisterError('');
-    try {
-      const registered = await onRegisterClientLocation(targetClient);
-      if (!registered && !hasSavedClientLocation(targetClient)) {
-        setRegisterError(
-          'معرفناش نسجل الموقع. اتأكد إن إذن الموقع (GPS) مفتوح للتطبيق وإن النت شغال، وبعدين جرب تاني.'
-        );
-        return;
-      }
-      const pending = pendingResultRef.current;
-      pendingResultRef.current = null;
-      setMissingLocationClient('');
-      if (pending) {
-        setCalculatedResult(pending);
-        onToast('تم تسجيل موقع العميل وحساب التحليلة ✓', 'success');
-      }
-    } catch {
-      setRegisterError('معرفناش نسجل الموقع. جرب تاني.');
-    } finally {
-      setRegisteringMissing(false);
+    const pending = pendingResultRef.current;
+    pendingResultRef.current = null;
+    setMissingLocationClient('');
+    if (pending) {
+      setCalculatedResult(pending);
     }
+
+    void onRegisterClientLocation(targetClient)
+      .then((registered) => {
+        if (registered || hasSavedClientLocation(targetClient)) {
+          onToast('تم تسجيل موقع العميل ✓', 'success');
+          return;
+        }
+        onToast(
+          'معرفناش نسجل موقع العميل. اتأكد إن إذن الموقع (GPS) مفتوح للتطبيق وإن النت شغال، وجرب تاني.',
+          'error',
+          6000
+        );
+      })
+      .catch(() => {
+        onToast('معرفناش نسجل موقع العميل. جرب تاني.', 'error', 6000);
+      });
   };
 
   const handleConfirmClear = () => {
     pendingResultRef.current = null;
-    setRegisterError('');
     setDraft(EMPTY_ANALYSIS_DRAFT);
     persistAnalysisDraft(EMPTY_ANALYSIS_DRAFT);
     try {
@@ -651,7 +648,11 @@ export function AnalysisView({
             type="button"
             data-instant-tap="true"
             onClick={handleCalculate}
-            className="btn-primary-app w-full sm:w-auto px-10"
+            className={
+              result
+                ? 'btn-secondary-app w-full sm:w-auto px-8'
+                : 'btn-primary-app w-full sm:w-auto px-10'
+            }
           >
             احسب التحليل
           </button>
@@ -718,15 +719,15 @@ export function AnalysisView({
               </div>
             </div>
 
-            {/* Bottom Action Buttons Row (Secondary Outline) */}
+            {/* Bottom Action Row: the share is the primary action once a result exists */}
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 disabled={shareBusy}
                 onClick={handleShare}
-                className="btn-secondary-app w-full sm:w-auto px-7"
+                className="btn-primary-app w-full sm:w-auto px-8 min-h-[52px] text-base disabled:opacity-60"
               >
-                <Share2 className="w-4 h-4 shrink-0" />
+                <Share2 className="w-5 h-5 shrink-0" />
                 <span>{shareBusy ? 'جاري تجهيز الصورة...' : 'مشاركة صورة التحليل'}</span>
               </button>
             </div>
@@ -851,25 +852,15 @@ export function AnalysisView({
                 اضغط على زر التسجيل الآن ليتم حفظ موقع العميل تلقائياً في الخلفية والمتابعة.
               </p>
 
-              {registerError && (
-                <p
-                  role="alert"
-                  className="text-xs sm:text-sm font-bold text-[#7D0F2E] dark:text-amber-200 leading-relaxed"
-                >
-                  {registerError}
-                </p>
-              )}
-
               <button
                 ref={registerGateButtonRef}
                 type="button"
                 data-instant-tap="true"
-                disabled={registeringMissing}
                 onClick={handleRegisterLocationFromModal}
-                className="btn-primary-app w-full disabled:opacity-60"
+                className="btn-primary-app w-full"
               >
                 <MapPin className="w-5 h-5 shrink-0" />
-                <span>{registeringMissing ? 'جاري تسجيل الموقع...' : 'اضغط للتسجيل'}</span>
+                <span>اضغط للتسجيل</span>
               </button>
             </div>
           </section>
