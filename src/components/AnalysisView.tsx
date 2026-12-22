@@ -844,17 +844,17 @@ export function AnalysisView({
                 <span className="text-emerald-700 dark:text-emerald-400">
                   {missingLocationClient}
                 </span>
-                » مش متسجل في المواقع
+                » مش متسجل موقع ليه
               </p>
 
               <p className="text-xs sm:text-sm font-bold text-[#3E3834] dark:text-[#DDD4CC]">
-                سجّل موقع العميل الأول، وبعدها التحليلة هتتحسب لوحدها. من غير التسجيل مش هينفع تكمل.
+                اضغط على زر التسجيل الآن ليتم حفظ موقع العميل تلقائياً في الخلفية والمتابعة.
               </p>
 
               {registerError && (
                 <p
                   role="alert"
-                  className="text-xs sm:text-sm font-extrabold text-[#6b102e] dark:text-amber-200 bg-[#FDF2F6] dark:bg-[#2C141E] border border-[#7D0F2E]/40 dark:border-[#9B1D42] rounded-xl px-3 py-2 leading-relaxed"
+                  className="text-xs sm:text-sm font-bold text-[#7D0F2E] dark:text-amber-200 leading-relaxed"
                 >
                   {registerError}
                 </p>
@@ -869,7 +869,7 @@ export function AnalysisView({
                 className="btn-primary-app w-full disabled:opacity-60"
               >
                 <MapPin className="w-5 h-5 shrink-0" />
-                <span>{registeringMissing ? 'جاري تسجيل الموقع...' : 'سجّل موقع العميل'}</span>
+                <span>{registeringMissing ? 'جاري تسجيل الموقع...' : 'اضغط للتسجيل'}</span>
               </button>
             </div>
           </section>

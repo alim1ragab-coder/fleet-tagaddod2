@@ -960,6 +960,49 @@ html.dark main .btn-icon-ghost-danger:hover:not(:disabled) {
   background-color: rgba(122, 51, 64, 0.25);
 }
 
+/* Unified App Field Rule: one field treatment for every text input, select and textarea.
+   A warm tinted surface and a crisp hairline so a box reads as a field, not as text.
+   No heavy outline, no drop shadow; the focus ring is a soft halo only while typing. */
+.app-field {
+  background-color: #F7F2E9;
+  border: 1.5px solid #CEC0AE;
+  border-radius: 12px;
+  color: #1E1A18;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.app-field::placeholder {
+  color: #8A8078;
+  opacity: 1;
+}
+.app-field:hover:not(:disabled):not(:focus) {
+  border-color: #B7A691;
+}
+.app-field:focus {
+  outline: none;
+  border-color: #6b102e;
+  background-color: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(107, 16, 46, 0.12);
+}
+.app-field:disabled {
+  opacity: 0.55;
+}
+html.dark .app-field {
+  background-color: #171315;
+  border-color: #3E3438;
+  color: #F5F2F0;
+}
+html.dark .app-field::placeholder {
+  color: #A79C93;
+}
+html.dark .app-field:hover:not(:disabled):not(:focus) {
+  border-color: #4C4046;
+}
+html.dark .app-field:focus {
+  border-color: #0e766d;
+  background-color: #1B1618;
+  box-shadow: 0 0 0 3px rgba(14, 118, 109, 0.22);
+}
+
 /* Override legacy solid logout background so outline buttons stay strictly transparent */
 html.dark main .btn-secondary-danger[data-logout-btn="true"],
 html.dark .btn-secondary-danger[data-logout-btn="true"] {

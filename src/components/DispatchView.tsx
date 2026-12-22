@@ -2064,8 +2064,9 @@ export function DispatchView({
     return {block: blocks[idx], indexNum: idx + 1};
   }, [blocks, duplicateConfirmBlockId]);
 
+  // Field treatment comes from the shared .app-field rule in index.css.
   const inputClass =
-    'w-full px-3 py-2.5 min-h-[44px] text-sm sm:text-base font-bold bg-white dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl text-[#1E1A18] dark:text-[#F5F2F0] focus:outline-none focus:border-[#6b102e] focus:ring-2 focus:ring-[#6b102e]/15';
+    'app-field w-full px-3 py-2.5 min-h-[44px] text-sm sm:text-base font-bold text-[#1E1A18] dark:text-[#F5F2F0]';
 
   if (showSavedOperations) {
     return (
