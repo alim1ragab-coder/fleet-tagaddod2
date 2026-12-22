@@ -165,12 +165,15 @@ export function AnalysisView({
   const [registerError, setRegisterError] = useState('');
   // The analysis that is waiting for its client's location to be registered.
   const pendingResultRef = useRef<LabSampleResult | null>(null);
+  const registerGateButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!missingLocationClient) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const focusTimer = window.setTimeout(() => registerGateButtonRef.current?.focus(), 40);
     return () => {
+      window.clearTimeout(focusTimer);
       document.body.style.overflow = prevOverflow;
     };
   }, [missingLocationClient]);
@@ -463,13 +466,6 @@ export function AnalysisView({
     } finally {
       setRegisteringMissing(false);
     }
-  };
-
-  const handleBackFromMissingLocation = () => {
-    if (registeringMissing) return;
-    pendingResultRef.current = null;
-    setRegisterError('');
-    setMissingLocationClient('');
   };
 
   const handleConfirmClear = () => {
@@ -804,12 +800,24 @@ export function AnalysisView({
         </div>
       )}
 
-      {/* Blocking Centered Modal for Unregistered Client Location */}
+      {/* Blocking gate for an unregistered client: no X, no backdrop close, no Escape.
+          Registering the location is the only way out. */}
       {missingLocationClient && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="missingClientLocationTitle"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              return;
+            }
+            if (e.key === 'Tab') {
+              e.preventDefault();
+              registerGateButtonRef.current?.focus();
+            }
+          }}
           className="fixed inset-0 z-[75] flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm"
         >
           <section className="w-full max-w-md rounded-[28px] bg-white dark:bg-[#191417] border-2 border-emerald-600 dark:border-emerald-400 shadow-2xl overflow-hidden">
@@ -853,6 +861,7 @@ export function AnalysisView({
               )}
 
               <button
+                ref={registerGateButtonRef}
                 type="button"
                 data-instant-tap="true"
                 disabled={registeringMissing}
@@ -861,15 +870,6 @@ export function AnalysisView({
               >
                 <MapPin className="w-5 h-5 shrink-0" />
                 <span>{registeringMissing ? 'جاري تسجيل الموقع...' : 'سجّل موقع العميل'}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={registeringMissing}
-                onClick={handleBackFromMissingLocation}
-                className="w-full py-2.5 min-h-[42px] text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] bg-[#F6F5F8] dark:bg-[#261F23] border-2 border-[#C7C1CB] dark:border-[#4A3F45] rounded-xl disabled:opacity-60"
-              >
-                رجوع لتعديل اسم العميل
               </button>
             </div>
           </section>
