@@ -1497,11 +1497,21 @@ function AppContent() {
    * registered names actually live, so it must stay in the list.
    */
   const analysisClientSuggestions = useMemo(() => {
+    // Saved analyses: their client names reach the app as savedClients, and the
+    // last analysis kept on this device carries one too.
+    let lastAnalysisClient = '';
+    try {
+      const rawDraft = JSON.parse(localStorage.getItem('tagaddod_analysis_draft_v1') || 'null');
+      lastAnalysisClient = String(rawDraft?.clientName || '');
+    } catch {
+      lastAnalysisClient = '';
+    }
     const raw = [
       ...state.savedClients,
       ...state.clientLocations.map((l) => l.clientName),
       ...state.trips.map((t) => t.client),
       ...queuedLocations.map((l) => l.clientName),
+      lastAnalysisClient,
     ];
     const seen = new Map<string, string>();
     for (const value of raw) {
