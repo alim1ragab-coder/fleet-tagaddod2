@@ -20,6 +20,7 @@ import {
   TollExpenseItem,
 } from '../types';
 import {useThumbnailSrc} from '../utils/imageThumbs';
+import {usePhotoImageSrc} from '../utils/imageSource';
 import {
   formatShareDate,
   formatTimestamp,
@@ -239,24 +240,25 @@ function getNormalizedItems(entry: {
 }
 
 function ProofThumbImage({
-  dataUrl,
+  photo,
   alt,
   onOpen,
   onFail,
   className,
 }: {
-  dataUrl: string;
+  photo: {dataUrl?: string; imageId?: string; url?: string};
   alt: string;
-  onOpen: () => void;
+  onOpen: (src: string) => void;
   onFail: () => void;
   className: string;
 }) {
-  const cached = useThumbnailSrc(dataUrl, 128);
+  const full = usePhotoImageSrc(photo);
+  const cached = useThumbnailSrc(full, 128, photo.imageId ? 'img:' + photo.imageId : undefined);
   return (
     <img
-      src={cached || dataUrl}
+      src={cached || full}
       alt={alt}
-      onClick={onOpen}
+      onClick={() => onOpen(full)}
       onError={onFail}
       loading="lazy"
       decoding="async"
@@ -1070,9 +1072,9 @@ export function BasculeTollsView({
                                 </div>
                               ) : (
                                 <ProofThumbImage
-                                  dataUrl={photo.dataUrl}
+                                  photo={photo}
                                   alt={`إيصال بسكول ${idx + 1}`}
-                                  onOpen={() => setLightboxImg(photo.dataUrl)}
+                                  onOpen={(src) => setLightboxImg(src)}
                                   onFail={() =>
                                     setFailedThumbIds((prev) => ({
                                       ...prev,
@@ -1261,9 +1263,9 @@ export function BasculeTollsView({
                                   </div>
                                 ) : (
                                   <ProofThumbImage
-                                    dataUrl={photo.dataUrl}
+                                    photo={photo}
                                     alt={`إيصال كارتة ${idx + 1}`}
-                                    onOpen={() => setLightboxImg(photo.dataUrl)}
+                                    onOpen={(src) => setLightboxImg(src)}
                                     onFail={() =>
                                       setFailedThumbIds((prev) => ({
                                         ...prev,
@@ -1496,9 +1498,9 @@ export function BasculeTollsView({
                           title={p.title}
                         >
                           <ProofThumbImage
-                            dataUrl={p.url}
+                            photo={{dataUrl: p.url}}
                             alt={p.title}
-                            onOpen={() => setLightboxImg(p.url)}
+                            onOpen={(src) => setLightboxImg(src)}
                             onFail={() => {}}
                             className="w-full h-full object-cover"
                           />

@@ -222,6 +222,8 @@ export interface ProofPhotoItem {
   dataUrl: string;
   name: string;
   url?: string;
+  /** Server-side image id. When present without dataUrl, the bytes are fetched on demand. */
+  imageId?: string;
 }
 
 export interface BasculeClientItem {

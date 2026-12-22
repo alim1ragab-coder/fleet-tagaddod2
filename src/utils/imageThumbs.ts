@@ -51,8 +51,8 @@ export function thumbKey(dataUrl: string, maxPx: number): string {
   return `${maxPx}|${n}|${dataUrl.slice(0, 48)}|${dataUrl.slice(n - 48)}`;
 }
 
-export function isKnownThumb(dataUrl: string, maxPx = 128): boolean {
-  return known.has(thumbKey(dataUrl, maxPx));
+export function isKnownThumb(dataUrl: string, maxPx = 128, cacheKey?: string): boolean {
+  return known.has(cacheKey || thumbKey(dataUrl, maxPx));
 }
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -153,13 +153,13 @@ async function renderThumb(dataUrl: string, maxPx: number): Promise<Blob> {
 }
 
 /** Synchronous memory hit, or '' when the thumbnail is not ready yet. */
-export function getThumbUrl(dataUrl: string, maxPx = 128): string {
-  return memory.get(thumbKey(dataUrl, maxPx)) || '';
+export function getThumbUrl(dataUrl: string, maxPx = 128, cacheKey?: string): string {
+  return memory.get(cacheKey || thumbKey(dataUrl, maxPx)) || '';
 }
 
 /** Resolve a thumbnail URL, reading IndexedDB first and generating once if needed. */
-export function ensureThumbUrl(dataUrl: string, maxPx = 128): Promise<string> {
-  const key = thumbKey(dataUrl, maxPx);
+export function ensureThumbUrl(dataUrl: string, maxPx = 128, cacheKey?: string): Promise<string> {
+  const key = cacheKey || thumbKey(dataUrl, maxPx);
   const cached = memory.get(key);
   if (cached) return Promise.resolve(cached);
   const inFlight = pending.get(key);
@@ -189,17 +189,20 @@ export function ensureThumbUrl(dataUrl: string, maxPx = 128): Promise<string> {
  * still being read from IndexedDB, and the original source otherwise, so the
  * picture never disappears or changes what it shows.
  */
-export function useThumbnailSrc(src: string, maxPx = 128): string {
+export function useThumbnailSrc(src: string, maxPx = 128, cacheKey?: string): string {
   const isDataUrl = src.startsWith('data:');
-  const [thumb, setThumb] = useState(() => (isDataUrl ? getThumbUrl(src, maxPx) : ''));
+  const cacheable = Boolean(cacheKey) || isDataUrl;
+  const [thumb, setThumb] = useState(() =>
+    cacheable ? getThumbUrl(src, maxPx, cacheKey) : ''
+  );
   const fallbackTimer = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!isDataUrl) {
+    if (!cacheable) {
       setThumb('');
       return;
     }
-    const hit = getThumbUrl(src, maxPx);
+    const hit = getThumbUrl(src, maxPx, cacheKey);
     if (hit) {
       setThumb(hit);
       return;
@@ -207,12 +210,12 @@ export function useThumbnailSrc(src: string, maxPx = 128): string {
     let alive = true;
     // If a thumbnail is known to be cached, hold the full-size source back so the
     // browser does not start decoding it; fall back after a short wait.
-    if (isKnownThumb(src, maxPx)) {
+    if (isKnownThumb(src, maxPx, cacheKey)) {
       fallbackTimer.current = window.setTimeout(() => {
         if (alive && !getThumbUrl(src, maxPx)) setThumb(src);
       }, 400);
     }
-    ensureThumbUrl(src, maxPx)
+    ensureThumbUrl(src, maxPx, cacheKey)
       .then((url) => {
         if (alive) setThumb(url);
       })
@@ -224,9 +227,9 @@ export function useThumbnailSrc(src: string, maxPx = 128): string {
       if (fallbackTimer.current) window.clearTimeout(fallbackTimer.current);
       fallbackTimer.current = null;
     };
-  }, [src, isDataUrl, maxPx]);
+  }, [src, isDataUrl, maxPx, cacheKey]);
 
-  if (!isDataUrl) return src;
+  if (!cacheable) return src;
   if (thumb) return thumb;
-  return isKnownThumb(src, maxPx) ? '' : src;
+  return isKnownThumb(src, maxPx, cacheKey) ? '' : src;
 }
