@@ -580,11 +580,9 @@ function getState_(phone,payload) {
   for (let i = allTrips.length - 1; i >= 0; i--) {
     const t = allTrips[i];
     if (t.place) placeSet[String(t.place).trim()] = true;
-    if (t.client) clientSet[String(t.client).trim()] = true;
   }
   for (let i = 0; i < clientLocations.length; i++) {
     const loc = clientLocations[i];
-    if (loc.place) placeSet[String(loc.place).trim()] = true;
     if (loc.clientName) clientSet[String(loc.clientName).trim()] = true;
   }
   const savedPlaces = Object.keys(placeSet).filter(Boolean).sort((a,b) => a.localeCompare(b,'ar')).slice(0,300);

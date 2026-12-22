@@ -1,27 +1,26 @@
 import {normalizeArabicText} from './arabicNormalize';
 
 export interface ClientSuggestionInputs {
-  savedClients?: string[];
-  tripClients?: Array<string | undefined>;
+  locationClients?: Array<string | undefined>;
   savedPlaces?: string[];
   locationPlaces?: Array<string | undefined>;
-  draftClient?: string;
+  tripPlaces?: Array<string | undefined>;
 }
 
 /**
- * Customer names for the analysis form, and nothing else.
+ * Registered customer names for the analysis form, and nothing else.
  *
- * Places are a different field's vocabulary: any name that is also a known place
- * is dropped here, so «مخزن الاشراف» can never be offered as a customer. Names
- * come from the registered-customer list, the client on بدل السفر records and
- * the client of the last saved analysis.
+ * Travel places and trip destinations (such as «مطاعم المنصورة», «مخزن الأشراف»,
+ * «مخزن طنطا») belong strictly to بدل السفر and must never be offered in the
+ * analysis client field. The sole source here is registered customer names
+ * (`clientLocations.clientName` plus any queued registrations), with any known
+ * place name excluded as an extra guard.
  */
 export function buildAnalysisClientSuggestions({
-  savedClients = [],
-  tripClients = [],
+  locationClients = [],
   savedPlaces = [],
   locationPlaces = [],
-  draftClient = '',
+  tripPlaces = [],
 }: ClientSuggestionInputs): string[] {
   const placeNorms = new Set<string>();
   const addPlace = (value?: string) => {
@@ -30,10 +29,10 @@ export function buildAnalysisClientSuggestions({
   };
   savedPlaces.forEach(addPlace);
   locationPlaces.forEach(addPlace);
+  tripPlaces.forEach(addPlace);
 
-  const raw = [...savedClients, ...tripClients, draftClient];
   const seen = new Map<string, string>();
-  for (const value of raw) {
+  for (const value of locationClients) {
     const clean = String(value || '')
       .trim()
       .replace(/\s+/g, ' ');

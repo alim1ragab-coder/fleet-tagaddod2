@@ -286,6 +286,31 @@ export function pruneLocationTermsFromOtherFields(): void {
   }
 }
 
+const ANALYSIS_CLIENT_ISOLATION_KEY = 'tagaddod_analysis_client_isolated_v1';
+
+/**
+ * One-time cleanup for devices already on v2 that cached travel places/destinations
+ * inside `analysis:client`. The list is immediately rebuilt from registered customer
+ * locations only, while every other field bucket remains untouched.
+ */
+export function resetLegacyAnalysisClientBucket(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (localStorage.getItem(ANALYSIS_CLIENT_ISOLATION_KEY) === '1') return;
+    const store = readStore();
+    let changed = false;
+    if (store['analysis:client']) {
+      delete store['analysis:client'];
+      writeStore(store);
+      changed = true;
+    }
+    localStorage.setItem(ANALYSIS_CLIENT_ISOLATION_KEY, '1');
+    if (changed) notifyListeners();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export interface RankedSuggestionItem {
   label: string;
   norm: string;

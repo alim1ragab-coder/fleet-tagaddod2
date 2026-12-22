@@ -58,10 +58,7 @@ import {HomeLauncherView} from './components/HomeLauncherView';
 import {LocationsView} from './components/LocationsView';
 import {RecordsView} from './components/RecordsView';
 import {QueueDetailsPanel, QueueDetailLine} from './components/QueueDetailsPanel';
-import {
-  buildAnalysisClientSuggestions,
-  readLastAnalysisClient,
-} from './utils/analysisClientSources';
+import {buildAnalysisClientSuggestions} from './utils/analysisClientSources';
 import {SettlementView} from './components/SettlementView';
 import {ExtraDayFormView, TripFormView} from './components/TripsAndExtraView';
 import {
@@ -98,6 +95,7 @@ import {
   migrateIsolatedSuggestions,
   pruneForeignTermsFromBucket,
   pruneLocationTermsFromOtherFields,
+  resetLegacyAnalysisClientBucket,
 } from './utils/suggestionStore';
 import {
   APP_CONFIG,
@@ -440,6 +438,7 @@ function AppContent() {
   useEffect(() => {
     migrateIsolatedSuggestions();
     pruneLocationTermsFromOtherFields();
+    resetLegacyAnalysisClientBucket();
   }, []);
 
   const hasSeenTripReminderToday = (key: string): boolean => {
@@ -1448,8 +1447,34 @@ function AppContent() {
             .map((c) => normalizeArabicText(c))
             .filter(Boolean)
         );
+        const ownAnalysisClientNorms = new Set(
+          [
+            ...stateRef.current.clientLocations.map((l) => l.clientName),
+            ...queuedLocations.map((l) => l.clientName),
+          ]
+            .map((c) => normalizeArabicText(c))
+            .filter(Boolean)
+        );
+        const foreignAnalysisNorms = new Set(
+          [
+            ...allPlaces,
+            ...allClients,
+            ...stateRef.current.savedPlaces,
+            ...stateRef.current.savedClients,
+            ...stateRef.current.clientLocations.map((l) => l.place),
+            ...queuedLocations.map((l) => l.place),
+          ]
+            .map((v) => normalizeArabicText(v))
+            .filter(Boolean)
+        );
         pruneForeignTermsFromBucket('trip:place', foreignPlaceNorms, ownTripPlaceNorms, normalizeArabicText);
         pruneForeignTermsFromBucket('trip:client', foreignClientNorms, ownTripClientNorms, normalizeArabicText);
+        pruneForeignTermsFromBucket(
+          'analysis:client',
+          foreignAnalysisNorms,
+          ownAnalysisClientNorms,
+          normalizeArabicText
+        );
       })
       .catch(() => {
         // Allow retry later if offline/transient error
@@ -1496,24 +1521,50 @@ function AppContent() {
   );
 
   /**
-   * Every field in the real state that can carry a customer name, folded into one
-   * list for the analysis autocomplete. The locations' clientName is where the rep
-   * registered names actually live, so it must stay in the list.
+   * Analysis customer suggestions come strictly from registered customer locations
+   * (`clientLocations.clientName` + queued registrations) and never from travel
+   * records (`trips.place`, `trips.client`, or the legacy mixed `savedClients`).
    */
   const analysisClientSuggestions = useMemo(
     () =>
       buildAnalysisClientSuggestions({
-        savedClients: state.savedClients,
-        tripClients: state.trips.map((trip) => trip.client),
+        locationClients: locationOnlyClients,
         savedPlaces: state.savedPlaces,
-        locationPlaces: [
-          ...state.clientLocations.map((location) => location.place),
-          ...queuedLocations.map((location) => location.place),
-        ],
-        draftClient: readLastAnalysisClient(),
+        locationPlaces: locationOnlyPlaces,
+        tripPlaces: tripOnlyPlaceSuggestions,
       }),
-    [state.savedClients, state.trips, state.savedPlaces, state.clientLocations, queuedLocations]
+    [locationOnlyClients, state.savedPlaces, locationOnlyPlaces, tripOnlyPlaceSuggestions]
   );
+
+  useEffect(() => {
+    if (!recordsSyncReady) return;
+    const ownNorms = new Set(
+      locationOnlyClients.map((c) => normalizeArabicText(c)).filter(Boolean)
+    );
+    const foreignNorms = new Set(
+      [
+        ...tripOnlyPlaceSuggestions,
+        ...tripOnlyClientSuggestions,
+        ...state.trips.map((t) => t.place),
+        ...state.trips.map((t) => t.client),
+        ...state.savedPlaces,
+        ...state.savedClients,
+        ...locationOnlyPlaces,
+      ]
+        .map((v) => normalizeArabicText(v))
+        .filter(Boolean)
+    );
+    pruneForeignTermsFromBucket('analysis:client', foreignNorms, ownNorms, normalizeArabicText);
+  }, [
+    recordsSyncReady,
+    locationOnlyClients,
+    locationOnlyPlaces,
+    tripOnlyPlaceSuggestions,
+    tripOnlyClientSuggestions,
+    state.trips,
+    state.savedPlaces,
+    state.savedClients,
+  ]);
 
   const hasSavedClientLocation = useCallback(
     (clientName: string) => {

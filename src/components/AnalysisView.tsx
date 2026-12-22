@@ -374,9 +374,6 @@ export function AnalysisView({
     }
     recordFieldSuggestion('analysis:vehicleType', vehicleType.trim());
     const trimmedClient = clientName.trim();
-    if (trimmedClient) {
-      recordFieldSuggestion('analysis:client', trimmedClient);
-    }
     setValidationError('');
 
     // A registered client goes straight through with no extra prompt.
@@ -386,6 +383,9 @@ export function AnalysisView({
       return;
     }
 
+    if (trimmedClient) {
+      recordFieldSuggestion('analysis:client', trimmedClient);
+    }
     pendingResultRef.current = null;
     setMissingLocationClient('');
     setCalculatedResult(nextResult);
@@ -452,6 +452,7 @@ export function AnalysisView({
     void onRegisterClientLocation(targetClient)
       .then((registered) => {
         if (registered || hasSavedClientLocation(targetClient)) {
+          recordFieldSuggestion('analysis:client', targetClient);
           onToast('تم تسجيل موقع العميل ✓', 'success');
           return;
         }
