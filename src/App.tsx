@@ -58,6 +58,10 @@ import {HomeLauncherView} from './components/HomeLauncherView';
 import {LocationsView} from './components/LocationsView';
 import {RecordsView} from './components/RecordsView';
 import {QueueDetailsPanel, QueueDetailLine} from './components/QueueDetailsPanel';
+import {
+  buildAnalysisClientSuggestions,
+  readLastAnalysisClient,
+} from './utils/analysisClientSources';
 import {SettlementView} from './components/SettlementView';
 import {ExtraDayFormView, TripFormView} from './components/TripsAndExtraView';
 import {
@@ -1496,35 +1500,20 @@ function AppContent() {
    * list for the analysis autocomplete. The locations' clientName is where the rep
    * registered names actually live, so it must stay in the list.
    */
-  const analysisClientSuggestions = useMemo(() => {
-    // Saved analyses: their client names reach the app as savedClients, and the
-    // last analysis kept on this device carries one too.
-    let lastAnalysisClient = '';
-    try {
-      const rawDraft = JSON.parse(localStorage.getItem('tagaddod_analysis_draft_v1') || 'null');
-      lastAnalysisClient = String(rawDraft?.clientName || '');
-    } catch {
-      lastAnalysisClient = '';
-    }
-    const raw = [
-      ...state.savedClients,
-      ...state.clientLocations.map((l) => l.clientName),
-      ...state.trips.map((t) => t.client),
-      ...queuedLocations.map((l) => l.clientName),
-      lastAnalysisClient,
-    ];
-    const seen = new Map<string, string>();
-    for (const value of raw) {
-      const clean = String(value || '')
-        .trim()
-        .replace(/\s+/g, ' ');
-      if (!clean) continue;
-      const key = normalizeArabicText(clean);
-      if (!key || seen.has(key)) continue;
-      seen.set(key, clean);
-    }
-    return [...seen.values()];
-  }, [state.savedClients, state.clientLocations, state.trips, queuedLocations]);
+  const analysisClientSuggestions = useMemo(
+    () =>
+      buildAnalysisClientSuggestions({
+        savedClients: state.savedClients,
+        tripClients: state.trips.map((trip) => trip.client),
+        savedPlaces: state.savedPlaces,
+        locationPlaces: [
+          ...state.clientLocations.map((location) => location.place),
+          ...queuedLocations.map((location) => location.place),
+        ],
+        draftClient: readLastAnalysisClient(),
+      }),
+    [state.savedClients, state.trips, state.savedPlaces, state.clientLocations, queuedLocations]
+  );
 
   const hasSavedClientLocation = useCallback(
     (clientName: string) => {
