@@ -67,6 +67,15 @@ interface SavedRepMapping {
 
 const VEHICLE_TYPES = ['فنطاس', 'دبابة', 'جامبو', 'نقل'];
 
+// One neutral chip for every vehicle type; only the chosen one is filled, so a
+// type can never be mistaken for another. Used by the block type selector.
+const vehicleTypeChipClass = (selected: boolean) =>
+  `px-2.5 py-1 min-h-[32px] text-xs rounded-[10px] border inline-flex items-center gap-1 transition-colors ${
+    selected
+      ? 'border-[#0F766E] bg-[#0F766E] text-white font-extrabold shadow-sm dark:border-teal-400 dark:bg-teal-600 dark:text-white'
+      : 'border-[#D1D4DB] bg-transparent text-[#4A433E] font-semibold hover:border-[#B9BEC7] dark:border-[#A7EAE3]/22 dark:text-[#A7EAE3]/75'
+  }`;
+
 function loadCustomVehicleTypes(): string[] {
   try {
     const raw = JSON.parse(localStorage.getItem(VEHICLE_TYPES_STORAGE_KEY) || '[]');
@@ -2344,26 +2353,20 @@ export function DispatchView({
                             key={t}
                             type="button"
                             onClick={() => updateBlock(block.id, (b) => ({...b, vehicleType: t}))}
-                            className={`px-2.5 py-1 min-h-[32px] text-xs rounded-[10px] border bg-transparent transition-colors ${
-                              selected
-                                ? 'border-[#4a4d55] text-[#1f2937] font-semibold dark:border-[#A7EAE3]/70 dark:text-[#EEF1F6]'
-                                : 'border-[#D1D4DB] text-[#6b7280] font-normal dark:border-[#A7EAE3]/22 dark:text-[#A7EAE3]/75'
-                            }`}
+                            className={vehicleTypeChipClass(selected)}
                           >
-                            {t}
+                            {selected && <Check className="w-3 h-3 shrink-0" />}
+                            <span>{t}</span>
                           </button>
                         );
                       })}
                       <button
                         type="button"
                         onClick={() => updateBlock(block.id, (b) => ({...b, vehicleType: ''}))}
-                        className={`px-2.5 py-1 min-h-[32px] text-xs rounded-[10px] border bg-transparent transition-colors ${
-                          block.vehicleType === ''
-                            ? 'border-[#4a4d55] text-[#1f2937] font-semibold dark:border-[#A7EAE3]/70 dark:text-[#EEF1F6]'
-                            : 'border-[#D1D4DB] text-[#6b7280] font-normal dark:border-[#A7EAE3]/22 dark:text-[#A7EAE3]/75'
-                        }`}
+                        className={vehicleTypeChipClass(block.vehicleType === '')}
                       >
-                        بدون
+                        {block.vehicleType === '' && <Check className="w-3 h-3 shrink-0" />}
+                        <span>بدون</span>
                       </button>
                     </div>
                   </div>
