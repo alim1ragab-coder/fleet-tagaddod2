@@ -747,7 +747,7 @@ export function SmartSuggestionInput({
       .filter(
         (item) => item.norm.startsWith(typedQuery) || item.norm.includes(typedQuery)
       )
-      .slice(0, 6);
+      .slice(0, 4);
   }, [variant, rankedItems, typedQuery]);
   const menuOpen = menuItems.length > 0 && focused && typedQuery.length > 0;
   const opensOnFocus = inlineDisplay === 'onFocus' || variant === 'menu';
@@ -819,7 +819,7 @@ export function SmartSuggestionInput({
         <ul
           role="listbox"
           aria-label={suggestionLabel}
-          className="rounded-2xl border border-[#D1D4DB] dark:border-[#204349] bg-white dark:bg-[#14262A] shadow-[0_10px_24px_rgba(17,24,39,0.12)] overflow-hidden divide-y divide-[#EFE7EA] dark:divide-[#204349]"
+          className="w-full rounded-2xl border border-[#D1D4DB] dark:border-[#204349] bg-white dark:bg-[#14262A] shadow-[0_10px_24px_rgba(17,24,39,0.12)] overflow-hidden divide-y divide-[#EFE7EA] dark:divide-[#204349]"
         >
           {menuItems.map((item) => {
             const selected = normalizeSuggestionTerm(value) === item.norm;
@@ -835,13 +835,15 @@ export function SmartSuggestionInput({
                     setFocused(false);
                     ctx?.clearFocus(id);
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-4 py-3 min-h-[44px] text-start text-sm font-extrabold break-words transition-colors ${
+                  className={`w-full flex items-center justify-between gap-2 px-4 py-3 min-h-[44px] text-start text-sm font-extrabold transition-colors ${
                     selected
                       ? 'bg-[#F6EFF1] dark:bg-[#204349]/60 text-[#6b102e] dark:text-[#A7EAE3]'
                       : 'text-[#1D242E] dark:text-[#EEF1F6] hover:bg-[#F6F1F3] dark:hover:bg-[#204349]/40'
                   }`}
                 >
-                  <span>{item.label}</span>
+                  <span className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
+                    {item.label}
+                  </span>
                   {selected && <Check className="w-4 h-4 shrink-0" />}
                 </button>
               </li>
