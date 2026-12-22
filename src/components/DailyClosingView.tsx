@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import {Account, CloseDaySheetRecord, DailyClosingRecord, ProofPhotoItem} from '../types';
+import {useThumbnailSrc} from '../utils/imageThumbs';
 import {
   formatShareDate,
   formatTimestamp,
@@ -164,7 +165,8 @@ function InvoiceThumbButton({
   onPreview: (img: LightboxImageState) => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const thumbSrc = getPhotoThumbnailSrc(photo);
+  const cachedThumb = useThumbnailSrc(photo.dataUrl || '', 160);
+  const thumbSrc = cachedThumb || getPhotoThumbnailSrc(photo);
   const fullSrc = getPhotoFullSrc(photo);
 
   if (!thumbSrc || imgFailed) {
@@ -202,6 +204,8 @@ function InvoiceThumbButton({
         src={thumbSrc}
         alt={label}
         referrerPolicy="no-referrer"
+        loading="lazy"
+        decoding="async"
         onError={() => setImgFailed(true)}
         className="w-full h-full object-cover"
       />
