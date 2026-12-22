@@ -1062,7 +1062,7 @@ export function RecordsView({
                 <p className="text-xs font-semibold text-[#3E3834] dark:text-[#DBD2CA] font-mono-tabular">
                   إجمالي الرحلات: {tripCount} · إجمالي البدل:{' '}
                   {formatMoney(tripAllowanceTotal + localAllowance)}
-                  {queuedTrips.length ? ` · بانتظار المزامنة: ${queuedTrips.length}` : ''}
+                  {queuedTrips.length ? ` · بانتظار الإرسال: ${queuedTrips.length}` : ''}
                 </p>
               </div>
               <button

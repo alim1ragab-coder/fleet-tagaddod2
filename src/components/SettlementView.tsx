@@ -553,7 +553,7 @@ export function SettlementView({
           </h2>
           <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF]">
             آخر 10 تسويات محفوظة في Google Sheets
-            {queuedRows.length ? ` · ${queuedRows.length} بانتظار المزامنة` : ''}
+            {queuedRows.length ? ` · ${queuedRows.length} بانتظار الإرسال` : ''}
           </p>
         </div>
 
