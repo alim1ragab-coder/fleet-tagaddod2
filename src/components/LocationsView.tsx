@@ -18,7 +18,7 @@ import {
   reverseGeocodePlace,
 } from '../utils/sheetsApi';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
-import {matchExistingCanonicalPlace} from '../utils/arabicNormalize';
+import {cleanDisplayLabel, matchExistingCanonicalPlace, normalizeArabicText} from '../utils/arabicNormalize';
 import {ConfirmModal, ConfirmModalConfig} from './ConfirmModal';
 import {SaveStatusBadge} from './SaveStatusBadge';
 import {ClientGpsIcon} from './FleetIcons';
@@ -53,6 +53,61 @@ interface LocationsViewProps {
 }
 
 const LOCATION_DRAFT_STORAGE_KEY = 'tagaddod_location_draft_v1';
+
+interface DuplicateLocationGroup {
+  normName: string;
+  displayName: string;
+  keeper: ClientLocation;
+  extras: ClientLocation[];
+}
+
+function locationCompleteness(loc: ClientLocation): number {
+  let score = 0;
+  if (String(loc.mapsUrl || '').trim()) score += 3;
+  if (String(loc.place || '').trim()) score += 2;
+  if (String(loc.notes || '').trim()) score += 1;
+  if (loc.lat !== undefined && loc.lat !== '' && loc.lng !== undefined && loc.lng !== '') score += 1;
+  return score;
+}
+
+/**
+ * Groups saved customer locations that belong to the same client after Arabic normalization.
+ * Each group keeps the most complete record and lists the extras that would be removed.
+ */
+function findDuplicateLocationGroups(locations: ClientLocation[]): DuplicateLocationGroup[] {
+  const buckets = new Map<string, ClientLocation[]>();
+  for (const loc of locations) {
+    if (loc.isLocalQueue) continue;
+    const norm = normalizeArabicText(loc.clientName);
+    if (!norm) continue;
+    const list = buckets.get(norm) || [];
+    list.push(loc);
+    buckets.set(norm, list);
+  }
+
+  const groups: DuplicateLocationGroup[] = [];
+  buckets.forEach((list, normName) => {
+    if (list.length < 2) return;
+    const sorted = [...list].sort(
+      (a, b) =>
+        locationCompleteness(b) - locationCompleteness(a) ||
+        String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    );
+    groups.push({
+      normName,
+      displayName: cleanDisplayLabel(sorted[0].clientName),
+      keeper: sorted[0],
+      extras: sorted.slice(1),
+    });
+  });
+
+  groups.sort(
+    (a, b) =>
+      b.extras.length - a.extras.length ||
+      a.displayName.localeCompare(b.displayName, 'ar')
+  );
+  return groups;
+}
 
 interface LocationDraftState {
   clientName: string;
@@ -140,6 +195,58 @@ export function LocationsView({
   const [syncBusy, setSyncBusy] = useState(false);
   const [gpsWarning, setGpsWarning] = useState('');
   const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
+
+  const duplicateGroups = useMemo(
+    () => findDuplicateLocationGroups(clientLocations),
+    [clientLocations]
+  );
+  const duplicateExtrasCount = useMemo(
+    () => duplicateGroups.reduce((sum, group) => sum + group.extras.length, 0),
+    [duplicateGroups]
+  );
+
+  const handleCleanupDuplicates = () => {
+    if (duplicateGroups.length === 0) {
+      onToast('مفيش تكرار في مواقع العملاء.', 'info', 3000);
+      return;
+    }
+    const lines = duplicateGroups.slice(0, 6).map((group) => {
+      const keeperPlace = group.keeper.place?.trim() || 'بدون منطقة';
+      const keeperBy = group.keeper.createdByName?.trim() || '—';
+      return `• «${group.displayName}» — هيفضل سجل ${keeperPlace} (أضافه: ${keeperBy}) وهيتم مسح ${group.extras.length}`;
+    });
+    if (duplicateGroups.length > 6) {
+      lines.push(`و${duplicateGroups.length - 6} عميل كمان.`);
+    }
+    setConfirmModal({
+      title: 'تنظيف التكرار',
+      message: `فيه ${duplicateGroups.length} عميل عندهم سجلات مكررة:\n\n${lines.join(
+        '\n'
+      )}\n\nالسجل اللي هيفضل هو الأكمل بيانات وصاحبه الأصلي زي ما هو. متأكد؟`,
+      confirmLabel: `امسح ${duplicateExtrasCount} سجل`,
+      cancelLabel: 'إلغاء',
+      tone: 'warning',
+      onConfirm: async () => {
+        setConfirmModal(null);
+        if (!navigator.onLine) {
+          onToast('النت فاصل. افتحه الأول وحاول تاني.', 'warning', 5000);
+          return;
+        }
+        let removed = 0;
+        for (const group of duplicateGroups) {
+          for (const extra of group.extras) {
+            const ok = await onDeleteLocation(extra.id);
+            if (ok) removed += 1;
+          }
+        }
+        onToast(
+          removed ? `تم مسح ${removed} سجل مكرر ✓` : 'مفيش سجلات اتسمحت. حاول تاني.',
+          removed ? 'success' : 'warning',
+          4000
+        );
+      },
+    });
+  };
 
   const handleShareLocation = async (loc: ClientLocation) => {
     const clientLabel = loc.clientName?.trim() || 'عميل';
@@ -485,12 +592,12 @@ export function LocationsView({
             </h2>
             <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] font-mono-tabular">
               إجمالي المواقع المحفوظة: {clientLocations.length}
-              {queuedLocations.length ? ` · بانتظار المزامنة: ${queuedLocations.length}` : ''}
+              {queuedLocations.length ? ` · بانتظار الإرسال: ${queuedLocations.length}` : ''}
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="relative flex-1 sm:w-64">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative w-full sm:w-64 sm:flex-1">
               <Search className="w-4 h-4 text-neutral-600 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
               <input
                 type="search"
@@ -500,6 +607,20 @@ export function LocationsView({
                 className="w-full ps-9 pe-3 py-2 text-xs bg-white dark:bg-[#1E191B] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={handleCleanupDuplicates}
+              className="px-3.5 py-2 text-xs font-bold border-2 border-amber-500 dark:border-amber-400 bg-white dark:bg-[#1E191B] text-amber-900 dark:text-amber-200 rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:bg-amber-50 dark:hover:bg-amber-950/30 min-h-[40px]"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>تنظيف التكرار</span>
+              {duplicateExtrasCount > 0 && (
+                <span className="px-1.5 min-w-[20px] h-5 text-xs font-extrabold font-mono-tabular bg-red-600 text-white rounded-full inline-flex items-center justify-center">
+                  {duplicateExtrasCount > 99 ? '99+' : duplicateExtrasCount}
+                </span>
+              )}
+            </button>
 
             <button
               type="button"

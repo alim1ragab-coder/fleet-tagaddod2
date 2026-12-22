@@ -148,7 +148,7 @@ export function describeQueuedMutation(item: QueuedMutation): DescribedQueuedIte
   return {
     requestId: item.requestId,
     title: 'عملية محفوظة',
-    detail: p.date || 'طلب معلق بانتظار المزامنة',
+    detail: p.date || 'طلب بانتظار الإرسال',
     failed,
     error,
   };

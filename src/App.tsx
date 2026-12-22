@@ -86,11 +86,13 @@ import {
   normalizeArabicText,
   resolveCanonicalPlace,
 } from './utils/arabicNormalize';
+import {resolveDuplicateClientLocation} from './utils/clientLocationDedupe';
 import {exportExtraDaysExcelReport, exportTripsExcelReport} from './utils/excelExport';
 import {describeQueuedMutation} from './utils/queueDescribe';
 import {
   migrateIsolatedSuggestions,
   pruneForeignTermsFromBucket,
+  pruneLocationTermsFromOtherFields,
 } from './utils/suggestionStore';
 import {
   APP_CONFIG,
@@ -431,6 +433,7 @@ function AppContent() {
 
   useEffect(() => {
     migrateIsolatedSuggestions();
+    pruneLocationTermsFromOtherFields();
   }, []);
 
   const hasSeenTripReminderToday = (key: string): boolean => {
@@ -810,6 +813,7 @@ function AppContent() {
           : 'جاري حفظ التسوية في Google Sheets...';
       }
       if (action === 'add_location') return 'جاري حفظ موقع العميل في Google Sheets...';
+      if (action === 'delete_location') return 'جاري حذف موقع العميل من Google Sheets...';
       if (action === 'add_dispatch') return 'جاري حفظ حركة السيارة في Google Sheets...';
       if (action === 'save_dispatch_vehicle') return 'جاري حفظ بيانات العربية والسائق في Google Sheets...';
       if (action === 'delete_dispatch_vehicle') return 'جاري حذف العربية من Google Sheets...';
@@ -832,6 +836,7 @@ function AppContent() {
         return payload?.isCustody ? 'حفظ مصاريف العهدة' : 'حفظ التسوية';
       }
       if (action === 'add_location') return 'حفظ موقع العميل';
+      if (action === 'delete_location') return 'حذف موقع عميل';
       if (action === 'add_dispatch') return 'حفظ حركة السيارة';
       if (action === 'save_dispatch_vehicle') return 'حفظ بيانات عربية';
       if (action === 'delete_dispatch_vehicle') return 'حذف بيانات عربية';
@@ -981,6 +986,28 @@ function AppContent() {
           setMutationQueue(afterSuccess);
           didSync = true;
 
+          // A location save that filled in a record which had no area yet replaces the old row.
+          // The old row is removed only now, after the new one landed, so nothing is ever lost.
+          const replaceLocationId = String(
+            item.action === 'add_location' ? item.payload?.replaceLocationId || '' : ''
+          ).trim();
+          if (replaceLocationId) {
+            const cleanupItem: QueuedMutation = {
+              requestId: newRequestId(),
+              action: 'delete_location',
+              payload: {id: replaceLocationId},
+              userPhone: normalizePhone(activeUser.phone),
+              createdAt: new Date().toISOString(),
+              status: 'queued',
+              error: '',
+              hasAttempted: false,
+              failCount: 0,
+              queuedOffline: false,
+            };
+            queueRef.current = [...queueRef.current, cleanupItem];
+            setMutationQueue(queueRef.current);
+          }
+
           const wasBackground = Boolean(item.queuedOffline || (item.failCount || 0) > 0);
           if (item.action === 'review_records' && Array.isArray(result.updatedIds)) {
             const verb = item.payload.status === 'approved' ? 'قبول' : 'رفض';
@@ -1068,6 +1095,42 @@ function AppContent() {
         setView('auth');
         return false;
       }
+      let payloadToQueue = payload;
+      if (action === 'add_location') {
+        const duplicateResult = resolveDuplicateClientLocation(
+          payload,
+          activeUser,
+          queueRef.current,
+          stateRef.current.clientLocations
+        );
+        if (duplicateResult.kind === 'unchanged') {
+          showToast('موقع العميل ده محفوظ بالفعل ✓', 'info', 3000);
+          return true;
+        }
+        if (duplicateResult.kind === 'updated-pending') {
+          queueRef.current = duplicateResult.nextQueue;
+          setMutationQueue(duplicateResult.nextQueue);
+          showToast('تم تحديث موقع العميل ✓', 'success', 3000);
+          return true;
+        }
+        if (duplicateResult.kind === 'replaced') {
+          payloadToQueue = duplicateResult.payload;
+        }
+        if (duplicateResult.kind === 'confirm-replace') {
+          showToast(duplicateResult.message, 'warning', 8000, {
+            label: 'غيّر الموقع',
+            onClick: () => {
+              setToast(null);
+              enqueueMutation('add_location', duplicateResult.payload);
+            },
+          });
+          return false;
+        }
+        if (duplicateResult.kind === 'blocked') {
+          showToast(duplicateResult.message, 'warning', 6000);
+          return false;
+        }
+      }
       if (action === 'add_extra_day') {
         const targetDate = String(payload?.date || '').trim();
         const targetPhone = normalizePhone(payload?.repPhone || activeUser.phone);
@@ -1096,7 +1159,7 @@ function AppContent() {
       const item: QueuedMutation = {
         requestId,
         action,
-        payload,
+        payload: payloadToQueue,
         userPhone: normalizePhone(activeUser.phone),
         createdAt: new Date().toISOString(),
         status: 'queued',

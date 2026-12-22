@@ -30,6 +30,32 @@ function cleanLabel(value: string): string {
   return String(value || '').trim().replace(/\s+/g, ' ');
 }
 
+const LOCATION_FIELD_PREFIX = 'location:';
+
+/**
+ * Customer-location fields own their own suggestion pool: 'location:client' / 'location:place'.
+ * Every other field must never offer a saved customer location.
+ */
+export function isLocationFieldKey(fieldKey?: string): boolean {
+  return Boolean(fieldKey && fieldKey.startsWith(LOCATION_FIELD_PREFIX));
+}
+
+/**
+ * Collects every term recorded inside the customer-locations fields, normalized,
+ * so it can be kept out of all other fields' suggestion lists.
+ */
+function collectLocationNorms(store: SuggestionStoreShape): Set<string> {
+  const norms = new Set<string>();
+  Object.entries(store).forEach(([key, bucket]) => {
+    if (!isLocationFieldKey(key) || !bucket?.terms) return;
+    Object.values(bucket.terms).forEach((stat) => {
+      const norm = normalizeSuggestionTerm(stat?.label || '');
+      if (norm) norms.add(norm);
+    });
+  });
+  return norms;
+}
+
 function readStore(): SuggestionStoreShape {
   if (typeof window === 'undefined') return {};
   try {
@@ -199,6 +225,40 @@ export function pruneForeignTermsFromBucket(
   return changed;
 }
 
+const LOCATION_ISOLATION_KEY = 'tagaddod_location_suggestions_isolated_v1';
+
+/**
+ * One-time cleanup for devices that already mixed customer locations into other fields'
+ * suggestion lists: removes every term that also lives in a customer-locations field from
+ * all non-location fields. Runs once, then only the live filter in rankFieldSuggestions applies.
+ */
+export function pruneLocationTermsFromOtherFields(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (localStorage.getItem(LOCATION_ISOLATION_KEY) === '1') return;
+    const store = readStore();
+    const locationNorms = collectLocationNorms(store);
+    let changed = false;
+    if (locationNorms.size > 0) {
+      Object.entries(store).forEach(([key, bucket]) => {
+        if (isLocationFieldKey(key) || !bucket?.terms) return;
+        for (const [termKey, stat] of Object.entries(bucket.terms)) {
+          const norm = normalizeSuggestionTerm(stat?.label || termKey);
+          if (norm && locationNorms.has(norm)) {
+            delete bucket.terms[termKey];
+            changed = true;
+          }
+        }
+      });
+      if (changed) writeStore(store);
+    }
+    localStorage.setItem(LOCATION_ISOLATION_KEY, '1');
+    if (changed) notifyListeners();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export interface RankedSuggestionItem {
   label: string;
   norm: string;
@@ -254,6 +314,21 @@ export function rankFieldSuggestions(
       });
     }
   });
+
+  // Customer locations stay inside the locations feature: a term saved there is dropped from
+  // another field's list unless that field's own records already use it (historicalCount > 0).
+  if (!isLocationFieldKey(fieldKey)) {
+    const locationNorms = collectLocationNorms(store);
+    if (locationNorms.size > 0) {
+      map.forEach((entry, norm) => {
+        if (entry.historicalCount > 0) return;
+        const labelNorm = normalizeSuggestionTerm(entry.label);
+        if (locationNorms.has(norm) || (labelNorm && locationNorms.has(labelNorm))) {
+          map.delete(norm);
+        }
+      });
+    }
+  }
 
   const ranked: (RankedSuggestionItem & {firstOrder: number})[] = [];
   map.forEach((entry, norm) => {
