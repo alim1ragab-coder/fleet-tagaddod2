@@ -2247,7 +2247,7 @@ export function DispatchView({
               className="btn-secondary-app px-3 text-[13px] sm:text-[14px]"
             >
               <Truck className="w-4 h-4 shrink-0" />
-              <span>إضافة عربية</span>
+              <span>تسجيل عربية جديدة</span>
             </button>
 
             <button
@@ -2699,7 +2699,7 @@ export function DispatchView({
           className="btn-secondary-app px-5"
         >
           <Plus className="w-4 h-4 shrink-0" />
-          <span>إضافة عربية ({blocks.length + 1})</span>
+          <span>إضافة بلوك ({blocks.length + 1})</span>
         </button>
 
         <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
@@ -2776,7 +2776,9 @@ export function DispatchView({
                   <h3 className="text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                     {editingVehicleOriginalKey
                       ? 'تعديل بيانات العربية والسائق'
-                      : 'إضافة عربية وربطها بسائق'}
+                      : editingVehicleSourceBlockId
+                        ? 'إضافة عربية وربطها بسائق'
+                        : 'تسجيل عربية جديدة وربطها بسائق'}
                   </h3>
                   <p className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF]">
                     تُحفظ للربط التلقائي عند كتابة اسم السائق أو رقم العربية
