@@ -15,7 +15,6 @@ import {
   Trash2,
   Truck,
   UserCheck,
-  UserX,
   X,
 } from 'lucide-react';
 import {Account, DispatchHistoryItem, DispatchVehicleMapping} from '../types';
@@ -2275,7 +2274,6 @@ export function DispatchView({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {blocks.map((block, idx) => {
               const indexNum = idx + 1;
-              const hasRepEntered = block.repName.trim().length > 0;
               const isTwoWay = Boolean(block.routeFrom.trim() && block.routeTo.trim());
               const isRegisteredPlate = Boolean(
                 block.vehicleNumber.trim() &&
@@ -2529,24 +2527,10 @@ export function DispatchView({
 
                   {/* Optional Rep & Rep Phone */}
                   <div className="pt-1 space-y-1.5 border-t border-[#EFEAE3] dark:border-[#2C2428]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF] inline-flex items-center gap-1">
-                        <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span>المندوب (اختياري — اتركه فارغاً للسائق فقط)</span>
-                      </span>
-                      {hasRepEntered && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateBlock(block.id, (b) => ({...b, repName: '', repPhone: ''}))
-                          }
-                          className="px-2 py-0.5 text-xs font-extrabold rounded-md border border-emerald-600/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 inline-flex items-center gap-1"
-                        >
-                          <UserX className="w-3 h-3" />
-                          <span>بدون مندوب</span>
-                        </button>
-                      )}
-                    </div>
+                    <span className="text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF] inline-flex items-center gap-1">
+                      <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>المندوب (اختياري — اتركه فارغاً للسائق فقط)</span>
+                    </span>
 
                     <div className="grid grid-cols-2 gap-2">
                       <div className="space-y-1 min-w-0">
