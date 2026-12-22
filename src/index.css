@@ -961,10 +961,11 @@ html.dark main .btn-icon-ghost-danger:hover:not(:disabled) {
 }
 
 /* Unified App Field Rule: one field treatment for every text input, select and textarea.
-   A warm tinted surface and a crisp hairline so a box reads as a field, not as text.
+   A clean white surface on a crisp hairline, so a box reads as a field, not as text.
+   The tint lives on the card behind the fields (.field-card), never on the field itself.
    No heavy outline, no drop shadow; the focus ring is a soft halo only while typing. */
 .app-field {
-  background-color: #F7F2E9;
+  background-color: #FFFFFF;
   border: 1.5px solid #CEC0AE;
   border-radius: 12px;
   color: #1E1A18;
@@ -1001,6 +1002,14 @@ html.dark .app-field:focus {
   border-color: #0e766d;
   background-color: #1B1618;
   box-shadow: 0 0 0 3px rgba(14, 118, 109, 0.22);
+}
+
+/* Tinted surface behind a group of .app-field inputs. Fields stay pure white on top. */
+.field-card {
+  background-color: #EDF5F3;
+}
+html.dark .field-card {
+  background-color: #0F1A19;
 }
 
 /* Override legacy solid logout background so outline buttons stay strictly transparent */

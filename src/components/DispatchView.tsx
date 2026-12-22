@@ -2289,7 +2289,7 @@ export function DispatchView({
               return (
                 <div
                   key={block.id}
-                  className={`p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#161214] border-2 space-y-2.5 shadow-2xs transition-colors ${
+                  className={`p-3 sm:p-4 rounded-2xl field-card border-2 space-y-2.5 shadow-2xs transition-colors ${
                     block.shared
                       ? 'border-emerald-600/80 dark:border-emerald-500/70'
                       : 'border-[#881337]/75 dark:border-rose-500/70'
