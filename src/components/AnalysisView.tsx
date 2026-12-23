@@ -505,7 +505,7 @@ export function AnalysisView({
             </h2>
             <div className="mx-auto w-3/4 h-px bg-[#D1D4DB] dark:bg-[#204349] mt-2.5" />
           </div>
-          <div className="flex justify-start mt-2">
+          <div className="flex justify-center mt-2">
             <button
               type="button"
               onClick={() => setConfirmClearOpen(true)}
