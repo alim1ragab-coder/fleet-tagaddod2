@@ -529,10 +529,19 @@ export function DailyClosingView({
   };
 
   // One block per day, newest day first; inside a day the best match leads.
+  // The list stops at the last three days so it never grows long: today,
+  // yesterday, and the day before. Older analyses stay stored and are reachable
+  // elsewhere; they just do not show up in this picker.
   const analysisGroups = useMemo(() => {
-    const sorted = [...analysisSuggestions].sort((a, b) =>
-      a.date === b.date ? 0 : a.date < b.date ? 1 : -1
-    );
+    const daysBack = (day: string): number => {
+      const parsed = new Date(`${day}T12:00:00`).getTime();
+      const todayParsed = new Date(`${date}T12:00:00`).getTime();
+      if (Number.isNaN(parsed) || Number.isNaN(todayParsed)) return Number.POSITIVE_INFINITY;
+      return Math.round((todayParsed - parsed) / 86400000);
+    };
+    const sorted = [...analysisSuggestions]
+      .filter((record) => daysBack(record.date) <= 2)
+      .sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
     const groups: {
       day: string;
       label: string;
@@ -552,7 +561,7 @@ export function DailyClosingView({
         records: [record],
       });
     });
-    return groups;
+    return groups.slice(0, 3);
   }, [analysisSuggestions, date]);
 
   const formatAnalysisDay = (record: {date: string; createdAt: string}): string => {
@@ -1616,11 +1625,11 @@ export function DailyClosingView({
                                       {item.acidPct.toFixed(2)}%
                                     </strong>
                                   </div>
-                                  <div className="rounded-md bg-[#132B2F] border border-[#132B2F] py-1.5 text-center">
-                                    <span className="block text-[10.5px] font-extrabold text-white">
+                                  <div className="rounded-md bg-[#132B2F] border border-[#132B2F] dark:bg-[#FBBF24] dark:border-[#FBBF24] py-1.5 text-center">
+                                    <span className="block text-[10.5px] font-extrabold text-white dark:text-[#6b102e]">
                                       الخصم
                                     </span>
-                                    <strong className="block font-mono-tabular text-[15px] font-extrabold leading-tight text-white">
+                                    <strong className="block font-mono-tabular text-[15px] font-extrabold leading-tight text-white dark:text-[#6b102e]">
                                       {Math.round(item.deductionPerTon)}
                                     </strong>
                                   </div>
