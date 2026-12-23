@@ -912,6 +912,10 @@ function drawClosingStrip(
   const valueSize = 54 * s;
   const factorySize = 28 * s;
   const labelGap = 11 * s;
+  // The deduction tile keeps its own tone so it stands apart from the percentages.
+  const discountFill = '#132B2F';
+  const discountLabel = '#ffffff';
+  const discountValue = '#ffffff';
 
   ctx.fillStyle = '#e9ebef';
   ctx.fillRect(0, top, width, stripHeight);
@@ -946,30 +950,31 @@ function drawClosingStrip(
 
   const cellWidth = (innerWidth - gap * 3) / 4;
   const cells = [
-    {label: 'أحماض', value: closingPct(analysis.acidPct)},
-    {label: 'رواسب', value: closingPct(analysis.sedimentPct)},
-    {label: 'مياه', value: closingPct(analysis.waterPct)},
-    {label: 'الخصم', value: String(Math.round(Number(analysis.deductionPerTon) || 0))},
+    {label: 'الخصم', value: String(Math.round(Number(analysis.deductionPerTon) || 0)), tone: 'discount'},
+    {label: 'أحماض', value: closingPct(analysis.acidPct), tone: 'pct'},
+    {label: 'رواسب', value: closingPct(analysis.sedimentPct), tone: 'pct'},
+    {label: 'مياه', value: closingPct(analysis.waterPct), tone: 'pct'},
   ];
 
   cells.forEach((cell, index) => {
-    // Left to right: أحماض، رواسب، مياه، الخصم — so right to left the deduction
-    // leads, and the three percentages keep the analysis card's order.
+    // Left to right: الخصم، أحماض، رواسب، مياه. The percentages keep the
+    // analysis card's order; the deduction sits at the left end in its own tone.
+    const discount = cell.tone === 'discount';
     const x = pad + cellWidth * index + gap * index;
-    drawCell(x, cellWidth, '#891336', '#891336');
+    drawCell(x, cellWidth, discount ? discountFill : '#891336', discount ? discountFill : '#891336');
     const cx = x + cellWidth / 2;
     const groupHeight = labelSize * 1.15 + labelGap + valueSize;
     const labelTop = cellTop + Math.max(14 * s, (cellHeight - groupHeight) / 2);
 
     ctx.textAlign = 'center';
     ctx.direction = 'rtl';
-    ctx.fillStyle = '#ffe4e6';
+    ctx.fillStyle = discount ? discountLabel : '#ffe4e6';
     ctx.font = arabic(800, labelSize);
     ctx.fillText(cell.label, cx, labelTop + labelSize * 0.92, cellWidth - 12 * s);
 
     const valueBaseline = labelTop + labelSize * 1.15 + labelGap + valueSize * 0.78;
     ctx.direction = 'ltr';
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = discount ? discountValue : '#ffffff';
     ctx.font = mono(valueSize);
     ctx.fillText(cell.value, cx, valueBaseline, cellWidth - 10 * s);
   });
