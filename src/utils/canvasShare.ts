@@ -433,12 +433,12 @@ export async function generateAndShareSettlementImage(settlement: {
 
 
 /* ------------------------------------------------------------------ *
- * Day-close share image: the invoice photo untouched, with the
- * approved caption band + results strip appended at its own width.
+ * Day-close share image: the invoice cropped to its paper, with the
+ * approved caption band + results strip appended at that width.
  * ------------------------------------------------------------------ */
 
 export interface ClosingShareImageInput {
-  /** The invoice photo exactly as it arrived - never rotated, cropped or squashed. */
+  /** The invoice photo as it arrived. Cropped to the paper when compositing. */
   photoDataUrl: string;
   clientName: string;
   vehicleType?: string;
@@ -521,6 +521,166 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error('تعذر قراءة صورة الفاتورة.'));
     img.src = src;
   });
+}
+
+/**
+ * The phone photo frames the whole scene - floor, hands, tailgate - with the
+ * invoice paper somewhere inside it. Find the paper and hand back the crop, so
+ * the shared image is mostly the document and the results stay legible when
+ * WhatsApp shrinks it. Never fails: when the detection is not convincing the
+ * whole photo is used.
+ */
+function detectDocumentRect(img: HTMLImageElement): {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+} {
+  const sw = img.naturalWidth || img.width;
+  const sh = img.naturalHeight || img.height;
+  const full = {sx: 0, sy: 0, sw, sh};
+  if (!sw || !sh) return full;
+  try {
+    const target = 220;
+    const ratio = Math.min(1, target / Math.max(sw, sh));
+    const w = Math.max(32, Math.round(sw * ratio));
+    const h = Math.max(32, Math.round(sh * ratio));
+    const probe = document.createElement('canvas');
+    probe.width = w;
+    probe.height = h;
+    const cx = probe.getContext('2d', {willReadFrequently: true});
+    if (!cx) return full;
+    cx.drawImage(img, 0, 0, w, h);
+    const {data} = cx.getImageData(0, 0, w, h);
+
+    // Paper: bright and close to neutral. Hands and floor lose on one of the two.
+    const mask = new Uint8Array(w * h);
+    let paperCount = 0;
+    for (let i = 0; i < w * h; i += 1) {
+      const r = data[i * 4];
+      const g = data[i * 4 + 1];
+      const b = data[i * 4 + 2];
+      const hi = Math.max(r, g, b);
+      const lo = Math.min(r, g, b);
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const sat = hi === 0 ? 0 : (hi - lo) / hi;
+      if (lum >= 140 && sat <= 0.26) {
+        mask[i] = 1;
+        paperCount += 1;
+      }
+    }
+    if (paperCount < w * h * 0.08) return full;
+
+    // Keep the largest connected region so a bright patch elsewhere cannot stretch
+    // the crop across the whole photo.
+    const seen = new Uint8Array(w * h);
+    const queue = new Int32Array(w * h);
+    let best = {x0: 0, y0: 0, x1: 0, y1: 0, size: 0};
+    for (let start = 0; start < w * h; start += 1) {
+      if (!mask[start] || seen[start]) continue;
+      let head = 0;
+      let tail = 0;
+      queue[tail += 1] = start;
+      seen[start] = 1;
+      let x0 = w;
+      let y0 = h;
+      let x1 = 0;
+      let y1 = 0;
+      let size = 0;
+      while (head < tail) {
+        const idx = queue[head += 1];
+        const x = idx % w;
+        const y = (idx - x) / w;
+        size += 1;
+        if (x < x0) x0 = x;
+        if (y < y0) y0 = y;
+        if (x > x1) x1 = x;
+        if (y > y1) y1 = y;
+        if (x > 0 && mask[idx - 1] && !seen[idx - 1]) {
+          seen[idx - 1] = 1;
+          queue[tail += 1] = idx - 1;
+        }
+        if (x < w - 1 && mask[idx + 1] && !seen[idx + 1]) {
+          seen[idx + 1] = 1;
+          queue[tail += 1] = idx + 1;
+        }
+        if (y > 0 && mask[idx - w] && !seen[idx - w]) {
+          seen[idx - w] = 1;
+          queue[tail += 1] = idx - w;
+        }
+        if (y < h - 1 && mask[idx + w] && !seen[idx + w]) {
+          seen[idx + w] = 1;
+          queue[tail += 1] = idx + w;
+        }
+      }
+      if (size > best.size) best = {x0, y0, x1, y1, size};
+    }
+    if (!best.size) return full;
+
+    const frame = w * h;
+    if (best.size < frame * 0.1) return full;
+    const cropW = (best.x1 - best.x0 + 1) / w;
+    const cropH = (best.y1 - best.y0 + 1) / h;
+    // Already tight, or a sliver: leave the photo alone.
+    if (cropW > 0.94 && cropH > 0.94) return full;
+    if (cropW < 0.22 || cropH < 0.18) return full;
+
+    // The paper's own edge is the edge of the image: drop any border row or
+    // column that is mostly not paper, so a strip of floor cannot ride along.
+    let bx0 = best.x0;
+    let bx1 = best.x1;
+    let by0 = best.y0;
+    let by1 = best.y1;
+    const span = () => (bx1 - bx0 + 1) * (by1 - by0 + 1);
+    const colPaper = (x: number) => {
+      let count = 0;
+      for (let y = by0; y <= by1; y += 1) if (mask[y * w + x]) count += 1;
+      return count / (by1 - by0 + 1);
+    };
+    const rowPaper = (y: number) => {
+      let count = 0;
+      for (let x = bx0; x <= bx1; x += 1) if (mask[y * w + x]) count += 1;
+      return count / (bx1 - bx0 + 1);
+    };
+    let guard = 0;
+    while (bx1 - bx0 > 12 && guard < 400 && colPaper(bx0) < 0.6) {
+      bx0 += 1;
+      guard += 1;
+    }
+    while (bx1 - bx0 > 12 && guard < 400 && colPaper(bx1) < 0.6) {
+      bx1 -= 1;
+      guard += 1;
+    }
+    while (by1 - by0 > 12 && guard < 400 && rowPaper(by0) < 0.6) {
+      by0 += 1;
+      guard += 1;
+    }
+    while (by1 - by0 > 12 && guard < 400 && rowPaper(by1) < 0.6) {
+      by1 -= 1;
+      guard += 1;
+    }
+    if (span() < w * h * 0.08) {
+      bx0 = best.x0;
+      bx1 = best.x1;
+      by0 = best.y0;
+      by1 = best.y1;
+    }
+    // A hair inside the edge, so a corner of a hand cannot peek in.
+    const insetX = (bx1 - bx0 + 1) * 0.012;
+    const insetY = (by1 - by0 + 1) * 0.012;
+    const padX = 0;
+    const padY = 0;
+    const sx = Math.max(0, Math.floor(((bx0 + insetX - padX) / w) * sw));
+    const sy = Math.max(0, Math.floor(((by0 + insetY - padY) / h) * sh));
+    const ex = Math.min(sw, Math.ceil(((bx1 + 1 - insetX + padX) / w) * sw));
+    const ey = Math.min(sh, Math.ceil(((by1 + 1 - insetY + padY) / h) * sh));
+    const outW = ex - sx;
+    const outH = ey - sy;
+    if (outW < 40 || outH < 40) return full;
+    return {sx, sy, sw: outW, sh: outH};
+  } catch {
+    return full;
+  }
 }
 
 const closingPct = (v: number) => `${Number(v || 0).toFixed(2)}%`;
@@ -699,8 +859,11 @@ export async function buildClosingShareImageDataUrl(
   }
 
   const img = await loadImageElement(input.photoDataUrl);
-  const W = img.naturalWidth || img.width;
-  const photoH = img.naturalHeight || img.height;
+  // The paper, not the whole scene: a phone photo of the invoice leaves floor and
+  // hands around it, and the resulting tall image shrinks the results away.
+  const crop = detectDocumentRect(img);
+  const W = crop.sw;
+  const photoH = crop.sh;
   if (!W || !photoH) throw new Error('صورة الفاتورة غير صالحة.');
   const s = W / 960;
 
@@ -725,8 +888,8 @@ export async function buildClosingShareImageDataUrl(
 
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  // The invoice photo, untouched.
-  ctx.drawImage(img, 0, 0, W, photoH);
+  // The invoice itself, at the photo's own pixels: no stretch, no rotation.
+  ctx.drawImage(img, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, W, photoH);
 
   drawClosingBand(ctx, {
     top: photoH,
