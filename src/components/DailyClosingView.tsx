@@ -48,7 +48,6 @@ import {
   loadAnalyses,
   normalizeClientKey,
   saveAnalysisRecord,
-  suggestAnalysesFor,
   subscribeAnalyses,
 } from '../utils/analysisStore';
 import {
@@ -298,6 +297,13 @@ export function DailyClosingView({
   const [factoryAnalysis, setFactoryAnalysis] = useState(initialDraft.factoryAnalysis);
   const [analyses, setAnalyses] = useState<AnalysisRecord[]>(loadAnalyses);
   const [analysisPickerOpen, setAnalysisPickerOpen] = useState(false);
+  const [analysisChoiceOpen, setAnalysisChoiceOpen] = useState(false);
+  const [analysisChoiceStep, setAnalysisChoiceStep] = useState<'choice' | 'list'>('choice');
+  const [quickAnalysisOpen, setQuickAnalysisOpen] = useState(false);
+  const [quickWater, setQuickWater] = useState('');
+  const [quickSediment, setQuickSediment] = useState('');
+  const [quickAcid, setQuickAcid] = useState('');
+  const [quickVehicle, setQuickVehicle] = useState('');
   const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
   const isFirstDraftRenderRef = useRef(true);
   const skipNextDraftPersistRef = useRef(false);
@@ -457,22 +463,49 @@ export function DailyClosingView({
     [analyses, analysisId]
   );
 
-  const analysisSuggestions = useMemo(
-    () =>
-      suggestAnalysesFor(
-        {repPhone: user?.phone, repName: user?.name, clientName, date},
-        analyses
-      ),
-    [analyses, user?.phone, user?.name, clientName, date]
-  );
+  // Every analysis he saved, whatever the day: today's for this client first, the
+  // rest newest-first underneath.
+  const analysisSuggestions = useMemo(() => {
+    const clientKey = normalizeClientKey(clientName);
+    const rankOf = (record: (typeof analyses)[number]): number => {
+      const sameClient = clientKey.length > 0 && normalizeClientKey(record.clientName) === clientKey;
+      const sameDay = record.date === date;
+      if (sameClient && sameDay) return 0;
+      if (sameClient) return 1;
+      if (sameDay) return 2;
+      return 3;
+    };
+    const stamp = (record: (typeof analyses)[number]): number => {
+      const parsed = new Date(record.createdAt).getTime();
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    return [...analyses].sort((a, b) => {
+      const diff = rankOf(a) - rankOf(b);
+      return diff !== 0 ? diff : stamp(b) - stamp(a);
+    });
+  }, [analyses, clientName, date]);
 
-  // Nothing chosen yet: offer the newest analysis this rep did for this client today.
-  useEffect(() => {
-    if (factoryAnalysis || analysisId) return;
-    if (!clientName.trim() || !date) return;
-    const best = analysisSuggestions[0];
-    if (best) setAnalysisId(best.id);
-  }, [analysisSuggestions, analysisId, factoryAnalysis, clientName, date]);
+  // The one at the top only counts as the match when it is today's for this client.
+  const promotedAnalysisId = useMemo(() => {
+    const first = analysisSuggestions[0];
+    if (!first) return null;
+    const clientKey = normalizeClientKey(clientName);
+    const sameClient = clientKey.length > 0 && normalizeClientKey(first.clientName) === clientKey;
+    return sameClient && first.date === date ? first.id : null;
+  }, [analysisSuggestions, clientName, date]);
+
+  const formatAnalysisDay = (record: {date: string; createdAt: string}): string => {
+    const clock = formatAnalysisClock(record.createdAt);
+    const today = date;
+    if (record.date === today) return `النهاردة ${clock}`.trim();
+    const parsed = new Date(`${record.date}T12:00:00`);
+    const todayParsed = new Date(`${today}T12:00:00`);
+    const dayDiff = Math.round((todayParsed.getTime() - parsed.getTime()) / 86400000);
+    if (dayDiff === 1) return `امبارح ${clock}`.trim();
+    const dd = record.date.slice(8, 10);
+    const mm = record.date.slice(5, 7);
+    return `${dd}/${mm} ${clock}`.trim();
+  };
 
   // The link belongs to the client and date typed in the form: when those change,
   // it goes with them instead of quietly riding on the wrong trip.
@@ -495,6 +528,16 @@ export function DailyClosingView({
     return `${hour % 12 || 12}:${String(parsed.getMinutes()).padStart(2, '0')} ${
       hour >= 12 ? 'م' : 'ص'
     }`;
+  };
+
+  // «مشاركة تحليل» opens his saved analyses; nothing is picked for him.
+  const handleChooseAnalysisShare = () => {
+    if (!clientName.trim()) {
+      onToast('اكتب اسم العميل الأول عشان نعرض تحاليله.', 'warning');
+      return;
+    }
+    setFactoryAnalysis(false);
+    setAnalysisPickerOpen(true);
   };
 
   const handleSelectAnalysis = (id: string) => {
@@ -527,6 +570,56 @@ export function DailyClosingView({
     }
     setPendingAnalysisLink({clientName: clientName.trim(), date});
     onRequestNewAnalysis();
+  };
+
+  // The rep types the three percentages he measured; the deduction follows the
+  // same rule the analysis screen uses.
+  const handleSaveQuickAnalysis = () => {
+    if (!clientName.trim()) {
+      onToast('اكتب اسم العميل الأول عشان التحليل يتسجل باسمه.', 'warning');
+      return;
+    }
+    const parse = (raw: string) => {
+      const value = Number(String(raw).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))));
+      return Number.isFinite(value) ? value : NaN;
+    };
+    const water = parse(quickWater);
+    const sediment = parse(quickSediment);
+    const acid = parse(quickAcid);
+    if (
+      [water, sediment, acid].some((v) => !Number.isFinite(v) || v < 0 || v > 100) ||
+      !quickWater.trim() ||
+      !quickSediment.trim() ||
+      !quickAcid.trim()
+    ) {
+      onToast('اكتب نسبة المياه والرواسب والأحماض كأرقام من 0 لـ 100.', 'warning');
+      return;
+    }
+    const acidPenalty = acid > 3 ? (acid - 3) * 10 : 0;
+    const wsPenalty = water + sediment > 2 ? (water + sediment - 2) * 10 : 0;
+    const record = saveAnalysisRecord({
+      date,
+      clientName: clientName.trim(),
+      vehicleType: quickVehicle.trim(),
+      repName: user?.name || '',
+      repPhone: user?.phone || '',
+      emptyWeight: 0,
+      beforeBoil: 0,
+      afterBoil: 0,
+      sedimentWeight: 0,
+      waterPct: water,
+      sedimentPct: sediment,
+      acidPct: acid,
+      deductionPerTon: Math.round(acidPenalty + wsPenalty),
+    });
+    setAnalysisId(record.id);
+    setFactoryAnalysis(false);
+    setQuickAnalysisOpen(false);
+    setQuickWater('');
+    setQuickSediment('');
+    setQuickAcid('');
+    setQuickVehicle('');
+    onToast('اتحفظ التحليل واتربط بالرحلة.', 'success', 4000);
   };
 
   const handleFilesAppend = async (fileList: FileList | null) => {
@@ -672,11 +765,19 @@ export function DailyClosingView({
     }
   };
 
-  const handleShareAndAutoSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const performSaveAndShare = async (choice: {
+    analysisId: string | null;
+    factoryAnalysis: boolean;
+  }) => {
+    setAnalysisChoiceOpen(false);
+    setAnalysisChoiceStep('choice');
     if (!validateCurrentForm()) return;
     setBusy(true);
+    setAnalysisPickerOpen(false);
     try {
+      const chosenAnalysis = choice.analysisId
+        ? analyses.find((a) => a.id === choice.analysisId)
+        : undefined;
       const record: DailyClosingRecord = {
         id: `close_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         date,
@@ -689,8 +790,8 @@ export function DailyClosingView({
         invoiceDataUrl: invoicePhotos[0]?.dataUrl || '',
         invoiceName: invoicePhotos[0]?.name || 'invoice.jpg',
         invoicePhotos,
-        analysisId: linkedAnalysis?.id,
-        factoryAnalysis: factoryAnalysis || undefined,
+        analysisId: chosenAnalysis?.id,
+        factoryAnalysis: choice.factoryAnalysis || undefined,
         createdAt: new Date().toISOString(),
       };
       onSaveRecord(record);
@@ -731,6 +832,14 @@ export function DailyClosingView({
     }
   };
 
+  // Pressing «حفظ ومشاركة» asks how the image should carry the analysis.
+  const handleShareAndAutoSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    // Straight into the choice: no validation gate, no scroll, no red marker.
+    setAnalysisChoiceStep('choice');
+    setAnalysisChoiceOpen(true);
+  };
+
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/80 dark:border-[#881337] rounded-3xl overflow-hidden shadow-md">
@@ -763,6 +872,7 @@ export function DailyClosingView({
         </div>
 
         <form
+          noValidate
           onSubmit={handleShareAndAutoSave}
           onKeyDown={handleFormEnterAsNext}
           onFocusCapture={handleFormFocusCapture}
@@ -939,123 +1049,279 @@ export function DailyClosingView({
                 <FlaskConical className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0" />
                 <span>7. التحليل المرتبط بالرحلة</span>
               </span>
-              {factoryAnalysis && (
-                <span className="shrink-0 px-2 py-1 rounded-lg bg-[#6b102e] text-white text-[10px] font-extrabold leading-none">
-                  اعتماد تحليل المصنع
+              {linkedAnalysis && (
+                <span className="shrink-0 px-2 py-1 rounded-lg bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 text-[10px] font-extrabold leading-none">
+                  متختار
                 </span>
               )}
             </div>
 
-            {linkedAnalysis ? (
-              <>
-                <div className="grid grid-cols-4 gap-1.5">
-                  <div className="rounded-lg bg-[#F9FAFC] dark:bg-[#141012] border border-[#D7DBE2] dark:border-[#3A3035] py-1.5 text-center">
-                    <span className="block text-[10px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
-                      أحماض
-                    </span>
-                    <strong className="block font-mono-tabular text-[13px] font-extrabold text-[#6b102e] dark:text-amber-300">
-                      {linkedAnalysis.acidPct.toFixed(2)}%
-                    </strong>
-                  </div>
-                  <div className="rounded-lg bg-[#F9FAFC] dark:bg-[#141012] border border-[#D7DBE2] dark:border-[#3A3035] py-1.5 text-center">
-                    <span className="block text-[10px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
-                      رواسب
-                    </span>
-                    <strong className="block font-mono-tabular text-[13px] font-extrabold text-[#6b102e] dark:text-amber-300">
-                      {linkedAnalysis.sedimentPct.toFixed(2)}%
-                    </strong>
-                  </div>
-                  <div className="rounded-lg bg-[#F9FAFC] dark:bg-[#141012] border border-[#D7DBE2] dark:border-[#3A3035] py-1.5 text-center">
-                    <span className="block text-[10px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
-                      مياه
-                    </span>
-                    <strong className="block font-mono-tabular text-[13px] font-extrabold text-[#6b102e] dark:text-amber-300">
-                      {linkedAnalysis.waterPct.toFixed(2)}%
-                    </strong>
-                  </div>
-                  <div className="rounded-lg bg-[#6b102e] border border-[#6b102e] py-1.5 text-center">
-                    <span className="block text-[10px] font-bold text-[#ffe4e6]">الخصم</span>
-                    <strong className="block font-mono-tabular text-[13px] font-extrabold text-white">
-                      {Math.round(linkedAnalysis.deductionPerTon)}
-                    </strong>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-bold text-[#4A433E] dark:text-[#D0C7BF] truncate">
-                    {linkedAnalysis.vehicleType ? `${linkedAnalysis.vehicleType} · ` : ''}
-                    تحليل المندوب {formatAnalysisClock(linkedAnalysis.createdAt)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setAnalysisPickerOpen((v) => !v)}
-                    className="shrink-0 h-[32px] px-3 rounded-[10px] border border-[#6b102e]/40 dark:border-[#DFC484]/50 text-[#6b102e] dark:text-[#DFC484] text-[11px] font-extrabold"
-                  >
-                    تغيير
-                  </button>
-                </div>
-              </>
-            ) : factoryAnalysis ? (
-              <>
-                <p className="text-[11.5px] font-bold leading-relaxed text-[#4A433E] dark:text-[#D0C7BF]">
-                  الشريط في الصورة المشتركة هيطلع «اعتماد تحليل المصنع» بدل الأرقام. ارجع للأرقام
-                  باختيار تحليل من التحاليل.
+            <div className="space-y-1.5">
+              <span className="block text-[11px] font-extrabold text-[#6b102e] dark:text-[#DFC484]">
+                قائمة التحاليل
+              </span>
+              {analysisSuggestions.length === 0 ? (
+                <p className="text-[11px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                  مفيش تحاليل محفوظة للعميل ده النهاردة.
                 </p>
-                <div className="flex items-center justify-end">
+              ) : (
+                <div className="rounded-xl border border-[#DDD4CA] dark:border-[#3A3035] divide-y divide-[#EFEAE3] dark:divide-[#261F23] overflow-hidden">
+                  {analysisSuggestions.map((item) => {
+                    const isSelected = item.id === linkedAnalysis?.id;
+                    return (
+                      <button
+                        key={`list_${item.id}`}
+                        type="button"
+                        onClick={() => handleSelectAnalysis(item.id)}
+                        className={`w-full text-start px-3 py-2 space-y-1 border-s-4 ${
+                          isSelected
+                            ? 'bg-[#FDF2F6] dark:bg-[#2C141E] border-s-[#6b102e] dark:border-s-amber-400'
+                            : 'bg-white dark:bg-[#141012] border-s-transparent'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[11px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                            {item.clientName}
+                          </span>
+                          <span className="shrink-0 text-[10px] font-bold font-mono-tabular text-[#4A433E] dark:text-[#D0C7BF]">
+                            {formatAnalysisDay(item)}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          <div className="rounded-md bg-[#F9FAFC] dark:bg-[#1E191B] border border-[#D7DBE2] dark:border-[#3A3035] py-1 text-center">
+                            <span className="block text-[9px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                              مياه
+                            </span>
+                            <strong className="block font-mono-tabular text-[11px] font-extrabold text-[#6b102e] dark:text-amber-300">
+                              {item.waterPct.toFixed(2)}%
+                            </strong>
+                          </div>
+                          <div className="rounded-md bg-[#F9FAFC] dark:bg-[#1E191B] border border-[#D7DBE2] dark:border-[#3A3035] py-1 text-center">
+                            <span className="block text-[9px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                              رواسب
+                            </span>
+                            <strong className="block font-mono-tabular text-[11px] font-extrabold text-[#6b102e] dark:text-amber-300">
+                              {item.sedimentPct.toFixed(2)}%
+                            </strong>
+                          </div>
+                          <div className="rounded-md bg-[#F9FAFC] dark:bg-[#1E191B] border border-[#D7DBE2] dark:border-[#3A3035] py-1 text-center">
+                            <span className="block text-[9px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                              أحماض
+                            </span>
+                            <strong className="block font-mono-tabular text-[11px] font-extrabold text-[#6b102e] dark:text-amber-300">
+                              {item.acidPct.toFixed(2)}%
+                            </strong>
+                          </div>
+                          <div className="rounded-md bg-[#6b102e] border border-[#6b102e] py-1 text-center">
+                            <span className="block text-[9px] font-bold text-[#ffe4e6]">الخصم</span>
+                            <strong className="block font-mono-tabular text-[11px] font-extrabold text-white">
+                              {Math.round(item.deductionPerTon)}
+                            </strong>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {!quickAnalysisOpen ? (
+              <button
+                type="button"
+                onClick={() => setQuickAnalysisOpen(true)}
+                className="w-full h-[38px] rounded-[10px] border border-[#6b102e]/45 dark:border-[#DFC484]/50 bg-white dark:bg-[#141012] text-[#6b102e] dark:text-[#DFC484] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>إضافة تحليل</span>
+              </button>
+            ) : (
+              <div className="rounded-xl border border-[#6b102e]/40 dark:border-[#DFC484]/45 bg-[#FAF8F5] dark:bg-[#141012] p-2.5 space-y-2">
+                <span className="block text-[11px] font-extrabold text-[#6b102e] dark:text-[#DFC484]">
+                  اكتب النسب اللي قستها
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      {label: 'نسبة المياه', value: quickWater, set: setQuickWater},
+                      {label: 'نسبة الرواسب', value: quickSediment, set: setQuickSediment},
+                      {label: 'نسبة الأحماض', value: quickAcid, set: setQuickAcid},
+                    ] as const
+                  ).map((field) => (
+                    <label key={field.label} className="block">
+                      <span className="block text-[9.5px] font-bold text-[#4A433E] dark:text-[#D0C7BF] text-center mb-1">
+                        {field.label}
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={field.value}
+                        onChange={(e) => field.set(e.target.value)}
+                        placeholder=""
+                        className="w-full h-10 px-1 text-center text-[18px] font-extrabold font-mono-tabular bg-white dark:bg-[#1C1A1B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg focus:outline-none focus:border-[#6b102e]"
+                      />
+                    </label>
+                  ))}
+                </div>
+                <label className="block">
+                  <span className="block text-[9.5px] font-bold text-[#4A433E] dark:text-[#D0C7BF] mb-1">
+                    نوع العربية
+                  </span>
+                  <input
+                    type="text"
+                    value={quickVehicle}
+                    onChange={(e) => setQuickVehicle(e.target.value)}
+                    placeholder="فنطاس 7 طن"
+                    className="w-full h-10 px-3 text-[13px] font-extrabold bg-white dark:bg-[#1C1A1B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-lg focus:outline-none focus:border-[#6b102e]"
+                  />
+                </label>
+                <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setAnalysisPickerOpen((v) => !v)}
-                    className="shrink-0 h-[32px] px-3 rounded-[10px] border border-[#6b102e]/40 dark:border-[#DFC484]/50 text-[#6b102e] dark:text-[#DFC484] text-[11px] font-extrabold"
+                    onClick={handleSaveQuickAnalysis}
+                    className="flex-1 h-[36px] rounded-[10px] bg-[#6b102e] text-white text-[11px] font-extrabold"
                   >
-                    اختيار تحليل
+                    حفظ التحليل
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickAnalysisOpen(false);
+                      setQuickWater('');
+                      setQuickSediment('');
+                      setQuickAcid('');
+                      setQuickVehicle('');
+                    }}
+                    className="h-[36px] px-3 rounded-[10px] border border-[#DDD4CA] dark:border-[#3A3035] text-[11px] font-extrabold text-[#4A433E] dark:text-[#D0C7BF]"
+                  >
+                    إلغاء
                   </button>
                 </div>
-              </>
-            ) : (
-              <p className="text-[11.5px] font-bold leading-relaxed text-[#4A433E] dark:text-[#D0C7BF]">
-                مفيش تحليل مربوط بالرحلة دي. بنرشح لك التحاليل اللي عملتها للعميل ده في نفس اليوم،
-                وتقدر تضيف تحليل جديد أو تعتمد تحليل المصنع. الحفظ والمشاركة شغالين عادي.
-              </p>
+              </div>
             )}
+          </div>
 
-            {analysisPickerOpen && (
-              <div className="rounded-xl border border-[#DDD4CA] dark:border-[#3A3035] overflow-hidden bg-[#FAF8F5] dark:bg-[#141012]">
-                <div className="px-3 py-2 flex items-center justify-between gap-2 border-b border-[#EFEAE3] dark:border-[#261F23]">
-                  <span className="text-[11px] font-extrabold text-[#6b102e] dark:text-[#DFC484]">
-                    اختار التحليل بالأرقام
-                  </span>
-                  <span className="text-[10px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
-                    {analysisSuggestions.length} تحليل للعميل ده النهاردة
-                  </span>
+          {/* Single Action Button: حفظ ومشاركة */}
+          <div className="pt-1">
+            <button
+              type="submit"
+              disabled={busy}
+              className="btn-primary-app w-full"
+            >
+              {busy ? (
+                <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+              ) : (
+                <Share2 className="w-5 h-5 shrink-0" />
+              )}
+              <span>{busy ? 'جاري الحفظ والمشاركة...' : 'حفظ ومشاركة'}</span>
+            </button>
+          </div>
+        </form>
+
+        {/* Chooser: how the shared image carries the analysis. */}
+        {analysisChoiceOpen && (
+          <div
+            className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/55 p-3 pb-24 sm:pb-3"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#161214] border-2 border-[#6b102e]/60 dark:border-[#881337] shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
+              <div className="px-4 py-3 border-b border-[#EFEAE3] dark:border-[#261F23] flex items-center justify-between gap-2 shrink-0">
+                <h3 className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                  {analysisChoiceStep === 'choice'
+                    ? 'الصورة هتطلع إزاي؟'
+                    : 'اختار التحليل بالأرقام'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnalysisChoiceOpen(false);
+                    setAnalysisChoiceStep('choice');
+                  }}
+                  className="w-8 h-8 rounded-lg border border-[#DDD4CA] dark:border-[#3A3035] inline-flex items-center justify-center text-[#6b102e] dark:text-[#DFC484]"
+                  aria-label="إغلاق"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {analysisChoiceStep === 'choice' ? (
+                <div className="p-3 space-y-2 overflow-y-auto">
+                  <button
+                    type="button"
+                    onClick={() => setAnalysisChoiceStep('list')}
+                    className="w-full text-start p-3 rounded-xl border-2 border-[#6b102e]/40 dark:border-[#DFC484]/45 bg-[#FDF2F6] dark:bg-[#2C141E]"
+                  >
+                    <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#6b102e] dark:text-amber-300">
+                      <FlaskConical className="w-4 h-4 shrink-0" />
+                      تحليل مندوب
+                    </span>
+                    <span className="block mt-1 text-[11px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                      تختار من كل تحاليلك، والشريط يطلع بأرقام التحليل اللي تختاره.
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void performSaveAndShare({analysisId: null, factoryAnalysis: true})}
+                    className="w-full text-start p-3 rounded-xl border-2 border-[#6b102e]/40 dark:border-[#DFC484]/45 bg-white dark:bg-[#141012]"
+                  >
+                    <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#6b102e] dark:text-[#DFC484]">
+                      <Factory className="w-4 h-4 shrink-0" />
+                      تحليل مصنع
+                    </span>
+                    <span className="block mt-1 text-[11px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                      من غير أرقام: الشريط يطلع «اعتماد تحليل المصنع».
+                    </span>
+                  </button>
                 </div>
-
-                {analysisSuggestions.length === 0 ? (
-                  <p className="px-3 py-3 text-[11px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
-                    مفيش تحاليل مسجلة للعميل ده في اليوم ده. اضغط «إضافة تحليل» تعمل واحد جديد.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
-                    {analysisSuggestions.map((item) => {
-                      const isSelected = item.id === linkedAnalysis?.id;
-                      return (
+              ) : (
+                <div className="overflow-y-auto">
+                  {analysisSuggestions.length === 0 ? (
+                    <div className="p-3 space-y-2">
+                      <p className="text-[11.5px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                        مفيش تحاليل محفوظة لسه. اعمل تحليل من هنا أو من صفحة التحليل.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnalysisChoiceOpen(false);
+                          setQuickAnalysisOpen(true);
+                        }}
+                        className="w-full h-[38px] rounded-[10px] bg-[#6b102e] text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Plus className="w-4 h-4 shrink-0" />
+                        <span>إضافة تحليل</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
+                      {analysisSuggestions.map((item) => (
                         <button
-                          key={`pick_${item.id}`}
+                          key={`choice_${item.id}`}
                           type="button"
-                          onClick={() => handleSelectAnalysis(item.id)}
-                          className={`w-full text-start px-3 py-2.5 space-y-1.5 border-s-4 ${
-                            isSelected
-                              ? 'bg-[#FDF2F6] dark:bg-[#2C141E] border-s-[#6b102e] dark:border-s-amber-400'
-                              : 'bg-white dark:bg-[#141012] border-s-transparent'
+                          onClick={() =>
+                            void performSaveAndShare({analysisId: item.id, factoryAnalysis: false})
+                          }
+                          className={`w-full text-start px-3 space-y-1.5 ${
+                            item.id === promotedAnalysisId
+                              ? 'py-3.5 bg-[#FDF2F6] dark:bg-[#2C141E] border-s-4 border-s-[#6b102e] dark:border-s-amber-400'
+                              : 'py-2.5 bg-white dark:bg-[#141012]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="truncate text-[11.5px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                              {item.clientName}
-                            </span>
-                            <span className="shrink-0 inline-flex items-center gap-1 text-[10.5px] font-bold font-mono-tabular text-[#4A433E] dark:text-[#D0C7BF]">
-                              {isSelected && (
-                                <Check className="w-3.5 h-3.5 text-[#6b102e] dark:text-amber-400" />
+                            <span className="flex items-center gap-1.5 min-w-0">
+                              <span className="truncate text-[11.5px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                                {item.clientName}
+                              </span>
+                              {item.id === promotedAnalysisId && (
+                                <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-[#6b102e] text-white text-[8.5px] font-extrabold leading-none">
+                                  الأنسب للرحلة
+                                </span>
                               )}
-                              {formatAnalysisClock(item.createdAt)}
+                            </span>
+                            <span className="shrink-0 text-[10.5px] font-bold font-mono-tabular text-[#4A433E] dark:text-[#D0C7BF]">
+                              {formatAnalysisDay(item)}
                             </span>
                           </div>
                           {item.vehicleType && (
@@ -1096,82 +1362,23 @@ export function DailyClosingView({
                             </div>
                           </div>
                         </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="border-t border-[#EFEAE3] dark:border-[#261F23] divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
-                  <button
-                    type="button"
-                    onClick={handleAdoptFactoryAnalysis}
-                    className="w-full text-start px-3 py-2.5 flex items-center justify-between gap-2 bg-white dark:bg-[#141012]"
-                  >
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                      <Factory className="w-4 h-4 shrink-0 text-[#6b102e] dark:text-[#DFC484]" />
-                      اعتماد تحليل مصنع
-                    </span>
-                    {factoryAnalysis ? (
-                      <Check className="w-4 h-4 shrink-0 text-[#6b102e] dark:text-amber-400" />
-                    ) : (
-                      <span className="text-[10px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
-                        بدل الأرقام
-                      </span>
-                    )}
-                  </button>
-                  {(linkedAnalysis || factoryAnalysis) && (
+                      ))}
+                    </div>
+                  )}
+                  <div className="border-t border-[#EFEAE3] dark:border-[#261F23] px-3 py-2">
                     <button
                       type="button"
-                      onClick={handleUnlinkAnalysis}
-                      className="w-full text-start px-3 py-2.5 text-[11px] font-extrabold text-[#6b102e] dark:text-[#DFC484] bg-white dark:bg-[#141012]"
+                      onClick={() => setAnalysisChoiceStep('choice')}
+                      className="text-[11px] font-extrabold text-[#6b102e] dark:text-[#DFC484]"
                     >
-                      إلغاء الربط
+                      رجوع للاختيار
                     </button>
-                  )}
+                  </div>
                 </div>
-              </div>
-            )}
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleAddAnalysis}
-                className="inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] border border-[#6b102e]/50 dark:border-[#DFC484]/50 bg-white dark:bg-[#141012] text-[#6b102e] dark:text-[#DFC484] text-[11px] font-extrabold"
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span>إضافة تحليل</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleAdoptFactoryAnalysis}
-                className={`inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[10px] border text-[11px] font-extrabold ${
-                  factoryAnalysis
-                    ? 'bg-[#6b102e] border-[#6b102e] text-white'
-                    : 'border-[#6b102e]/50 dark:border-[#DFC484]/50 bg-white dark:bg-[#141012] text-[#6b102e] dark:text-[#DFC484]'
-                }`}
-              >
-                <Factory className="w-4 h-4 shrink-0" />
-                <span>اعتماد تحليل مصنع</span>
-              </button>
+              )}
             </div>
           </div>
-
-          {/* Single Action Button: حفظ ومشاركة */}
-          <div className="pt-1">
-            <button
-              type="submit"
-              disabled={busy}
-              className="btn-primary-app w-full"
-            >
-              {busy ? (
-                <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-              ) : (
-                <Share2 className="w-5 h-5 shrink-0" />
-              )}
-              <span>{busy ? 'جاري الحفظ والمشاركة...' : 'حفظ ومشاركة'}</span>
-            </button>
-          </div>
-        </form>
+        )}
       </section>
 
       {/* Admin Daily Closings Review by Selected Date */}
