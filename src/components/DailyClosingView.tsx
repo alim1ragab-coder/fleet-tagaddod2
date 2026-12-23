@@ -57,7 +57,9 @@ import {
 import {
   buildClosingCardOnlyDataUrl,
   buildClosingShareImageDataUrl,
+  suggestCropRect,
 } from '../utils/canvasShare';
+import type {CropRect} from '../utils/canvasShare';
 import {DailyClosingIcon} from './FleetIcons';
 import {
   CompactPhotoPicker,
@@ -306,6 +308,16 @@ export function DailyClosingView({
   const [quickVehicle, setQuickVehicle] = useState('');
   /** The row he tapped in the sheet's list, before he confirms with «مشاركة». */
   const [pendingChoiceId, setPendingChoiceId] = useState<string | null>(null);
+  /** The crop step: his box over the invoice before anything is composited. */
+  const [cropOpen, setCropOpen] = useState(false);
+  const [cropPhoto, setCropPhoto] = useState('');
+  const [cropRect, setCropRect] = useState<CropRect>({x: 0, y: 0, w: 1, h: 1});
+  const [cropChoice, setCropChoice] = useState<{
+    analysisId: string | null;
+    factoryAnalysis: boolean;
+  } | null>(null);
+  const cropBoxRef = useRef<HTMLDivElement | null>(null);
+  const cropDraggingRef = useRef<'nw' | 'ne' | 'sw' | 'se' | null>(null);
   const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
   const isFirstDraftRenderRef = useRef(true);
   const skipNextDraftPersistRef = useRef(false);
@@ -738,7 +750,7 @@ export function DailyClosingView({
     return true;
   };
 
-  const shareRecordToAnyApp = async (rec: DailyClosingRecord) => {
+  const shareRecordToAnyApp = async (rec: DailyClosingRecord, crop?: CropRect | null) => {
     const text = buildOrderedShareText(
       rec.date,
       rec.clientName?.trim() || '-',
@@ -766,6 +778,7 @@ export function DailyClosingView({
             repName: rec.repName || '',
             analysis: analysisRecord ? analysisToLabResult(analysisRecord) : null,
             factoryAnalysis: Boolean(rec.factoryAnalysis),
+            crop: crop || null,
           });
         } catch {
           // Never lose the share over a canvas failure: send the photo as it is.
@@ -814,10 +827,70 @@ export function DailyClosingView({
     }
   };
 
-  const performSaveAndShare = async (choice: {
+  // The photo goes to him before it is cut: the guess is only a starting box.
+  const startCropStep = async (choice: {
     analysisId: string | null;
     factoryAnalysis: boolean;
   }) => {
+    setAnalysisChoiceOpen(false);
+    setAnalysisChoiceStep('choice');
+    const photo = invoicePhotos[0]?.dataUrl || '';
+    if (!photo) {
+      void performSaveAndShare(choice);
+      return;
+    }
+    setCropChoice(choice);
+    setCropPhoto(photo);
+    setCropRect({x: 0, y: 0, w: 1, h: 1});
+    setCropOpen(true);
+    try {
+      const guess = await suggestCropRect(photo);
+      setCropRect(guess);
+    } catch {
+      // Keep the whole photo as the box; he can drag it.
+    }
+  };
+
+  const moveCropCorner = (corner: 'nw' | 'ne' | 'sw' | 'se', clientX: number, clientY: number) => {
+    const box = cropBoxRef.current;
+    if (!box) return;
+    const rect = box.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const px = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    const py = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+    const min = 0.08;
+    setCropRect((prev) => {
+      let {x, y, w, h} = prev;
+      const right = x + w;
+      const bottom = y + h;
+      if (corner === 'nw') {
+        x = Math.min(px, right - min);
+        y = Math.min(py, bottom - min);
+        w = right - x;
+        h = bottom - y;
+      } else if (corner === 'ne') {
+        y = Math.min(py, bottom - min);
+        w = Math.max(min, px - x);
+        h = bottom - y;
+      } else if (corner === 'sw') {
+        x = Math.min(px, right - min);
+        w = right - x;
+        h = Math.max(min, py - y);
+      } else {
+        w = Math.max(min, px - x);
+        h = Math.max(min, py - y);
+      }
+      return {x: Math.max(0, x), y: Math.max(0, y), w: Math.min(w, 1 - x), h: Math.min(h, 1 - y)};
+    });
+  };
+
+  const performSaveAndShare = async (
+    choice: {
+      analysisId: string | null;
+      factoryAnalysis: boolean;
+    },
+    crop?: CropRect | null
+  ) => {
     setAnalysisChoiceOpen(false);
     setAnalysisChoiceStep('choice');
     if (!validateCurrentForm()) return;
@@ -875,7 +948,7 @@ export function DailyClosingView({
       setAnalysisId(null);
       setFactoryAnalysis(false);
       setAnalysisPickerOpen(false);
-      await shareRecordToAnyApp(record);
+      await shareRecordToAnyApp(record, crop);
     } finally {
       setBusy(false);
     }
@@ -1237,6 +1310,148 @@ export function DailyClosingView({
         </form>
 
         {/* Chooser: how the shared image carries the analysis. */}
+        {cropOpen && cropPhoto && (
+          <div
+            className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/75 p-3 pb-4 sm:pb-3"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#161214] border-2 border-[#6b102e]/60 dark:border-[#881337] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+              <div className="px-4 py-3 border-b border-[#EFEAE3] dark:border-[#261F23] flex items-center justify-between gap-2 shrink-0">
+                <h3 className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                  اقصص الفاتورة
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCropOpen(false);
+                    setCropChoice(null);
+                  }}
+                  className="w-8 h-8 rounded-lg border border-[#DDD4CA] dark:border-[#3A3035] inline-flex items-center justify-center text-[#6b102e] dark:text-[#DFC484]"
+                  aria-label="إغلاق"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3 overflow-y-auto space-y-2">
+                <p className="text-[11px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                  اسحب الأركان الأربعة على حدود الفاتورة. لو التحديد طلع مظبوط، دوس تمام وكمّل.
+                </p>
+                <div
+                  ref={cropBoxRef}
+                  className="relative select-none touch-none rounded-lg overflow-hidden bg-black"
+                >
+                  <img
+                    src={cropPhoto}
+                    alt="الفاتورة"
+                    draggable={false}
+                    className="block w-full h-auto pointer-events-none"
+                  />
+                  <div
+                    className="absolute inset-x-0 top-0 bg-black/55 pointer-events-none"
+                    style={{height: `${cropRect.y * 100}%`}}
+                  />
+                  <div
+                    className="absolute inset-x-0 bottom-0 bg-black/55 pointer-events-none"
+                    style={{height: `${Math.max(0, 1 - cropRect.y - cropRect.h) * 100}%`}}
+                  />
+                  <div
+                    className="absolute left-0 bg-black/55 pointer-events-none"
+                    style={{
+                      top: `${cropRect.y * 100}%`,
+                      height: `${cropRect.h * 100}%`,
+                      width: `${cropRect.x * 100}%`,
+                    }}
+                  />
+                  <div
+                    className="absolute right-0 bg-black/55 pointer-events-none"
+                    style={{
+                      top: `${cropRect.y * 100}%`,
+                      height: `${cropRect.h * 100}%`,
+                      width: `${Math.max(0, 1 - cropRect.x - cropRect.w) * 100}%`,
+                    }}
+                  />
+                  <div
+                    data-crop-box="1"
+                    className="absolute border-2 border-amber-300"
+                    style={{
+                      left: `${cropRect.x * 100}%`,
+                      top: `${cropRect.y * 100}%`,
+                      width: `${cropRect.w * 100}%`,
+                      height: `${cropRect.h * 100}%`,
+                    }}
+                  >
+                    {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+                      <div
+                        key={corner}
+                        role="presentation"
+                        data-crop-handle={corner}
+                        onPointerDown={(e) => {
+                          cropDraggingRef.current = corner;
+                          try {
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                          } catch {
+                            // Pointer capture is a nicety; dragging works without it.
+                          }
+                        }}
+                        onPointerMove={(e) => {
+                          if (cropDraggingRef.current === corner) {
+                            moveCropCorner(corner, e.clientX, e.clientY);
+                          }
+                        }}
+                        onPointerUp={() => {
+                          cropDraggingRef.current = null;
+                        }}
+                        onPointerCancel={() => {
+                          cropDraggingRef.current = null;
+                        }}
+                        className={`absolute w-7 h-7 rounded-full bg-amber-300 border-2 border-white shadow-md ${
+                          corner === 'nw'
+                            ? '-top-3.5 -left-3.5'
+                            : corner === 'ne'
+                              ? '-top-3.5 -right-3.5'
+                              : corner === 'sw'
+                                ? '-bottom-3.5 -left-3.5'
+                                : '-bottom-3.5 -right-3.5'
+                        }`}
+                        style={{touchAction: 'none'}}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-3 pb-3 pt-2 space-y-1.5 shrink-0 border-t border-[#EFEAE3] dark:border-[#261F23]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const choice = cropChoice;
+                    const rect = cropRect;
+                    setCropOpen(false);
+                    setCropChoice(null);
+                    if (choice) void performSaveAndShare(choice, rect);
+                  }}
+                  className="w-full h-[44px] rounded-xl bg-[#6b102e] text-white text-[13px] font-extrabold"
+                >
+                  تمام، كمّل
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void suggestCropRect(cropPhoto)
+                      .then((rect) => setCropRect(rect))
+                      .catch(() => undefined);
+                  }}
+                  className="w-full h-9 rounded-xl border border-[#DDD4CA] dark:border-[#3A3035] text-[11.5px] font-extrabold text-[#6b102e] dark:text-[#DFC484]"
+                >
+                  رجّع التحديد التلقائي
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {analysisChoiceOpen && (
           <div
             className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/55 p-3 pb-24 sm:pb-3"
@@ -1300,7 +1515,7 @@ export function DailyClosingView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void performSaveAndShare({analysisId: null, factoryAnalysis: true})}
+                    onClick={() => void startCropStep({analysisId: null, factoryAnalysis: true})}
                     className="w-full text-start p-3 rounded-xl border-2 border-[#6b102e]/40 dark:border-[#DFC484]/45 bg-white dark:bg-[#141012]"
                   >
                     <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#6b102e] dark:text-[#DFC484]">
@@ -1325,20 +1540,20 @@ export function DailyClosingView({
                       {analysisGroups.map((group) => (
                         <div
                           key={`day_${group.day}`}
-                          className="rounded-xl border border-[#EFEAE3] dark:border-[#261F23] overflow-hidden"
+                          className="rounded-2xl border-2 border-[#6b102e]/25 dark:border-[#DFC484]/25 overflow-hidden shadow-xs"
                         >
-                          <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#F7F3EE] dark:bg-[#1E191B] border-b border-[#EFEAE3] dark:border-[#261F23]">
-                            <span className="text-[11px] font-extrabold text-[#6b102e] dark:text-[#DFC484]">
+                          <div className="flex flex-col items-center justify-center gap-1 px-3 py-2.5 bg-[#F3EDE6] dark:bg-[#221B1E] border-b-2 border-[#6b102e]/30 dark:border-[#DFC484]/35">
+                            <span className="text-[17px] font-extrabold text-[#6b102e] dark:text-[#DFC484] leading-none">
                               {group.label}
                             </span>
                             <span
                               dir="ltr"
-                              className="text-[10px] font-bold font-mono-tabular text-[#4A433E] dark:text-[#D0C7BF]"
+                              className="text-[13px] font-extrabold font-mono-tabular text-[#4A433E] dark:text-[#D0C7BF] leading-none tracking-wide"
                             >
                               {group.stamp}
                             </span>
                           </div>
-                          <div className="divide-y divide-[#EFEAE3] dark:divide-[#261F23]">
+                          <div className="divide-y-2 divide-[#E3D8CE] dark:divide-[#3A3035]">
                             {group.records.map((item) => (
                               <button
                                 key={`choice_${item.id}`}
@@ -1423,7 +1638,7 @@ export function DailyClosingView({
                           onToast('اختار تحليل من القايمة الأول.', 'warning');
                           return;
                         }
-                        void performSaveAndShare({
+                        void startCropStep({
                           analysisId: pendingChoiceId,
                           factoryAnalysis: false,
                         });
