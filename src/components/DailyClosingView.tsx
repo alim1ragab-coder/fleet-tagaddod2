@@ -304,6 +304,8 @@ export function DailyClosingView({
   const [quickSediment, setQuickSediment] = useState('');
   const [quickAcid, setQuickAcid] = useState('');
   const [quickVehicle, setQuickVehicle] = useState('');
+  /** The row he tapped in the sheet's list, before he confirms with «مشاركة». */
+  const [pendingChoiceId, setPendingChoiceId] = useState<string | null>(null);
   const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
   const isFirstDraftRenderRef = useRef(true);
   const skipNextDraftPersistRef = useRef(false);
@@ -836,6 +838,7 @@ export function DailyClosingView({
   const handleShareAndAutoSave = (e: React.FormEvent) => {
     e.preventDefault();
     // Straight into the choice: no validation gate, no scroll, no red marker.
+    setPendingChoiceId(null);
     setAnalysisChoiceStep('choice');
     setAnalysisChoiceOpen(true);
   };
@@ -1136,7 +1139,10 @@ export function DailyClosingView({
                 <span>إضافة تحليل</span>
               </button>
             ) : (
-              <div className="rounded-xl border border-[#6b102e]/40 dark:border-[#DFC484]/45 bg-[#FAF8F5] dark:bg-[#141012] p-2.5 space-y-2">
+              <div
+                id="closingQuickAnalysis"
+                className="rounded-xl border border-[#6b102e]/40 dark:border-[#DFC484]/45 bg-[#FAF8F5] dark:bg-[#141012] p-2.5 space-y-2"
+              >
                 <span className="block text-[11px] font-extrabold text-[#6b102e] dark:text-[#DFC484]">
                   اكتب النسب اللي قستها
                 </span>
@@ -1202,7 +1208,7 @@ export function DailyClosingView({
             )}
           </div>
 
-          {/* Single Action Button: حفظ ومشاركة */}
+          {/* Single Action Button: حفظ */}
           <div className="pt-1">
             <button
               type="submit"
@@ -1212,9 +1218,9 @@ export function DailyClosingView({
               {busy ? (
                 <Loader2 className="w-5 h-5 animate-spin shrink-0" />
               ) : (
-                <Share2 className="w-5 h-5 shrink-0" />
+                <Check className="w-5 h-5 shrink-0" />
               )}
-              <span>{busy ? 'جاري الحفظ والمشاركة...' : 'حفظ ومشاركة'}</span>
+              <span>{busy ? 'جاري الحفظ...' : 'حفظ'}</span>
             </button>
           </div>
         </form>
@@ -1230,7 +1236,7 @@ export function DailyClosingView({
               <div className="px-4 py-3 border-b border-[#EFEAE3] dark:border-[#261F23] flex items-center justify-between gap-2 shrink-0">
                 <h3 className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                   {analysisChoiceStep === 'choice'
-                    ? 'الصورة هتطلع إزاي؟'
+                    ? 'تحب تعمل إيه؟'
                     : 'اختار التحليل بالأرقام'}
                 </h3>
                 <button
@@ -1247,7 +1253,7 @@ export function DailyClosingView({
               </div>
 
               {analysisChoiceStep === 'choice' ? (
-                <div className="p-3 space-y-2 overflow-y-auto">
+                <div className="p-3 space-y-2">
                   <button
                     type="button"
                     onClick={() => setAnalysisChoiceStep('list')}
@@ -1255,10 +1261,30 @@ export function DailyClosingView({
                   >
                     <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#6b102e] dark:text-amber-300">
                       <FlaskConical className="w-4 h-4 shrink-0" />
-                      تحليل مندوب
+                      اختيار تحليل
                     </span>
                     <span className="block mt-1 text-[11px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
-                      تختار من كل تحاليلك، والشريط يطلع بأرقام التحليل اللي تختاره.
+                      تختار من تحاليلك المحفوظة، والشريط يطلع بأرقام التحليل اللي تختاره.
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAnalysisChoiceOpen(false);
+                      setQuickAnalysisOpen(true);
+                      setTimeout(() => {
+                        const el = document.getElementById('closingQuickAnalysis');
+                        if (el) el.scrollIntoView({block: 'center', behavior: 'smooth'});
+                      }, 120);
+                    }}
+                    className="w-full text-start p-3 rounded-xl border-2 border-[#6b102e]/40 dark:border-[#DFC484]/45 bg-white dark:bg-[#141012]"
+                  >
+                    <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#6b102e] dark:text-[#DFC484]">
+                      <Plus className="w-4 h-4 shrink-0" />
+                      إضافة تحليل
+                    </span>
+                    <span className="block mt-1 text-[11px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                      تكتب النسب اللي قستها، ويتحفظ التحليل ويتربط بالرحلة.
                     </span>
                   </button>
                   <button
@@ -1268,7 +1294,7 @@ export function DailyClosingView({
                   >
                     <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#6b102e] dark:text-[#DFC484]">
                       <Factory className="w-4 h-4 shrink-0" />
-                      تحليل مصنع
+                      اعتماد تحليل المصنع
                     </span>
                     <span className="block mt-1 text-[11px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
                       من غير أرقام: الشريط يطلع «اعتماد تحليل المصنع».
@@ -1300,13 +1326,11 @@ export function DailyClosingView({
                         <button
                           key={`choice_${item.id}`}
                           type="button"
-                          onClick={() =>
-                            void performSaveAndShare({analysisId: item.id, factoryAnalysis: false})
-                          }
+                          onClick={() => setPendingChoiceId(item.id)}
                           className={`w-full text-start px-3 space-y-1.5 ${
-                            item.id === promotedAnalysisId
+                            item.id === pendingChoiceId
                               ? 'py-3.5 bg-[#FDF2F6] dark:bg-[#2C141E] border-s-4 border-s-[#6b102e] dark:border-s-amber-400'
-                              : 'py-2.5 bg-white dark:bg-[#141012]'
+                              : 'py-2.5 bg-white dark:bg-[#141012] border-s-4 border-s-transparent'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -1314,10 +1338,16 @@ export function DailyClosingView({
                               <span className="truncate text-[11.5px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                                 {item.clientName}
                               </span>
-                              {item.id === promotedAnalysisId && (
+                              {item.id === pendingChoiceId ? (
                                 <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-[#6b102e] text-white text-[8.5px] font-extrabold leading-none">
-                                  الأنسب للرحلة
+                                  متختار
                                 </span>
+                              ) : (
+                                item.id === promotedAnalysisId && (
+                                  <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-[#F3E3EA] dark:bg-[#3A2030] text-[#6b102e] dark:text-amber-300 text-[8.5px] font-extrabold leading-none">
+                                    الأنسب للرحلة
+                                  </span>
+                                )
                               )}
                             </span>
                             <span className="shrink-0 text-[10.5px] font-bold font-mono-tabular text-[#4A433E] dark:text-[#D0C7BF]">
@@ -1365,11 +1395,32 @@ export function DailyClosingView({
                       ))}
                     </div>
                   )}
-                  <div className="border-t border-[#EFEAE3] dark:border-[#261F23] px-3 py-2">
+                  <div className="sticky bottom-0 bg-white dark:bg-[#161214] border-t border-[#EFEAE3] dark:border-[#261F23] px-3 py-2.5 space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!pendingChoiceId) {
+                          onToast('اختار تحليل من القايمة الأول.', 'warning');
+                          return;
+                        }
+                        void performSaveAndShare({
+                          analysisId: pendingChoiceId,
+                          factoryAnalysis: false,
+                        });
+                      }}
+                      className={`w-full h-[42px] rounded-xl text-[13px] font-extrabold inline-flex items-center justify-center gap-2 ${
+                        pendingChoiceId
+                          ? 'bg-[#6b102e] text-white'
+                          : 'bg-[#E7E2DA] dark:bg-[#2A2426] text-[#8A8179] dark:text-[#8F8880]'
+                      }`}
+                    >
+                      <Share2 className="w-4 h-4 shrink-0" />
+                      <span>مشاركة</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setAnalysisChoiceStep('choice')}
-                      className="text-[11px] font-extrabold text-[#6b102e] dark:text-[#DFC484]"
+                      className="w-full h-8 text-[11px] font-extrabold text-[#6b102e] dark:text-[#DFC484]"
                     >
                       رجوع للاختيار
                     </button>
@@ -1609,7 +1660,7 @@ export function DailyClosingView({
 
         {records.length === 0 ? (
           <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] py-6 text-center bg-white/70 dark:bg-[#161214] rounded-xl">
-            لا توجد سجلات تقفيل محفوظة بعد. املأ البيانات بالأعلى واضغط حفظ ومشاركة.
+            لا توجد سجلات تقفيل محفوظة بعد. املأ البيانات بالأعلى واضغط حفظ.
           </p>
         ) : (
           <div className="space-y-3">
