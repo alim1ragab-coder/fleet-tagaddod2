@@ -580,13 +580,19 @@ function getState_(phone,payload) {
   for (let i = allTrips.length - 1; i >= 0; i--) {
     const t = allTrips[i];
     if (t.place) placeSet[String(t.place).trim()] = true;
+    if (t.client) clientSet[String(t.client).trim()] = true;
   }
   for (let i = 0; i < clientLocations.length; i++) {
     const loc = clientLocations[i];
+    if (loc.place) placeSet[String(loc.place).trim()] = true;
     if (loc.clientName) clientSet[String(loc.clientName).trim()] = true;
   }
   const savedPlaces = Object.keys(placeSet).filter(Boolean).sort((a,b) => a.localeCompare(b,'ar')).slice(0,300);
-  const savedClients = Object.keys(clientSet).filter(Boolean).sort((a,b) => a.localeCompare(b,'ar')).slice(0,300);
+  const placeKeys = {};
+  Object.keys(placeSet).forEach(name => { placeKeys[normalizeNameKey_(name)] = true; });
+  const savedClients = Object.keys(clientSet)
+    .filter(name => { const key = normalizeNameKey_(name); return key && !placeKeys[key]; })
+    .sort((a,b) => a.localeCompare(b,'ar')).slice(0,300);
 
   let trips = allTrips.filter(t => admin || normalizePhone_(t.ownerPhone) === user.phone);
   trips.sort((a,b) => String(b.date||'').localeCompare(String(a.date||'')) || String(b.timestamp||'').localeCompare(String(a.timestamp||'')));
@@ -1568,6 +1574,15 @@ function normalizePhone_(phone) {
   let digits = String(phone||'').replace(/\D/g,'');
   if (digits.length === 10 && /^(10|11|12|15)/.test(digits)) digits = '0' + digits;
   return digits;
+}
+function normalizeNameKey_(value) {
+  return String(value||'')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g,'')
+    .replace(/[\u0622\u0623\u0625\u0671]/g,'\u0627')
+    .replace(/\u0649/g,'\u064A')
+    .replace(/\u0629/g,'\u0647')
+    .replace(/\s+/g,' ')
+    .trim();
 }
 function requireAdmin_(allowed) { if (!allowed) throw new Error('هذه العملية متاحة للمشرف فقط.'); }
 function safeId_(value) { return String(value||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,100); }
