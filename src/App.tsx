@@ -351,6 +351,78 @@ function AppContent() {
   const [headerHidden, setHeaderHidden] = useState(false);
   const lastScrollYRef = useRef(0);
   const [recordsSubView, setRecordsSubView] = useState<RecordsSubView>(initialNav.recordsSubView);
+
+  // --- Hardware / browser back: keep one history entry per in-app screen ---
+  // Every navigation state change (tab, auth/profile view, records sub-view, more sheet)
+  // gets its own entry, so the phone's back button walks the app one step at a time
+  // instead of leaving it. Leaving is still allowed from the root (الرئيسية).
+  const navSnapshotRef = useRef({
+    tab: activeTab,
+    view,
+    sub: recordsSubView,
+    more: moreSheetOpen,
+  });
+  const skipNextHistoryPushRef = useRef(false);
+
+  useEffect(() => {
+    const snapshot = {tab: activeTab, view, sub: recordsSubView, more: moreSheetOpen};
+    const prev = navSnapshotRef.current;
+    navSnapshotRef.current = snapshot;
+    if (
+      prev.tab === snapshot.tab &&
+      prev.view === snapshot.view &&
+      prev.sub === snapshot.sub &&
+      prev.more === snapshot.more
+    ) {
+      return;
+    }
+    if (skipNextHistoryPushRef.current) {
+      skipNextHistoryPushRef.current = false;
+      return;
+    }
+    window.history.pushState(snapshot, '');
+  }, [activeTab, view, recordsSubView, moreSheetOpen]);
+
+  useEffect(() => {
+    // The entry underneath everything is the root, so a restored deep screen still has
+    // somewhere to go back to and the first back press never exits the app from mid-flow.
+    const root = {tab: 'homeTab' as TabId, view: 'app' as const, sub: 'home' as RecordsSubView, more: false};
+    window.history.replaceState(root, '');
+    const current = navSnapshotRef.current;
+    if (
+      current.tab !== root.tab ||
+      current.view !== root.view ||
+      current.sub !== root.sub ||
+      current.more
+    ) {
+      window.history.pushState(current, '');
+    }
+
+    const onPopState = (event: PopStateEvent) => {
+      const next = event.state as
+        | {tab: TabId; view: 'app' | 'auth' | 'profile'; sub: RecordsSubView; more: boolean}
+        | null;
+      // No app state left in this entry: the browser is leaving the app (allowed at the root).
+      if (!next || typeof next.tab !== 'string') return;
+      const current = navSnapshotRef.current;
+      if (
+        next.tab === current.tab &&
+        next.view === current.view &&
+        next.sub === current.sub &&
+        next.more === current.more
+      ) {
+        return;
+      }
+      skipNextHistoryPushRef.current = true;
+      setView(next.view);
+      setRecordsSubView(next.sub);
+      setMoreSheetOpen(next.more);
+      setActiveTab(next.tab);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const [online, setOnline] = useState<boolean>(navigator.onLine);
 
   useEffect(() => {
