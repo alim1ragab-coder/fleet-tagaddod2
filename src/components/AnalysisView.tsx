@@ -2,6 +2,13 @@ import {useEffect, useRef, useState} from 'react';
 import {AlertCircle, MapPin, RotateCcw, Share2, X} from 'lucide-react';
 import {LabSampleResult} from '../types';
 import {generateAndShareAnalysisImage} from '../utils/canvasShare';
+import {getTodayDateString} from '../utils/sheetsApi';
+import {saveAnalysisRecord} from '../utils/analysisStore';
+import {
+  PendingAnalysisLink,
+  linkAnalysisToClosingDraft,
+  takePendingAnalysisLink,
+} from '../utils/analysisLink';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
 import {SmartSuggestionInput} from './FormAssist';
 
@@ -125,6 +132,9 @@ function persistAnalysisDraft(draft: AnalysisDraftState): void {
 
 interface AnalysisViewProps {
   repName: string;
+  repPhone?: string;
+  /** Set when the rep opened this page from the closing card. */
+  onBackToClosing?: () => void;
   savedClients?: string[];
   onAddClient?: (clientName: string) => void;
   hasSavedClientLocation: (clientName: string) => boolean;
@@ -146,13 +156,31 @@ const cleanFloat = (v: number) => Math.round((Number(v || 0) + Number.EPSILON) *
 
 export function AnalysisView({
   repName,
+  repPhone = '',
+  onBackToClosing,
   savedClients = [],
   onAddClient,
   hasSavedClientLocation,
   onRegisterClientLocation,
   onToast,
 }: AnalysisViewProps) {
-  const [draft, setDraft] = useState<AnalysisDraftState>(readSavedAnalysisDraft);
+  // Opened from تقفيل اليوم? Then the form arrives pre-filled and the saved analysis
+  // goes straight back to that close.
+  const initialLinkRef = useRef<PendingAnalysisLink | null | undefined>(undefined);
+  if (initialLinkRef.current === undefined) {
+    initialLinkRef.current = takePendingAnalysisLink();
+  }
+  const initialLink = initialLinkRef.current;
+  const [draft, setDraft] = useState<AnalysisDraftState>(() => {
+    const saved = readSavedAnalysisDraft();
+    if (!initialLink?.clientName) return saved;
+    return {...saved, clientName: initialLink.clientName};
+  });
+  const linkTargetRef = useRef<PendingAnalysisLink | null>(initialLink);
+  const [linkedToClosing, setLinkedToClosing] = useState(false);
+  // The saved record this form is currently editing, so a re-tap updates it instead
+  // of filing a duplicate.
+  const activeAnalysisIdRef = useRef<string | null>(null);
   const {clientName, vehicleType, acids, emptyWeight, beforeBoil, afterBoil, sedimentWeight} =
     draft;
 
@@ -208,6 +236,41 @@ export function AnalysisView({
     setValidationError('');
     pendingResultRef.current = null;
     setMissingLocationClient('');
+    activeAnalysisIdRef.current = null;
+  };
+
+  /**
+   * Saves the computed analysis as a record and, when this page was opened from a
+   * close, links it straight back to that close.
+   */
+  const commitAnalysis = (nextResult: LabSampleResult) => {
+    setCalculatedResult(nextResult);
+    try {
+      const record = saveAnalysisRecord({
+        id: activeAnalysisIdRef.current || undefined,
+        date: linkTargetRef.current?.date || getTodayDateString(),
+        clientName: nextResult.clientName,
+        vehicleType: nextResult.vehicleType || '',
+        repName,
+        repPhone,
+        emptyWeight: nextResult.emptyWeight,
+        beforeBoil: nextResult.beforeBoil,
+        afterBoil: nextResult.afterBoil,
+        sedimentWeight: nextResult.sedimentWeight,
+        waterPct: nextResult.waterPct,
+        sedimentPct: nextResult.sedimentPct,
+        acidPct: nextResult.acidPct,
+        deductionPerTon: nextResult.deductionPerTon,
+      });
+      activeAnalysisIdRef.current = record.id;
+      if (linkTargetRef.current && linkAnalysisToClosingDraft(record.id)) {
+        linkTargetRef.current = null;
+        setLinkedToClosing(true);
+        onToast('تم حفظ التحليل وربطه بتقفيل اليوم.', 'success', 4500);
+      }
+    } catch {
+      // A storage failure must never stop the rep from seeing or sharing his result.
+    }
   };
 
   const toNum = (raw: string) => {
@@ -388,8 +451,10 @@ export function AnalysisView({
     }
     pendingResultRef.current = null;
     setMissingLocationClient('');
-    setCalculatedResult(nextResult);
-    onToast('تم حساب نتائج التحليل.', 'success');
+    commitAnalysis(nextResult);
+    if (!linkedToClosing) {
+      onToast('تم حساب نتائج التحليل.', 'success');
+    }
   };
 
   const handleShare = async () => {
@@ -415,6 +480,9 @@ export function AnalysisView({
       setValidationError(boundsErr);
       onToast(boundsErr, 'error', 6000);
       return;
+    }
+    if (!activeAnalysisIdRef.current) {
+      commitAnalysis(calculatedResult);
     }
     setShareBusy(true);
     try {
@@ -446,7 +514,7 @@ export function AnalysisView({
     pendingResultRef.current = null;
     setMissingLocationClient('');
     if (pending) {
-      setCalculatedResult(pending);
+      commitAnalysis(pending);
     }
 
     void onRegisterClientLocation(targetClient)
@@ -469,6 +537,7 @@ export function AnalysisView({
 
   const handleConfirmClear = () => {
     pendingResultRef.current = null;
+    activeAnalysisIdRef.current = null;
     setDraft(EMPTY_ANALYSIS_DRAFT);
     persistAnalysisDraft(EMPTY_ANALYSIS_DRAFT);
     try {
@@ -516,6 +585,24 @@ export function AnalysisView({
             </button>
           </div>
         </div>
+
+        {/* Saved from the closing card: offer the way back. */}
+        {linkedToClosing && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#891336]/40 dark:border-[#0C9488]/50 bg-white dark:bg-[#1C3B40] px-3 py-2">
+            <span className="text-[11.5px] font-extrabold text-[#891336] dark:text-[#A7EAE3] leading-snug">
+              التحليل اتحفظ واتربط بتقفيل اليوم.
+            </span>
+            {onBackToClosing && (
+              <button
+                type="button"
+                onClick={onBackToClosing}
+                className="shrink-0 h-[32px] px-3 rounded-[10px] bg-[#891336] text-white text-[11px] font-extrabold"
+              >
+                رجوع لتقفيل اليوم
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Stacked Top Fields: اسم العميل + نوع العربية */}
         <div className="space-y-3">
