@@ -1594,14 +1594,6 @@ export function DailyClosingView({
                                 <div className="grid grid-cols-4 gap-1">
                                   <div className="rounded-md bg-[#6b102e] border border-[#6b102e] py-1.5 text-center">
                                     <span className="block text-[10.5px] font-extrabold text-[#ffe4e6]">
-                                      الخصم
-                                    </span>
-                                    <strong className="block font-mono-tabular text-[15px] font-extrabold leading-tight text-white">
-                                      {Math.round(item.deductionPerTon)}
-                                    </strong>
-                                  </div>
-                                  <div className="rounded-md bg-[#6b102e] border border-[#6b102e] py-1.5 text-center">
-                                    <span className="block text-[10.5px] font-extrabold text-[#ffe4e6]">
                                       مياه
                                     </span>
                                     <strong className="block font-mono-tabular text-[15px] font-extrabold leading-tight text-white">
@@ -1622,6 +1614,14 @@ export function DailyClosingView({
                                     </span>
                                     <strong className="block font-mono-tabular text-[15px] font-extrabold leading-tight text-white">
                                       {item.acidPct.toFixed(2)}%
+                                    </strong>
+                                  </div>
+                                  <div className="rounded-md bg-[#132B2F] border border-[#132B2F] py-1.5 text-center">
+                                    <span className="block text-[10.5px] font-extrabold text-white">
+                                      الخصم
+                                    </span>
+                                    <strong className="block font-mono-tabular text-[15px] font-extrabold leading-tight text-white">
+                                      {Math.round(item.deductionPerTon)}
                                     </strong>
                                   </div>
                                 </div>
