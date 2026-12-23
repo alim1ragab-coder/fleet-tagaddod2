@@ -201,6 +201,26 @@ export interface LabSampleResult {
   deductionPerTon: number;
 }
 
+/** A saved sample analysis: the figures a trip's shared image carries. */
+export interface AnalysisRecord {
+  id: string;
+  /** YYYY-MM-DD — the day the analysis belongs to. */
+  date: string;
+  clientName: string;
+  vehicleType: string;
+  repName: string;
+  repPhone?: string;
+  emptyWeight: number;
+  beforeBoil: number;
+  afterBoil: number;
+  sedimentWeight: number;
+  waterPct: number;
+  sedimentPct: number;
+  acidPct: number;
+  deductionPerTon: number;
+  createdAt: string;
+}
+
 export interface DailyClosingRecord {
   id: string;
   date: string;
@@ -214,6 +234,10 @@ export interface DailyClosingRecord {
   invoiceDataUrl: string;
   invoiceName: string;
   invoicePhotos?: ProofPhotoItem[];
+  /** The analysis whose figures ride on this close's shared image. */
+  analysisId?: string;
+  /** The rep adopted the factory analysis instead: the strip carries words, not figures. */
+  factoryAnalysis?: boolean;
   createdAt: string;
 }
 
