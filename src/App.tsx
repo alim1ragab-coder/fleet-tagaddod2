@@ -3313,6 +3313,8 @@ function AppContent() {
                 (state.user ? (
                   <AnalysisView
                     repName={state.user.name || ''}
+                    repPhone={state.user.phone || ''}
+                    onBackToClosing={() => setActiveTab('dailyClosingTab')}
                     savedClients={analysisClientSuggestions}
                     hasSavedClientLocation={hasSavedClientLocation}
                     onRegisterClientLocation={handleRegisterCurrentClientLocation}
@@ -3341,6 +3343,7 @@ function AppContent() {
                   savedClients={[]}
                   records={dailyClosings}
                   sheetCloseDays={state.closeDays}
+                  onRequestNewAnalysis={() => setActiveTab('analysisTab')}
                   onSaveRecord={(record) => {
                     setDailyClosings((prev) => [record, ...prev]);
                     if (state.user) {
