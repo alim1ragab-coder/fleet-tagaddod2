@@ -1459,10 +1459,10 @@ export function DailyClosingView({
             aria-modal="true"
           >
             <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#161214] border-2 border-[#6b102e]/60 dark:border-[#881337] shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
-              <div className="px-4 py-3 border-b border-[#EFEAE3] dark:border-[#261F23] flex items-center justify-between gap-2 shrink-0">
-                <h3 className="text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+              <div className="relative px-4 py-3 border-b border-[#EFEAE3] dark:border-[#261F23] flex items-center justify-center shrink-0">
+                <h3 className="w-full px-11 text-center text-[13.5px] font-extrabold leading-snug text-[#1E1A18] dark:text-[#F5F2F0]">
                   {analysisChoiceStep === 'choice'
-                    ? 'تحب تعمل إيه؟'
+                    ? 'إضافة نسب التحاليل على صورة الفاتورة'
                     : 'اختار التحليل بالأرقام'}
                 </h3>
                 <button
@@ -1471,7 +1471,7 @@ export function DailyClosingView({
                     setAnalysisChoiceOpen(false);
                     setAnalysisChoiceStep('choice');
                   }}
-                  className="w-8 h-8 rounded-lg border border-[#DDD4CA] dark:border-[#3A3035] inline-flex items-center justify-center text-[#6b102e] dark:text-[#DFC484]"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg border border-[#DDD4CA] dark:border-[#3A3035] inline-flex items-center justify-center text-[#6b102e] dark:text-[#DFC484]"
                   aria-label="إغلاق"
                 >
                   <X className="w-4 h-4" />
@@ -1565,25 +1565,25 @@ export function DailyClosingView({
                                     : 'py-2.5 bg-white dark:bg-[#141012] border-s-4 border-s-transparent'
                                 }`}
                               >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="flex items-center gap-1.5 min-w-0">
-                                    <span className="truncate text-[11.5px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                                      {item.clientName}
-                                    </span>
+                                <div className="flex items-center gap-2">
+                                  <span className="w-[70px] shrink-0 text-[10px] font-bold font-mono-tabular text-[#4A433E] dark:text-[#D0C7BF]">
+                                    {formatAnalysisClock(item.createdAt)}
+                                  </span>
+                                  <span className="flex-1 min-w-0 text-center truncate text-[13.5px] font-extrabold text-[#881337] dark:text-[#DFC484]">
+                                    {item.clientName}
+                                  </span>
+                                  <span className="w-[70px] shrink-0 flex justify-end">
                                     {item.id === pendingChoiceId ? (
-                                      <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-[#6b102e] text-white text-[8.5px] font-extrabold leading-none">
+                                      <span className="whitespace-nowrap px-1.5 py-0.5 rounded-md bg-[#6b102e] text-white text-[8px] font-extrabold leading-none">
                                         متختار
                                       </span>
                                     ) : (
                                       item.id === promotedAnalysisId && (
-                                        <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-[#F3E3EA] dark:bg-[#3A2030] text-[#6b102e] dark:text-amber-300 text-[8.5px] font-extrabold leading-none">
+                                        <span className="whitespace-nowrap px-1 py-0.5 rounded-md bg-[#F3E3EA] dark:bg-[#3A2030] text-[#6b102e] dark:text-amber-300 text-[8px] font-extrabold leading-none">
                                           الأنسب للرحلة
                                         </span>
                                       )
                                     )}
-                                  </span>
-                                  <span className="shrink-0 text-[10px] font-bold font-mono-tabular text-[#4A433E] dark:text-[#D0C7BF]">
-                                    {formatAnalysisClock(item.createdAt)}
                                   </span>
                                 </div>
                                 {item.vehicleType && (
@@ -1591,35 +1591,29 @@ export function DailyClosingView({
                                     {item.vehicleType}
                                   </div>
                                 )}
-                                <div className="grid grid-cols-4 gap-1">
-                                  <div className="rounded-md bg-[#F9FAFC] dark:bg-[#1E191B] border border-[#D7DBE2] dark:border-[#3A3035] py-1 text-center">
-                                    <span className="block text-[9px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  <div className="rounded-md bg-[#6b102e] border border-[#6b102e] py-1.5 text-center">
+                                    <span className="block text-[10.5px] font-extrabold text-[#ffe4e6]">
                                       مياه
                                     </span>
-                                    <strong className="block font-mono-tabular text-[11.5px] font-extrabold text-[#6b102e] dark:text-amber-300">
+                                    <strong className="block font-mono-tabular text-[15px] font-extrabold leading-tight text-white">
                                       {item.waterPct.toFixed(2)}%
                                     </strong>
                                   </div>
-                                  <div className="rounded-md bg-[#F9FAFC] dark:bg-[#1E191B] border border-[#D7DBE2] dark:border-[#3A3035] py-1 text-center">
-                                    <span className="block text-[9px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                                  <div className="rounded-md bg-[#6b102e] border border-[#6b102e] py-1.5 text-center">
+                                    <span className="block text-[10.5px] font-extrabold text-[#ffe4e6]">
                                       رواسب
                                     </span>
-                                    <strong className="block font-mono-tabular text-[11.5px] font-extrabold text-[#6b102e] dark:text-amber-300">
+                                    <strong className="block font-mono-tabular text-[15px] font-extrabold leading-tight text-white">
                                       {item.sedimentPct.toFixed(2)}%
                                     </strong>
                                   </div>
-                                  <div className="rounded-md bg-[#F9FAFC] dark:bg-[#1E191B] border border-[#D7DBE2] dark:border-[#3A3035] py-1 text-center">
-                                    <span className="block text-[9px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                                  <div className="rounded-md bg-[#6b102e] border border-[#6b102e] py-1.5 text-center">
+                                    <span className="block text-[10.5px] font-extrabold text-[#ffe4e6]">
                                       أحماض
                                     </span>
-                                    <strong className="block font-mono-tabular text-[11.5px] font-extrabold text-[#6b102e] dark:text-amber-300">
+                                    <strong className="block font-mono-tabular text-[15px] font-extrabold leading-tight text-white">
                                       {item.acidPct.toFixed(2)}%
-                                    </strong>
-                                  </div>
-                                  <div className="rounded-md bg-[#6b102e] border border-[#6b102e] py-1 text-center">
-                                    <span className="block text-[9px] font-bold text-[#ffe4e6]">الخصم</span>
-                                    <strong className="block font-mono-tabular text-[11.5px] font-extrabold text-white">
-                                      {Math.round(item.deductionPerTon)}
                                     </strong>
                                   </div>
                                 </div>
