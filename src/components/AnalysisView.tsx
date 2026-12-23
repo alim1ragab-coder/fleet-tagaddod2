@@ -517,7 +517,7 @@ export function AnalysisView({
           </button>
         </div>
 
-        {/* Stacked Top Fields: اسم العميل + نوع العربية + الأحماض (%) */}
+        {/* Stacked Top Fields: اسم العميل + نوع العربية */}
         <div className="space-y-3">
           <div className="block space-y-2 text-xs sm:text-sm font-extrabold text-[#1D242E] dark:text-[#A7EAE3]">
             <label htmlFor="analysisClientInput" className="block text-center text-[#1D242E] dark:text-[#A7EAE3]">
@@ -557,41 +557,14 @@ export function AnalysisView({
               }`}
             />
           </div>
-
-          <label className="block space-y-2 text-xs sm:text-sm font-extrabold text-[#1D242E] dark:text-[#A7EAE3]">
-            <span className="block text-center text-[#1D242E] dark:text-[#A7EAE3]">
-              الأحماض (%) <span className="text-[#891336] dark:text-[#A7EAE3]">*</span>
-            </span>
-            <input
-              id="analysisAcidsInput"
-              type="text"
-              inputMode="decimal"
-              lang="en"
-              required
-              dir="ltr"
-              value={acids}
-              onChange={(e) => updateDraftField('acids', e.target.value, true)}
-              placeholder="0"
-              aria-invalid={Boolean(fieldErrors.acids)}
-              className={`w-full px-4 py-3 text-sm font-extrabold font-mono-tabular text-center text-[#090F1B] dark:text-[#EEF1F6] placeholder:text-[#090F1B]/50 dark:placeholder:text-[#A7EAE3]/70 bg-[#FFFFFF] dark:bg-[#1C3B40] rounded-2xl focus:outline-none focus:ring-2 ${
-                fieldErrors.acids
-                  ? 'border-2 border-[#891336] dark:border-[#7A3340] focus:ring-[#891336]/25'
-                  : 'border border-[#D1D4DB] dark:border-[#204349] focus:ring-[#891336]/25 dark:focus:ring-[#0C9488]'
-              }`}
-            />
-            {fieldErrors.acids && (
-              <span className="block text-xs font-bold text-[#891336] dark:text-[#EEF1F6]">
-                {fieldErrors.acids}
-              </span>
-            )}
-          </label>
         </div>
 
-        {/* 2x2 Beaker Weights Panel */}
-        <div className="bg-[#D1D4DB]/55 dark:bg-[#132B2F] rounded-2xl p-3 sm:p-3.5">
-          <div className="grid grid-cols-2 gap-3">
+        {/* Compact numeric grid: الأحماض + أوزان البيكر (value loud, label quiet) */}
+        <div className="bg-[#D1D4DB]/55 dark:bg-[#132B2F] rounded-2xl p-2">
+          <div className="grid grid-cols-2 gap-2">
             {(
               [
+                {key: 'acids', label: 'الأحماض (%)', val: acids},
                 {key: 'emptyWeight', label: 'وزن البيكر فارغ', val: emptyWeight},
                 {key: 'beforeBoil', label: 'وزن البيكر مليان', val: beforeBoil},
                 {key: 'afterBoil', label: 'وزن البيكر بعد الغليان', val: afterBoil},
@@ -599,32 +572,51 @@ export function AnalysisView({
               ] as const
             ).map((field) => {
               const fErr = fieldErrors[field.key];
+              const isAcids = field.key === 'acids';
+              const isWide = isAcids;
               return (
                 <label
                   key={field.key}
-                  className="bg-[#F9FAFC] dark:bg-[#204349] rounded-2xl p-3 sm:p-3.5 flex flex-col items-stretch gap-2 text-right border border-[#D1D4DB]/70 dark:border-[#204349]"
+                  className={`bg-[#F9FAFC] dark:bg-[#204349] rounded-2xl px-1.5 py-1.5 border border-[#D1D4DB]/70 dark:border-[#204349] flex flex-col gap-1 ${
+                    isWide ? 'col-span-2' : ''
+                  }`}
                 >
-                  <span className="block min-h-[2.75rem] text-xs sm:text-sm font-extrabold leading-snug text-center text-[#1D242E] dark:text-[#A7EAE3]">
-                    {field.label}
-                  </span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    lang="en"
-                    dir="ltr"
-                    value={field.val}
-                    onChange={(e) => updateDraftField(field.key, e.target.value, true)}
-                    placeholder="0"
-                    aria-invalid={Boolean(fErr)}
-                    className={`w-full px-3 py-3 text-center text-sm font-extrabold font-mono-tabular text-[#090F1B] dark:text-[#EEF1F6] placeholder:text-[#090F1B]/50 dark:placeholder:text-[#A7EAE3]/70 bg-[#FFFFFF] dark:bg-[#1C3B40] rounded-2xl focus:outline-none focus:ring-2 ${
-                      fErr
-                        ? 'border-2 border-[#891336] dark:border-[#7A3340] focus:ring-[#891336]/25'
-                        : 'border border-[#D1D4DB] dark:border-[#204349] focus:ring-[#891336]/25 dark:focus:ring-[#0C9488]'
-                    }`}
-                  />
-                  <span className="block min-h-[1rem] text-[11px] leading-4 font-bold text-[#891336] dark:text-[#EEF1F6] text-center">
-                    {fErr ?? ''}
-                  </span>
+                  <div className={isWide ? 'flex items-center gap-2' : 'flex flex-col gap-1'}>
+                    <span
+                      className={`block text-[11px] leading-[1.3] font-bold text-[#1D242E]/75 dark:text-[#A7EAE3]/85 ${
+                        isWide ? 'flex-1 min-w-0 text-start' : 'text-center'
+                      }`}
+                    >
+                      {field.label}
+                      {isAcids && (
+                        <span className="text-[#891336] dark:text-[#A7EAE3]"> *</span>
+                      )}
+                    </span>
+                    <input
+                      id={isAcids ? 'analysisAcidsInput' : undefined}
+                      type="text"
+                      inputMode="decimal"
+                      lang="en"
+                      dir="ltr"
+                      required={isAcids}
+                      value={field.val}
+                      onChange={(e) => updateDraftField(field.key, e.target.value, true)}
+                      placeholder="0"
+                      aria-invalid={Boolean(fErr)}
+                      className={`${
+                        isWide ? 'w-[48%] shrink-0' : 'w-full'
+                      } h-11 px-1 text-center text-[26px] leading-none font-extrabold font-mono-tabular text-[#090F1B] dark:text-[#EEF1F6] placeholder:text-[#090F1B]/40 dark:placeholder:text-[#A7EAE3]/60 bg-[#FFFFFF] dark:bg-[#1C3B40] rounded-xl focus:outline-none focus:ring-2 ${
+                        fErr
+                          ? 'border-2 border-[#891336] dark:border-[#7A3340] focus:ring-[#891336]/25'
+                          : 'border border-[#D1D4DB] dark:border-[#204349] focus:ring-[#891336]/25 dark:focus:ring-[#0C9488]'
+                      }`}
+                    />
+                  </div>
+                  {fErr && (
+                    <span className="block text-[10px] leading-[1.25] font-bold text-[#891336] dark:text-[#EEF1F6] text-center">
+                      {fErr}
+                    </span>
+                  )}
                 </label>
               );
             })}
