@@ -887,7 +887,7 @@ function drawClosingBand(
   return height;
 }
 
-/** The results strip: four cells, or the factory stamp. Height is 0.228 of the width. */
+/** The results strip: three percentage cells, or the factory stamp. Height is 0.228 of the width. */
 function drawClosingStrip(
   ctx: CanvasRenderingContext2D,
   options: {
@@ -910,11 +910,8 @@ function drawClosingStrip(
   const border = Math.max(1, 2 * s);
   const labelSize = 32 * s;
   const valueSize = 54 * s;
-  const dedLabelSize = 27 * s;
-  const dedUnitSize = 21 * s;
   const factorySize = 28 * s;
   const labelGap = 11 * s;
-  const unitGap = 7 * s;
 
   ctx.fillStyle = '#e9ebef';
   ctx.fillRect(0, top, width, stripHeight);
@@ -947,45 +944,32 @@ function drawClosingStrip(
     return stripHeight;
   }
 
-  const cellWidth = (innerWidth - gap * 3) / 4;
+  const cellWidth = (innerWidth - gap * 2) / 3;
   const cells = [
-    {label: 'أحماض', value: closingPct(analysis.acidPct), filled: false},
-    {label: 'رواسب', value: closingPct(analysis.sedimentPct), filled: false},
-    {label: 'مياه', value: closingPct(analysis.waterPct), filled: false},
-    {label: 'الخصم', value: String(Math.round(Number(analysis.deductionPerTon) || 0)), filled: true},
+    {label: 'أحماض', value: closingPct(analysis.acidPct)},
+    {label: 'رواسب', value: closingPct(analysis.sedimentPct)},
+    {label: 'مياه', value: closingPct(analysis.waterPct)},
   ];
 
   cells.forEach((cell, index) => {
-    // Read right to left: أحماض، رواسب، مياه، الخصم.
-    const x = width - pad - cellWidth * (index + 1) - gap * index;
-    drawCell(x, cellWidth, cell.filled ? '#891336' : '#F9FAFC', cell.filled ? '#891336' : '#d7dbe2');
+    // Same left-to-right order as the analysis card: أحماض، رواسب، مياه.
+    const x = pad + cellWidth * index + gap * index;
+    drawCell(x, cellWidth, '#891336', '#891336');
     const cx = x + cellWidth / 2;
-    const cellLabelSize = cell.filled ? dedLabelSize : labelSize;
-    const groupHeight =
-      cellLabelSize * 1.15 +
-      labelGap +
-      valueSize +
-      (cell.filled ? unitGap + dedUnitSize * 1.15 : 0);
+    const groupHeight = labelSize * 1.15 + labelGap + valueSize;
     const labelTop = cellTop + Math.max(14 * s, (cellHeight - groupHeight) / 2);
 
     ctx.textAlign = 'center';
     ctx.direction = 'rtl';
-    ctx.fillStyle = cell.filled ? '#ffe4e6' : '#1D242E';
-    ctx.font = arabic(800, cellLabelSize);
-    ctx.fillText(cell.label, cx, labelTop + cellLabelSize * 0.92, cellWidth - 12 * s);
+    ctx.fillStyle = '#ffe4e6';
+    ctx.font = arabic(800, labelSize);
+    ctx.fillText(cell.label, cx, labelTop + labelSize * 0.92, cellWidth - 12 * s);
 
-    const valueBaseline = labelTop + cellLabelSize * 1.15 + labelGap + valueSize * 0.78;
+    const valueBaseline = labelTop + labelSize * 1.15 + labelGap + valueSize * 0.78;
     ctx.direction = 'ltr';
-    ctx.fillStyle = cell.filled ? '#ffffff' : '#891336';
+    ctx.fillStyle = '#ffffff';
     ctx.font = mono(valueSize);
     ctx.fillText(cell.value, cx, valueBaseline, cellWidth - 10 * s);
-
-    if (cell.filled) {
-      ctx.direction = 'rtl';
-      ctx.fillStyle = '#ffe4e6';
-      ctx.font = arabic(700, dedUnitSize);
-      ctx.fillText('كجم / طن', cx, valueBaseline + unitGap + dedUnitSize * 0.95, cellWidth - 10 * s);
-    }
   });
 
   return stripHeight;
