@@ -497,24 +497,24 @@ export function AnalysisView({
         data-analysis-page="true"
         className="max-w-[560px] mx-auto bg-[#E6E7EB] dark:bg-[#132B2F] border-[1.5px] border-[#891336] dark:border-[#204349] rounded-[26px] p-5 sm:p-7 shadow-md space-y-4"
       >
-        {/* Header Title + Subtle Divider */}
-        <div className="text-center pb-1">
-          <h2 className="text-2xl font-extrabold text-[#090F1B] dark:text-[#EEF1F6]">
-            تحليل عينة
-          </h2>
-          <div className="mx-auto w-3/4 h-px bg-[#D1D4DB] dark:bg-[#204349] mt-2.5" />
-        </div>
-
-        {/* Clear Fields Button directly below heading and above client name */}
-        <div className="flex justify-center">
-          <button
-            type="button"
-            onClick={() => setConfirmClearOpen(true)}
-            className="btn-ghost-app"
-          >
-            <RotateCcw className="w-4 h-4 shrink-0" />
-            <span>تفريغ الحقول</span>
-          </button>
+        {/* Header Title + Subtle Divider, then the clear-fields action on its own row */}
+        <div className="pb-1">
+          <div className="text-center">
+            <h2 className="text-2xl font-extrabold text-[#090F1B] dark:text-[#EEF1F6]">
+              تحليل عينة
+            </h2>
+            <div className="mx-auto w-3/4 h-px bg-[#D1D4DB] dark:bg-[#204349] mt-2.5" />
+          </div>
+          <div className="flex justify-start mt-2">
+            <button
+              type="button"
+              onClick={() => setConfirmClearOpen(true)}
+              className="inline-flex items-center gap-1.5 h-[36px] min-h-[36px] px-3 rounded-[10px] border-[1.5px] border-[#891336]/50 dark:border-[#0C9488]/60 bg-[#FFFFFF] dark:bg-[#1C3B40] text-[#891336] dark:text-[#A7EAE3] text-[11px] font-extrabold leading-none shadow-[0_1px_2px_rgba(107,16,46,0.10)] hover:bg-[#FDF2F6] dark:hover:bg-[#204349] active:scale-[0.98] transition-colors"
+            >
+              <RotateCcw className="w-4 h-4 shrink-0" strokeWidth={2.4} />
+              <span>تفريغ الحقول</span>
+            </button>
+          </div>
         </div>
 
         {/* Stacked Top Fields: اسم العميل + نوع العربية */}
