@@ -1,5 +1,5 @@
 import {LabSampleResult, SettlementExpense} from '../types';
-import {formatMoney} from './sheetsApi';
+import {formatMoney, formatShareDate} from './sheetsApi';
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -429,4 +429,398 @@ export async function generateAndShareSettlementImage(settlement: {
   link.download = file.name;
   link.click();
   return 'downloaded';
+}
+
+
+/* ------------------------------------------------------------------ *
+ * Day-close share image: the invoice photo untouched, with the
+ * approved caption band + results strip appended at its own width.
+ * ------------------------------------------------------------------ */
+
+export interface ClosingShareImageInput {
+  /** The invoice photo exactly as it arrived - never rotated, cropped or squashed. */
+  photoDataUrl: string;
+  clientName: string;
+  vehicleType?: string;
+  /** YYYY-MM-DD from the closing form. */
+  date: string;
+  repName: string;
+  analysis?: LabSampleResult | null;
+  /** The rep adopted the factory analysis: the strip carries the words, not figures. */
+  factoryAnalysis?: boolean;
+}
+
+interface TextSegment {
+  text: string;
+  font: string;
+  color: string;
+  dir?: 'rtl' | 'ltr';
+}
+
+function measureSegment(ctx: CanvasRenderingContext2D, seg: TextSegment): number {
+  ctx.font = seg.font;
+  return ctx.measureText(seg.text).width;
+}
+
+function measureSegments(ctx: CanvasRenderingContext2D, segs: TextSegment[]): number {
+  return segs.reduce((sum, seg) => sum + measureSegment(ctx, seg), 0);
+}
+
+/** Lays segments right to left from a centred line, so Arabic and Latin never swap places. */
+function drawSegmentsCentered(
+  ctx: CanvasRenderingContext2D,
+  segs: TextSegment[],
+  centerX: number,
+  baselineY: number
+): void {
+  const total = measureSegments(ctx, segs);
+  let x = centerX + total / 2;
+  segs.forEach((seg) => {
+    ctx.font = seg.font;
+    ctx.fillStyle = seg.color;
+    ctx.direction = seg.dir || 'rtl';
+    ctx.textAlign = 'right';
+    ctx.fillText(seg.text, x, baselineY);
+    x -= measureSegment(ctx, seg);
+  });
+}
+
+function wrapAtoms(
+  ctx: CanvasRenderingContext2D,
+  atoms: TextSegment[],
+  maxWidth: number
+): TextSegment[][] {
+  const lines: TextSegment[][] = [];
+  let current: TextSegment[] = [];
+  let currentWidth = 0;
+  atoms.forEach((atom) => {
+    const atomWidth = measureSegment(ctx, atom);
+    const spaceSeg: TextSegment = {text: ' ', font: atom.font, color: atom.color};
+    const spaceWidth = current.length > 0 ? measureSegment(ctx, spaceSeg) : 0;
+    if (current.length > 0 && currentWidth + spaceWidth + atomWidth > maxWidth) {
+      lines.push(current);
+      current = [atom];
+      currentWidth = atomWidth;
+      return;
+    }
+    if (current.length > 0) {
+      current.push(spaceSeg);
+      currentWidth += spaceWidth;
+    }
+    current.push(atom);
+    currentWidth += atomWidth;
+  });
+  if (current.length > 0) lines.push(current);
+  return lines;
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('تعذر قراءة صورة الفاتورة.'));
+    img.src = src;
+  });
+}
+
+const closingPct = (v: number) => `${Number(v || 0).toFixed(2)}%`;
+
+/**
+ * Draws the caption band and returns its height. Every type size is a fixed
+ * fraction of the image width, so a 720px photo and a 1280px photo look the same.
+ */
+function drawClosingBand(
+  ctx: CanvasRenderingContext2D,
+  options: {
+    top: number;
+    width: number;
+    s: number;
+    repName: string;
+    date: string;
+    clientName: string;
+    vehicleType: string;
+  }
+): number {
+  const {top, width, s, repName, date, clientName, vehicleType} = options;
+  const arabic = (weight: number, size: number) =>
+    `${weight} ${size}px 'Cairo', 'Segoe UI', Tahoma, sans-serif`;
+  const quietSize = 21 * s;
+  const clientSize = 29 * s;
+  const padTop = 20 * s;
+  const padBottom = 16 * s;
+  const padX = 34 * s;
+  const quietLineHeight = quietSize * 1.55;
+  const clientLineHeight = clientSize * 1.4;
+
+  const quiet: TextSegment[] = [];
+  if (repName) {
+    quiet.push({text: 'المندوب: ', font: arabic(700, quietSize), color: '#6b7280'});
+    quiet.push({text: repName, font: arabic(700, quietSize), color: '#6b7280', dir: 'ltr'});
+    quiet.push({text: ' · ', font: arabic(700, quietSize), color: '#6b7280'});
+  }
+  quiet.push({text: formatShareDate(date), font: arabic(700, quietSize), color: '#6b7280', dir: 'ltr'});
+
+  const atoms: TextSegment[] = [];
+  clientName
+    .split(/\s+/)
+    .filter(Boolean)
+    .forEach((word) => atoms.push({text: word, font: arabic(800, clientSize), color: '#881337'}));
+  if (vehicleType) {
+    atoms.push({text: `— (${vehicleType})`, font: arabic(700, clientSize), color: '#4b5563'});
+  }
+
+  const lines = atoms.length > 0 ? wrapAtoms(ctx, atoms, width - padX * 2) : [];
+  const height = padTop + quietLineHeight + lines.length * clientLineHeight + padBottom;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, top, width, height);
+  ctx.textBaseline = 'alphabetic';
+  const centerX = width / 2;
+  drawSegmentsCentered(ctx, quiet, centerX, top + padTop + quietLineHeight * 0.72);
+  let baseline = top + padTop + quietLineHeight + clientLineHeight * 0.78;
+  lines.forEach((line) => {
+    drawSegmentsCentered(ctx, line, centerX, baseline);
+    baseline += clientLineHeight;
+  });
+  return height;
+}
+
+/** The results strip: four cells, or the factory stamp. Height is 0.228 of the width. */
+function drawClosingStrip(
+  ctx: CanvasRenderingContext2D,
+  options: {
+    top: number;
+    width: number;
+    s: number;
+    analysis?: LabSampleResult | null;
+    factoryAnalysis?: boolean;
+  }
+): number {
+  const {top, width, s, analysis, factoryAnalysis} = options;
+  const arabic = (weight: number, size: number) =>
+    `${weight} ${size}px 'Cairo', 'Segoe UI', Tahoma, sans-serif`;
+  const mono = (size: number) => `800 ${size}px 'JetBrains Mono', ui-monospace, monospace`;
+
+  const stripHeight = width * 0.228;
+  const pad = 20 * s;
+  const gap = 15 * s;
+  const radius = 22 * s;
+  const border = Math.max(1, 2 * s);
+  const labelSize = 32 * s;
+  const valueSize = 54 * s;
+  const dedLabelSize = 27 * s;
+  const dedUnitSize = 21 * s;
+  const factorySize = 28 * s;
+  const labelGap = 11 * s;
+  const unitGap = 7 * s;
+
+  ctx.fillStyle = '#e9ebef';
+  ctx.fillRect(0, top, width, stripHeight);
+
+  const innerWidth = width - pad * 2;
+  const cellTop = top + pad;
+  const cellHeight = stripHeight - pad * 2;
+
+  const drawCell = (x: number, w: number, fill: string, stroke: string) => {
+    drawRoundedRect(ctx, x, cellTop, w, cellHeight, radius);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = border;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+  };
+
+  if (factoryAnalysis || !analysis) {
+    drawCell(pad, innerWidth, '#891336', '#891336');
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = arabic(800, factorySize);
+    ctx.fillText(
+      'اعتماد تحليل المصنع',
+      pad + innerWidth / 2,
+      cellTop + cellHeight / 2 + factorySize * 0.36,
+      innerWidth - 24 * s
+    );
+    return stripHeight;
+  }
+
+  const cellWidth = (innerWidth - gap * 3) / 4;
+  const cells = [
+    {label: 'أحماض', value: closingPct(analysis.acidPct), filled: false},
+    {label: 'رواسب', value: closingPct(analysis.sedimentPct), filled: false},
+    {label: 'مياه', value: closingPct(analysis.waterPct), filled: false},
+    {label: 'الخصم', value: String(Math.round(Number(analysis.deductionPerTon) || 0)), filled: true},
+  ];
+
+  cells.forEach((cell, index) => {
+    // Read right to left: أحماض، رواسب، مياه، الخصم.
+    const x = width - pad - cellWidth * (index + 1) - gap * index;
+    drawCell(x, cellWidth, cell.filled ? '#891336' : '#F9FAFC', cell.filled ? '#891336' : '#d7dbe2');
+    const cx = x + cellWidth / 2;
+    const cellLabelSize = cell.filled ? dedLabelSize : labelSize;
+    const groupHeight =
+      cellLabelSize * 1.15 +
+      labelGap +
+      valueSize +
+      (cell.filled ? unitGap + dedUnitSize * 1.15 : 0);
+    const labelTop = cellTop + Math.max(14 * s, (cellHeight - groupHeight) / 2);
+
+    ctx.textAlign = 'center';
+    ctx.direction = 'rtl';
+    ctx.fillStyle = cell.filled ? '#ffe4e6' : '#1D242E';
+    ctx.font = arabic(800, cellLabelSize);
+    ctx.fillText(cell.label, cx, labelTop + cellLabelSize * 0.92, cellWidth - 12 * s);
+
+    const valueBaseline = labelTop + cellLabelSize * 1.15 + labelGap + valueSize * 0.78;
+    ctx.direction = 'ltr';
+    ctx.fillStyle = cell.filled ? '#ffffff' : '#891336';
+    ctx.font = mono(valueSize);
+    ctx.fillText(cell.value, cx, valueBaseline, cellWidth - 10 * s);
+
+    if (cell.filled) {
+      ctx.direction = 'rtl';
+      ctx.fillStyle = '#ffe4e6';
+      ctx.font = arabic(700, dedUnitSize);
+      ctx.fillText('كجم / طن', cx, valueBaseline + unitGap + dedUnitSize * 0.95, cellWidth - 10 * s);
+    }
+  });
+
+  return stripHeight;
+}
+
+export async function buildClosingShareImageDataUrl(
+  input: ClosingShareImageInput
+): Promise<string> {
+  try {
+    await document.fonts.ready;
+  } catch {
+    // Ignore: draw with whatever is already available.
+  }
+
+  const img = await loadImageElement(input.photoDataUrl);
+  const W = img.naturalWidth || img.width;
+  const photoH = img.naturalHeight || img.height;
+  if (!W || !photoH) throw new Error('صورة الفاتورة غير صالحة.');
+  const s = W / 960;
+
+  const probe = document.createElement('canvas').getContext('2d');
+  if (!probe) throw new Error('تعذر تجهيز صورة المشاركة.');
+  const bandHeight = drawClosingBand(probe, {
+    top: 0,
+    width: W,
+    s,
+    repName: String(input.repName || '').trim(),
+    date: input.date,
+    clientName: String(input.clientName || '').trim(),
+    vehicleType: String(input.vehicleType || '').trim(),
+  });
+
+  const showStrip = Boolean(input.analysis) || Boolean(input.factoryAnalysis);
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = photoH + bandHeight + (showStrip ? W * 0.228 : 0);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('تعذر تجهيز صورة المشاركة.');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // The invoice photo, untouched.
+  ctx.drawImage(img, 0, 0, W, photoH);
+
+  drawClosingBand(ctx, {
+    top: photoH,
+    width: W,
+    s,
+    repName: String(input.repName || '').trim(),
+    date: input.date,
+    clientName: String(input.clientName || '').trim(),
+    vehicleType: String(input.vehicleType || '').trim(),
+  });
+
+  if (showStrip) {
+    drawClosingStrip(ctx, {
+      top: photoH + bandHeight,
+      width: W,
+      s,
+      analysis: input.analysis,
+      factoryAnalysis: input.factoryAnalysis,
+    });
+  }
+
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
+
+/** No invoice photo: the same band and strip on a card of their own. */
+export async function buildClosingCardOnlyDataUrl(
+  input: Omit<ClosingShareImageInput, 'photoDataUrl'>
+): Promise<string> {
+  try {
+    await document.fonts.ready;
+  } catch {
+    // Ignore.
+  }
+
+  const W = 1080;
+  const s = W / 960;
+  const pad = 34 * s;
+  const probe = document.createElement('canvas').getContext('2d');
+  if (!probe) throw new Error('تعذر تجهيز صورة المشاركة.');
+
+  const bandHeight = drawClosingBand(probe, {
+    top: 0,
+    width: W - pad * 2,
+    s,
+    repName: String(input.repName || '').trim(),
+    date: input.date,
+    clientName: String(input.clientName || '').trim(),
+    vehicleType: String(input.vehicleType || '').trim(),
+  });
+
+  const stripHeight = (W - pad * 2) * 0.228;
+  const titleHeight = 150 * s;
+  const height = titleHeight + bandHeight + stripHeight + 40 * s;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('تعذر تجهيز صورة المشاركة.');
+
+  ctx.fillStyle = '#e5e7eb';
+  ctx.fillRect(0, 0, W, height);
+  drawRoundedRect(ctx, 18, 18, W - 36, height - 36, 30);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#881337';
+  ctx.stroke();
+
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#1f2937';
+  ctx.font = `800 ${48 * s}px 'Cairo', 'Segoe UI', Tahoma, sans-serif`;
+  ctx.fillText('تقفيل اليوم', W / 2, titleHeight * 0.72);
+
+  ctx.save();
+  ctx.translate(pad, titleHeight);
+  drawClosingBand(ctx, {
+    top: 0,
+    width: W - pad * 2,
+    s,
+    repName: String(input.repName || '').trim(),
+    date: input.date,
+    clientName: String(input.clientName || '').trim(),
+    vehicleType: String(input.vehicleType || '').trim(),
+  });
+  drawClosingStrip(ctx, {
+    top: bandHeight,
+    width: W - pad * 2,
+    s,
+    analysis: input.analysis,
+    factoryAnalysis: input.factoryAnalysis,
+  });
+  ctx.restore();
+
+  return canvas.toDataURL('image/jpeg', 0.92);
 }
