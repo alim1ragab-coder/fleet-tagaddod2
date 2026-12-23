@@ -910,12 +910,10 @@ function drawClosingStrip(
   const border = Math.max(1, 2 * s);
   const labelSize = 32 * s;
   const valueSize = 54 * s;
+  const unitSize = 21 * s;
   const factorySize = 28 * s;
   const labelGap = 11 * s;
-  // The deduction tile keeps its own tone so it stands apart from the percentages.
-  const discountFill = '#132B2F';
-  const discountLabel = '#ffffff';
-  const discountValue = '#ffffff';
+  const unitGap = 6 * s;
 
   ctx.fillStyle = '#e9ebef';
   ctx.fillRect(0, top, width, stripHeight);
@@ -957,26 +955,34 @@ function drawClosingStrip(
   ];
 
   cells.forEach((cell, index) => {
-    // Left to right: الخصم، أحماض، رواسب، مياه. The percentages keep the
-    // analysis card's order; the deduction sits at the left end in its own tone.
+    // Left to right: الخصم، أحماض، رواسب، مياه. The deduction is the filled
+    // maroon tile with the unit under the number; the percentages stay light.
     const discount = cell.tone === 'discount';
     const x = pad + cellWidth * index + gap * index;
-    drawCell(x, cellWidth, discount ? discountFill : '#891336', discount ? discountFill : '#891336');
+    drawCell(x, cellWidth, discount ? '#891336' : '#F9FAFC', discount ? '#891336' : '#d7dbe2');
     const cx = x + cellWidth / 2;
-    const groupHeight = labelSize * 1.15 + labelGap + valueSize;
+    const groupHeight =
+      labelSize * 1.15 + labelGap + valueSize + (discount ? unitGap + unitSize * 1.15 : 0);
     const labelTop = cellTop + Math.max(14 * s, (cellHeight - groupHeight) / 2);
 
     ctx.textAlign = 'center';
     ctx.direction = 'rtl';
-    ctx.fillStyle = discount ? discountLabel : '#ffe4e6';
+    ctx.fillStyle = discount ? '#ffffff' : '#891336';
     ctx.font = arabic(800, labelSize);
     ctx.fillText(cell.label, cx, labelTop + labelSize * 0.92, cellWidth - 12 * s);
 
     const valueBaseline = labelTop + labelSize * 1.15 + labelGap + valueSize * 0.78;
     ctx.direction = 'ltr';
-    ctx.fillStyle = discount ? discountValue : '#ffffff';
+    ctx.fillStyle = discount ? '#ffffff' : '#891336';
     ctx.font = mono(valueSize);
     ctx.fillText(cell.value, cx, valueBaseline, cellWidth - 10 * s);
+
+    if (discount) {
+      ctx.direction = 'rtl';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = arabic(700, unitSize);
+      ctx.fillText('كجم / طن', cx, valueBaseline + unitGap + unitSize * 0.95, cellWidth - 10 * s);
+    }
   });
 
   return stripHeight;
