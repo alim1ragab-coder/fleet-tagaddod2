@@ -109,7 +109,7 @@ export async function generateAndShareAnalysisImage(
   ctx.direction = 'rtl';
   ctx.fillStyle = '#ffffff';
   ctx.font = "700 30px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
-  ctx.fillText('الخصم المستحق', mid, 479);
+  ctx.fillText('الخصم (كجم/طن)', mid, 479);
 
   ctx.direction = 'ltr';
   ctx.font = "800 132px 'JetBrains Mono', ui-monospace, monospace";
@@ -437,9 +437,19 @@ export async function generateAndShareSettlementImage(settlement: {
  * approved caption band + results strip appended at that width.
  * ------------------------------------------------------------------ */
 
+export interface CropRect {
+  /** Normalised to the photo: 0..1 from the left and from the top. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface ClosingShareImageInput {
   /** The invoice photo as it arrived. Cropped to the paper when compositing. */
   photoDataUrl: string;
+  /** The box he set by hand in the crop step. Wins over the detector. */
+  crop?: CropRect | null;
   clientName: string;
   vehicleType?: string;
   /** YYYY-MM-DD from the closing form. */
@@ -683,6 +693,138 @@ function detectDocumentRect(img: HTMLImageElement): {
   }
 }
 
+/**
+ * The paper is what sits in the middle of the frame, whatever colour it is.
+ * Seed on the centre patch and grow the region that looks like it. This is the
+ * one that survives lilac paper and a dim truck bed, where the white-paper pass
+ * latches onto a white footer band instead.
+ */
+function detectByCentreColour(img: HTMLImageElement): {sx: number; sy: number; sw: number; sh: number} | null {
+  const sw = img.naturalWidth || img.width;
+  const sh = img.naturalHeight || img.height;
+  if (!sw || !sh) return null;
+  try {
+    const target = 200;
+    const ratio = Math.min(1, target / Math.max(sw, sh));
+    const w = Math.max(32, Math.round(sw * ratio));
+    const h = Math.max(32, Math.round(sh * ratio));
+    const probe = document.createElement('canvas');
+    probe.width = w;
+    probe.height = h;
+    const cx = probe.getContext('2d', {willReadFrequently: true});
+    if (!cx) return null;
+    cx.drawImage(img, 0, 0, w, h);
+    const {data} = cx.getImageData(0, 0, w, h);
+
+    const at = (x: number, y: number) => {
+      const i = (y * w + x) * 4;
+      return [data[i], data[i + 1], data[i + 2]];
+    };
+    // Average a patch in the middle of the frame.
+    const cx0 = Math.floor(w * 0.4);
+    const cy0 = Math.floor(h * 0.4);
+    const spanX = Math.max(2, Math.floor(w * 0.2));
+    const spanY = Math.max(2, Math.floor(h * 0.2));
+    let sr = 0;
+    let sg = 0;
+    let sb = 0;
+    let n = 0;
+    for (let y = cy0; y < cy0 + spanY; y += 1) {
+      for (let x = cx0; x < cx0 + spanX; x += 1) {
+        const [r, g, b] = at(x, y);
+        sr += r;
+        sg += g;
+        sb += b;
+        n += 1;
+      }
+    }
+    if (!n) return null;
+    const seed = [sr / n, sg / n, sb / n];
+    const close = (r: number, g: number, b: number) =>
+      Math.abs(r - seed[0]) <= 46 && Math.abs(g - seed[1]) <= 46 && Math.abs(b - seed[2]) <= 46;
+
+    const mask = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i += 1) {
+      if (close(data[i * 4], data[i * 4 + 1], data[i * 4 + 2])) mask[i] = 1;
+    }
+
+    const startIdx = Math.floor(h / 2) * w + Math.floor(w / 2);
+    if (!mask[startIdx]) return null;
+    const seen = new Uint8Array(w * h);
+    const queue = new Int32Array(w * h);
+    let head = 0;
+    let tail = 0;
+    queue[tail += 1] = startIdx;
+    seen[startIdx] = 1;
+    let x0 = w;
+    let y0 = h;
+    let x1 = 0;
+    let y1 = 0;
+    let size = 0;
+    while (head < tail) {
+      const idx = queue[head += 1];
+      const x = idx % w;
+      const y = (idx - x) / w;
+      size += 1;
+      if (x < x0) x0 = x;
+      if (y < y0) y0 = y;
+      if (x > x1) x1 = x;
+      if (y > y1) y1 = y;
+      if (x > 0 && mask[idx - 1] && !seen[idx - 1]) {
+        seen[idx - 1] = 1;
+        queue[tail += 1] = idx - 1;
+      }
+      if (x < w - 1 && mask[idx + 1] && !seen[idx + 1]) {
+        seen[idx + 1] = 1;
+        queue[tail += 1] = idx + 1;
+      }
+      if (y > 0 && mask[idx - w] && !seen[idx - w]) {
+        seen[idx - w] = 1;
+        queue[tail += 1] = idx - w;
+      }
+      if (y < h - 1 && mask[idx + w] && !seen[idx + w]) {
+        seen[idx + w] = 1;
+        queue[tail += 1] = idx + w;
+      }
+    }
+    if (size < w * h * 0.08) return null;
+    const sx = Math.max(0, Math.floor((x0 / w) * sw));
+    const sy = Math.max(0, Math.floor((y0 / h) * sh));
+    const ex = Math.min(sw, Math.ceil(((x1 + 1) / w) * sw));
+    const ey = Math.min(sh, Math.ceil(((y1 + 1) / h) * sh));
+    if (ex - sx < 40 || ey - sy < 40) return null;
+    return {sx, sy, sw: ex - sx, sh: ey - sy};
+  } catch {
+    return null;
+  }
+}
+
+/** The opening guess for the crop step, normalised so the UI can draw it. */
+export async function suggestCropRect(photoDataUrl: string): Promise<CropRect> {
+  const whole: CropRect = {x: 0, y: 0, w: 1, h: 1};
+  try {
+    const img = await loadImageElement(photoDataUrl);
+    const sw = img.naturalWidth || img.width;
+    const sh = img.naturalHeight || img.height;
+    if (!sw || !sh) return whole;
+    const white = detectDocumentRect(img);
+    const colour = detectByCentreColour(img);
+    // Whichever found more paper wins; the white pass is the fallback.
+    const pick =
+      colour && colour.sw * colour.sh > white.sw * white.sh ? colour : white;
+    const rect = {
+      x: pick.sx / sw,
+      y: pick.sy / sh,
+      w: pick.sw / sw,
+      h: pick.sh / sh,
+    };
+    if (rect.w < 0.05 || rect.h < 0.05) return whole;
+    return rect;
+  } catch {
+    return whole;
+  }
+}
+
 const closingPct = (v: number) => `${Number(v || 0).toFixed(2)}%`;
 
 /**
@@ -705,7 +847,7 @@ function drawClosingBand(
   const arabic = (weight: number, size: number) =>
     `${weight} ${size}px 'Cairo', 'Segoe UI', Tahoma, sans-serif`;
   const quietSize = 21 * s;
-  const clientSize = 29 * s;
+  const clientSize = 36 * s;
   const padTop = 20 * s;
   const padBottom = 16 * s;
   const padX = 34 * s;
@@ -726,7 +868,7 @@ function drawClosingBand(
     .filter(Boolean)
     .forEach((word) => atoms.push({text: word, font: arabic(800, clientSize), color: '#881337'}));
   if (vehicleType) {
-    atoms.push({text: `— (${vehicleType})`, font: arabic(700, clientSize), color: '#4b5563'});
+    atoms.push({text: `— (${vehicleType})`, font: arabic(700, clientSize * 0.8), color: '#6b102e'});
   }
 
   const lines = atoms.length > 0 ? wrapAtoms(ctx, atoms, width - padX * 2) : [];
@@ -861,7 +1003,22 @@ export async function buildClosingShareImageDataUrl(
   const img = await loadImageElement(input.photoDataUrl);
   // The paper, not the whole scene: a phone photo of the invoice leaves floor and
   // hands around it, and the resulting tall image shrinks the results away.
-  const crop = detectDocumentRect(img);
+  const natural = {
+    sx: 0,
+    sy: 0,
+    sw: img.naturalWidth || img.width,
+    sh: img.naturalHeight || img.height,
+  };
+  const manual = input.crop;
+  const crop =
+    manual && manual.w > 0.02 && manual.h > 0.02
+      ? {
+          sx: Math.max(0, Math.round(manual.x * natural.sw)),
+          sy: Math.max(0, Math.round(manual.y * natural.sh)),
+          sw: Math.max(1, Math.round(manual.w * natural.sw)),
+          sh: Math.max(1, Math.round(manual.h * natural.sh)),
+        }
+      : detectDocumentRect(img);
   const W = crop.sw;
   const photoH = crop.sh;
   if (!W || !photoH) throw new Error('صورة الفاتورة غير صالحة.');
