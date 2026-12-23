@@ -162,6 +162,20 @@ function buildOrderedShareText(
   ].join('\n');
 }
 
+/**
+ * The vehicle line under the client name in the share band: the day-close
+ * «عربية مين» first, then the linked analysis' vehicle. Printed once when the
+ * two say the same thing, and never left blank if only one of them is there.
+ */
+function composeVehicleLine(truckOwner: string, analysisVehicle: string): string {
+  const own = (truckOwner || '').trim();
+  const linked = (analysisVehicle || '').trim();
+  const key = (value: string) => value.replace(/\s+/g, ' ').toLowerCase();
+  if (!own) return linked;
+  if (!linked || key(own) === key(linked)) return own;
+  return `${own} · ${linked}`;
+}
+
 interface LightboxImageState {
   src: string;
   externalUrl?: string;
@@ -782,7 +796,9 @@ export function DailyClosingView({
           firstDataUrl = await buildClosingShareImageDataUrl({
             photoDataUrl: first.dataUrl,
             clientName: rec.clientName?.trim() || '',
-            vehicleType: analysisRecord?.vehicleType || '',
+            // Both vehicles, the day-close one first: they describe different
+            // things and he wants to see the two together.
+            vehicleType: composeVehicleLine(rec.truckOwner || '', analysisRecord?.vehicleType || ''),
             date: rec.date,
             repName: rec.repName || '',
             analysis: analysisRecord ? analysisToLabResult(analysisRecord) : null,
@@ -810,7 +826,7 @@ export function DailyClosingView({
       try {
         const card = await buildClosingCardOnlyDataUrl({
           clientName: rec.clientName?.trim() || '',
-          vehicleType: analysisRecord.vehicleType || '',
+          vehicleType: composeVehicleLine(rec.truckOwner || '', analysisRecord.vehicleType || ''),
           date: rec.date,
           repName: rec.repName || '',
           analysis: analysisToLabResult(analysisRecord),
