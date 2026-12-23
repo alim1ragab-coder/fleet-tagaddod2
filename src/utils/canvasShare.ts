@@ -887,7 +887,7 @@ function drawClosingBand(
   return height;
 }
 
-/** The results strip: three percentage cells, or the factory stamp. Height is 0.228 of the width. */
+/** The results strip: three percentages and the deduction, or the factory stamp. Height is 0.228 of the width. */
 function drawClosingStrip(
   ctx: CanvasRenderingContext2D,
   options: {
@@ -944,15 +944,17 @@ function drawClosingStrip(
     return stripHeight;
   }
 
-  const cellWidth = (innerWidth - gap * 2) / 3;
+  const cellWidth = (innerWidth - gap * 3) / 4;
   const cells = [
     {label: 'أحماض', value: closingPct(analysis.acidPct)},
     {label: 'رواسب', value: closingPct(analysis.sedimentPct)},
     {label: 'مياه', value: closingPct(analysis.waterPct)},
+    {label: 'الخصم', value: String(Math.round(Number(analysis.deductionPerTon) || 0))},
   ];
 
   cells.forEach((cell, index) => {
-    // Same left-to-right order as the analysis card: أحماض، رواسب، مياه.
+    // Left to right: أحماض، رواسب، مياه، الخصم — so right to left the deduction
+    // leads, and the three percentages keep the analysis card's order.
     const x = pad + cellWidth * index + gap * index;
     drawCell(x, cellWidth, '#891336', '#891336');
     const cx = x + cellWidth / 2;
