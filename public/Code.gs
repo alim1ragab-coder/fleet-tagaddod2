@@ -126,7 +126,14 @@ function handleAction_(request) {
     const phone = normalizePhone_(payload.phone || '');
     const from = String(payload.from || '');
     const to = String(payload.to || '');
-    let analyses = getAnalyses_();
+    let analyses = getAnalyses_().map(item => {
+      // Rows saved before the sheet had a date column keep an empty cell. The phone
+      // always stamped createdAt, so fall back to its day instead of dropping the
+      // analysis out of every period filter.
+      if (item.date) return item;
+      const fallback = formatDate_(item.createdAt);
+      return fallback ? {...item,date:fallback} : item;
+    });
     if (phone) analyses = analyses.filter(item => normalizePhone_(item.ownerPhone) === phone);
     if (from) analyses = analyses.filter(item => item.date >= from);
     if (to) analyses = analyses.filter(item => item.date <= to);
@@ -436,6 +443,7 @@ function handleAction_(request) {
         updatedAt:new Date().toISOString()
       };
       const sh = getSheet_(CONFIG.ANALYSES_SHEET,ANALYSIS_HEADERS);
+      ensureAnalysisColumns_(sh);
       const shHeaders = sh.getRange(1,1,1,Math.max(sh.getLastColumn(),1)).getValues()[0].map(value => String(value || '').trim());
       const idColumn = shHeaders.indexOf('id');
       if (idColumn < 0) throw new Error('رأس جدول التحاليل غير صحيح.');
@@ -860,6 +868,21 @@ function ensureReviewColumns_(sheet,headers) {
   }
 }
 
+function ensureAnalysisColumns_(sheet) {
+  // The Analyses sheet may have been created by an earlier version of this script,
+  // whose header row then stays as it was: getSheet_ only writes headers into an
+  // empty sheet. save_analysis and getAnalyses_ both map by header name, so a
+  // column missing from row 1 silently drops its field. Add whatever is missing.
+  const current = sheet.getRange(1,1,1,Math.max(sheet.getLastColumn(),1)).getValues()[0].map(value => String(value||'').trim());
+  ANALYSIS_HEADERS.forEach((header) => {
+    if (current.indexOf(header) < 0) {
+      const column = sheet.getLastColumn() + 1;
+      sheet.getRange(1,column).setValue(header).setFontWeight('bold').setBackground('#991b1b').setFontColor('#ffffff');
+      current.push(header);
+    }
+  });
+}
+
 function normalizeReviewStatus_(value) {
   const status = String(value||'').trim().toLowerCase();
   return status === 'pending' || status === 'rejected' || status === 'approved' ? status : 'pending';
@@ -1097,6 +1120,7 @@ function getCloseDays_() {
 function getAnalyses_() {
   if (REQ_CACHE_.analyses) return REQ_CACHE_.analyses;
   const sh = getSheet_(CONFIG.ANALYSES_SHEET,ANALYSIS_HEADERS);
+  ensureAnalysisColumns_(sh);
   const values = sh.getLastRow() > 0 ? sh.getDataRange().getValues() : [];
   if (values.length < 2) { REQ_CACHE_.analyses = []; return REQ_CACHE_.analyses; }
   const headers = values[0].map(value => String(value || '').trim());
