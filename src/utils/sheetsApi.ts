@@ -1,3 +1,6 @@
+/** The supervisor account the fleet app was built around. */
+export const PRIMARY_ADMIN_PHONE = '01276341407';
+
 export const APP_CONFIG = {
   appVersion: '2.0.0',
   updateCheckUrl: 'https://raw.githubusercontent.com/alim1ragab-coder/fleet-tagaddod2/refs/heads/main/app-update.json',

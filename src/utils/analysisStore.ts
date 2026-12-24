@@ -1,5 +1,6 @@
 import {AnalysisRecord, LabSampleResult} from '../types';
 import {getTodayDateString} from './sheetsApi';
+import {pushAnalysisRecord} from './analysisSync';
 
 export const ANALYSES_STORAGE_KEY = 'tagaddod_analyses_v1';
 export const ANALYSES_CHANGED_EVENT = 'tagaddod:analyses-changed';
@@ -61,7 +62,20 @@ function sanitizeRecord(raw: any): AnalysisRecord | null {
     acidPct: num(raw.acidPct),
     deductionPerTon: num(raw.deductionPerTon),
     createdAt: String(raw.createdAt || new Date().toISOString()),
+    sharedAt: sanitizeSharedAt(raw.sharedAt),
   };
+}
+
+/**
+ * Tri-state on purpose: a string is the share time, null is "saved but never
+ * shared", and undefined is a record written before the flag existed.
+ */
+function sanitizeSharedAt(raw: any): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  const value = String(raw).trim();
+  if (!value) return null;
+  return value;
 }
 
 export function loadAnalyses(): AnalysisRecord[] {
@@ -94,10 +108,18 @@ function persistAnalyses(list: AnalysisRecord[]): void {
 
 /** Upserts by id and returns the stored record. */
 export function saveAnalysisRecord(
-  input: Omit<AnalysisRecord, 'id' | 'createdAt'> & {id?: string; createdAt?: string}
+  input: Omit<AnalysisRecord, 'id' | 'createdAt'> & {
+    id?: string;
+    createdAt?: string;
+    sharedAt?: string | null;
+  }
 ): AnalysisRecord {
+  const id = input.id || newAnalysisId();
+  const existing = loadAnalyses();
+  const index = existing.findIndex((r) => r.id === id);
+  const previous = index >= 0 ? existing[index] : undefined;
   const record: AnalysisRecord = {
-    id: input.id || newAnalysisId(),
+    id,
     date: input.date || getTodayDateString(),
     clientName: String(input.clientName || '').trim(),
     vehicleType: String(input.vehicleType || '').trim(),
@@ -112,12 +134,15 @@ export function saveAnalysisRecord(
     acidPct: Number(input.acidPct) || 0,
     deductionPerTon: Number(input.deductionPerTon) || 0,
     createdAt: input.createdAt || new Date().toISOString(),
+    // A re-save (an edit or a second share) never clears a share that already happened.
+    sharedAt: input.sharedAt !== undefined ? input.sharedAt : previous ? previous.sharedAt : null,
   };
-  const existing = loadAnalyses();
-  const index = existing.findIndex((r) => r.id === record.id);
   const next = index >= 0 ? existing.map((r, i) => (i === index ? record : r)) : [record, ...existing];
   persistAnalyses(next);
   notifyAnalysesChanged();
+  // A copy goes to the sheet so the supervisor can see it; the record above is
+  // already safe on the phone whatever the network does.
+  void pushAnalysisRecord(record);
   return record;
 }
 
@@ -131,6 +156,33 @@ export function getAnalysisById(id?: string | null): AnalysisRecord | undefined 
   const key = String(id || '').trim();
   if (!key) return undefined;
   return loadAnalyses().find((r) => r.id === key);
+}
+
+/**
+ * Records that the rep shared this analysis, so تقفيل اليوم can list it.
+ * The first share time is kept when he shares the same analysis again.
+ */
+export function markAnalysisShared(id?: string | null, at?: string): void {
+  const key = String(id || '').trim();
+  if (!key) return;
+  const list = loadAnalyses();
+  const index = list.findIndex((r) => r.id === key);
+  if (index < 0) return;
+  if (list[index].sharedAt) return;
+  const next = list.slice();
+  next[index] = {...next[index], sharedAt: at || new Date().toISOString()};
+  persistAnalyses(next);
+  notifyAnalysesChanged();
+  void pushAnalysisRecord(next[index]);
+}
+
+/**
+ * Whether an analysis counts as shared for the تقفيل اليوم picker.
+ * Records saved before the flag existed carry no value at all; they cannot be
+ * classified, so they stay visible and drop out with the picker's three-day window.
+ */
+export function wasAnalysisShared(record: AnalysisRecord): boolean {
+  return record.sharedAt === undefined ? true : Boolean(record.sharedAt);
 }
 
 export function subscribeAnalyses(listener: () => void): () => void {
