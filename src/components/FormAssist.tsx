@@ -8,13 +8,14 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import {Camera, Check, ChevronDown, ChevronUp, Plus, Sparkles, X} from 'lucide-react';
+import {Camera, ChevronDown, ChevronUp, Plus, Sparkles, X} from 'lucide-react';
 import {
   dismissFieldSuggestion,
   normalizeSuggestionTerm,
   RankedSuggestionItem,
   useRankedSuggestions,
 } from '../utils/suggestionStore';
+import {SuggestionRow} from './SuggestionRow';
 
 export interface ActiveSuggestionSession {
   id: string;
@@ -578,11 +579,16 @@ function filterRankedItems(
  */
 export function KeyboardSuggestionDock() {
   const ctx = useFormAssist();
+  // One confirm at a time: while a chip is armed the strip shows only that question.
+  const [armedLabel, setArmedLabel] = useState<string | null>(null);
   if (!ctx?.activeSession) return null;
 
   const {activeSession, keyboardBottomOffset, keyboardOpen, dismissKeyboardBar} = ctx;
   const filtered = filterRankedItems(activeSession.items, activeSession.value);
   if (filtered.length === 0) return null;
+  const armedItem = armedLabel
+    ? filtered.find((item) => item.label === armedLabel)
+    : undefined;
 
   // On desktop (keyboardOpen === false), sit just above the bottom nav if needed;
   // on mobile with keyboard open, pin smoothly right above the virtual keyboard without jumping mid-blur.
@@ -608,44 +614,55 @@ export function KeyboardSuggestionDock() {
         </span>
 
         <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-          {filtered.map((item) => {
-            const isSelected = activeSession.value.trim() === item.label;
-            return (
-              <div
-                key={item.norm}
-                className={`inline-flex items-center rounded-xl border shrink-0 overflow-hidden transition-colors ${
-                  isSelected
-                    ? 'bg-amber-400 text-[#1E1A18] border-amber-300'
-                    : 'bg-white/12 text-white border-white/20'
-                }`}
-              >
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.preventDefault()}
-                  onClick={() => activeSession.onSelect(item.label)}
-                  className="px-2.5 py-1.5 min-h-[36px] text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1 hover:bg-black/10"
-                >
-                  {isSelected && <Check className="w-3 h-3 shrink-0" />}
-                  <span>{item.label}</span>
-                </button>
-                {activeSession.onDismiss && (
-                  <button
-                    type="button"
-                    onPointerDown={(e) => e.preventDefault()}
-                    onClick={() => activeSession.onDismiss?.(item.label, item.historicalCount)}
-                    aria-label={`حذف ${item.label}`}
-                    className={`px-2 py-1.5 min-h-[36px] flex items-center justify-center border-s transition-colors ${
-                      isSelected
-                        ? 'border-black/15 hover:bg-black/10 text-[#1E1A18]/80'
-                        : 'border-white/15 hover:bg-red-500/40 text-white/75 hover:text-white'
-                    }`}
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            );
-          })}
+          {armedItem && activeSession.onDismiss ? (
+            <SuggestionRow
+              label={armedItem.label}
+              armed
+              onArmedChange={(next) => {
+                if (!next) setArmedLabel(null);
+              }}
+              onSelect={() => activeSession.onSelect(armedItem.label)}
+              onRemove={() => {
+                activeSession.onDismiss?.(armedItem.label, armedItem.historicalCount);
+                setArmedLabel(null);
+              }}
+              className="w-full"
+              labelClassName="hidden"
+              confirmClassName="w-full"
+            />
+          ) : (
+            filtered.map((item) => {
+              const isSelected = activeSession.value.trim() === item.label;
+              return (
+                <SuggestionRow
+                  key={`${item.norm}|${activeSession.value}`}
+                  label={item.label}
+                  selected={isSelected}
+                  showCheck
+                  onSelect={() => activeSession.onSelect(item.label)}
+                  removeMode="delegate"
+                  onRemove={
+                    activeSession.onDismiss
+                      ? () => setArmedLabel(item.label)
+                      : undefined
+                  }
+                  className={`inline-flex items-center rounded-xl border shrink-0 overflow-hidden transition-colors ${
+                    isSelected
+                      ? 'bg-amber-400 text-[#1E1A18] border-amber-300'
+                      : 'bg-white/12 text-white border-white/20'
+                  }`}
+                  labelClassName="px-2.5 py-1.5 min-h-[36px] text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1 hover:bg-black/10"
+                  labelTextClassName=""
+                  removeClassName={`px-2 py-1.5 min-h-[36px] flex items-center justify-center border-s transition-colors ${
+                    isSelected
+                      ? 'border-black/15 hover:bg-black/10 text-[#1E1A18]/80'
+                      : 'border-white/15 hover:bg-red-500/40 text-white/75 hover:text-white'
+                  }`}
+                  confirmClassName="w-full shrink-0"
+                />
+              );
+            })
+          )}
         </div>
 
         <button
@@ -826,28 +843,31 @@ export function SmartSuggestionInput({
           {menuItems.map((item) => {
             const selected = normalizeSuggestionTerm(value) === item.norm;
             return (
-              <li key={item.norm}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  onPointerDown={(e) => e.preventDefault()}
-                  onClick={() => {
+              <li key={`${item.norm}|${value}`}>
+                <SuggestionRow
+                  asOption
+                  label={item.label}
+                  selected={selected}
+                  showCheck
+                  onSelect={() => {
                     onChangeValue(item.label);
                     setFocused(false);
                     ctx?.clearFocus(id);
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-4 py-3 min-h-[44px] text-start text-sm font-extrabold transition-colors ${
+                  onRemove={
+                    fieldKey
+                      ? () => handleDismissChip(item.label, item.historicalCount)
+                      : undefined
+                  }
+                  className="w-full flex items-stretch"
+                  labelClassName={`w-full flex items-center justify-between gap-2 px-4 py-3 min-h-[44px] text-start text-sm font-extrabold transition-colors ${
                     selected
                       ? 'bg-[#F6EFF1] dark:bg-[#204349]/60 text-[#6b102e] dark:text-[#A7EAE3]'
                       : 'text-[#1D242E] dark:text-[#EEF1F6] hover:bg-[#F6F1F3] dark:hover:bg-[#204349]/40'
-                  }`}
-                >
-                  <span className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
-                    {item.label}
-                  </span>
-                  {selected && <Check className="w-4 h-4 shrink-0" />}
-                </button>
+                  } ${fieldKey ? 'flex-1 min-w-0' : ''}`}
+                  labelTextClassName="min-w-0 flex-1 whitespace-normal break-words leading-snug"
+                  removeClassName="w-10 shrink-0 flex items-center justify-center border-s border-[#EFE7EA] dark:border-[#204349] text-[#8E8287] dark:text-[#D2C8CC] hover:text-red-600 hover:bg-red-50 dark:hover:text-red-400 dark:hover:bg-red-950/35 transition-colors"
+                />
               </li>
             );
           })}
@@ -867,45 +887,37 @@ export function SmartSuggestionInput({
               normalizeSuggestionTerm(value) === item.norm && item.norm.length > 0;
             const displayLabel = renderChipLabel ? renderChipLabel(item.label) : item.label;
             return (
-              <div
-                key={item.norm}
+              <SuggestionRow
+                key={`${item.norm}|${value}`}
+                label={displayLabel}
+                selected={selected}
+                onSelect={() => {
+                  onChangeValue(item.label);
+                  if (inlineDisplay === 'onFocus') {
+                    setFocused(false);
+                    ctx?.clearFocus(id);
+                  }
+                }}
+                onRemove={
+                  fieldKey
+                    ? () => handleDismissChip(item.label, item.historicalCount)
+                    : undefined
+                }
                 className={`flex items-center justify-between rounded-xl border overflow-hidden transition-colors min-w-0 w-full lg:w-auto lg:max-w-full ${
                   selected
                     ? 'bg-[#6b102e] text-white border-[#6b102e] shadow-2xs'
                     : 'bg-white dark:bg-[#191518] text-[#2F282B] dark:text-[#EFE9EC] border-[#DDD4DA] dark:border-[#3A3035] hover:border-[#6b102e]/60'
                 }`}
-              >
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    onChangeValue(item.label);
-                    if (inlineDisplay === 'onFocus') {
-                      setFocused(false);
-                      ctx?.clearFocus(id);
-                    }
-                  }}
-                  className="flex-1 min-w-0 px-1.5 sm:px-2.5 py-1.5 min-h-[36px] text-[11.5px] sm:text-xs font-extrabold leading-snug whitespace-normal break-words text-start"
-                >
-                  {displayLabel}
-                </button>
-                {fieldKey && (
-                  <button
-                    type="button"
-                    onPointerDown={(e) => e.preventDefault()}
-                    onClick={() => handleDismissChip(item.label, item.historicalCount)}
-                    aria-label={`إزالة ${item.label} من الاقتراحات`}
-                    title="حذف من الاقتراحات"
-                    className={`px-1 sm:px-1.5 py-1.5 min-h-[36px] flex items-center justify-center border-s transition-colors shrink-0 ${
-                      selected
-                        ? 'border-white/20 text-white/85 hover:bg-black/15 hover:text-white'
-                        : 'border-[#EAE2E6] dark:border-[#31282C] text-[#8E8287] hover:text-red-600 hover:bg-red-50 dark:text-[#D2C8CC] dark:hover:text-red-400 dark:hover:bg-red-950/35'
-                    }`}
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+                labelClassName="flex-1 min-w-0 px-1.5 sm:px-2.5 py-1.5 min-h-[36px] text-[11.5px] sm:text-xs font-extrabold leading-snug whitespace-normal break-words text-start"
+                removeClassName={`px-1 sm:px-1.5 py-1.5 min-h-[36px] flex items-center justify-center border-s transition-colors shrink-0 ${
+                  selected
+                    ? 'border-white/20 text-white/85 hover:bg-black/15 hover:text-white'
+                    : 'border-[#EAE2E6] dark:border-[#31282C] text-[#8E8287] hover:text-red-600 hover:bg-red-50 dark:text-[#D2C8CC] dark:hover:text-red-400 dark:hover:bg-red-950/35'
+                }`}
+                confirmClassName={
+                  compactChips ? 'col-span-1 sm:col-span-2' : 'col-span-2 sm:col-span-3'
+                }
+              />
             );
           })}
 

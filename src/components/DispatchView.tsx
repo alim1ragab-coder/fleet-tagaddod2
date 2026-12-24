@@ -21,14 +21,18 @@ import {Account, DispatchHistoryItem, DispatchVehicleMapping} from '../types';
 import {SharePayload, triggerUniversalShare} from '../utils/shareHelper';
 import {formatDateDMY, matchExistingCanonicalPlace} from '../utils/arabicNormalize';
 import {
+  dismissFieldSuggestion,
+  normalizeSuggestionTerm,
   pruneForeignTermsFromBucket,
   rankFieldSuggestions,
   recordFieldSuggestion,
+  useDismissedSuggestionNorms,
 } from '../utils/suggestionStore';
 import {ConfirmModal, ConfirmModalConfig} from './ConfirmModal';
 import {DispatchSendIcon} from './FleetIcons';
 import {handleFormEnterAsNext, handleFormFocusCapture} from './FormAssist';
 import {ShareAppModal} from './ShareAppModal';
+import {SuggestionRow} from './SuggestionRow';
 
 const VEHICLES_STORAGE_KEY = 'tagaddod_dispatch_vehicles_v1';
 const DISMISSED_VEHICLES_KEY = 'tagaddod_dismissed_dispatch_vehicles_v1';
@@ -184,6 +188,11 @@ interface DispatchAutocompleteInputProps {
   className?: string;
   required?: boolean;
   stackedLayout?: boolean;
+  /**
+   * Adds a discreet two-step remove control to each row. The callback only hides the
+   * value from THIS field's suggestion list; it never deletes a record.
+   */
+  onRemoveOption?: (val: string) => void;
 }
 
 function DispatchAutocompleteInput({
@@ -197,6 +206,7 @@ function DispatchAutocompleteInput({
   className = '',
   required = false,
   stackedLayout = false,
+  onRemoveOption,
 }: DispatchAutocompleteInputProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -303,17 +313,19 @@ function DispatchAutocompleteInput({
         <div
           role="listbox"
           aria-labelledby={id}
-          className={`absolute start-0 top-full mt-1 z-30 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-[#1A1417] border-2 border-[#6b102e]/60 dark:border-amber-400/60 shadow-lg divide-y divide-[#EFEAE3] dark:divide-[#2C2428] ${
-            stackedLayout ? 'min-w-full w-max max-w-[min(280px,84vw)]' : 'end-0'
+          className={`absolute top-full mt-1 z-30 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-[#1A1417] border-2 border-[#6b102e]/60 dark:border-amber-400/60 shadow-lg divide-y divide-[#EFEAE3] dark:divide-[#2C2428] ${
+            stackedLayout
+              ? 'start-0 w-max min-w-full max-w-[calc(100vw-3rem)]'
+              : 'end-0 w-max min-w-full max-w-[calc(100vw-3rem)]'
           }`}
         >
           {matches.map((item) => (
-            <button
-              key={normalizeSearchText(item.value)}
-              type="button"
-              role="option"
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={() => {
+            <SuggestionRow
+              key={`${normalizeSearchText(item.value)}|${value}`}
+              asOption
+              label={item.value}
+              subtitle={item.subtitle}
+              onSelect={() => {
                 if (onSelectOption) {
                   onSelectOption(item.value);
                 } else {
@@ -321,33 +333,27 @@ function DispatchAutocompleteInput({
                 }
                 setMenuOpen(false);
               }}
-              className={
+              onRemove={onRemoveOption ? () => onRemoveOption(item.value) : undefined}
+              className="flex items-stretch"
+              labelClassName={
                 stackedLayout
-                  ? 'w-full px-3 py-2.5 min-h-[48px] text-start hover:bg-[#FDF2F6] dark:hover:bg-[#2A141D] active:bg-[#FCE7EE] flex flex-col items-start gap-0.5 transition-colors'
-                  : 'w-full px-3 py-2.5 min-h-[40px] text-start hover:bg-[#FDF2F6] dark:hover:bg-[#2A141D] active:bg-[#FCE7EE] flex items-center justify-between gap-2 transition-colors'
+                  ? 'px-3 py-2.5 min-h-[48px] text-start hover:bg-[#FDF2F6] dark:hover:bg-[#2A141D] active:bg-[#FCE7EE] flex flex-col items-start gap-0.5 transition-colors'
+                  : `px-3 py-2.5 min-h-[40px] text-start hover:bg-[#FDF2F6] dark:hover:bg-[#2A141D] active:bg-[#FCE7EE] flex items-center justify-between gap-2 transition-colors ${
+                      onRemoveOption ? 'flex-1 min-w-0' : 'w-full'
+                    }`
               }
-            >
-              <span
-                className={
-                  stackedLayout
-                    ? 'w-full text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] whitespace-normal break-words leading-snug'
-                    : 'text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] truncate'
-                }
-              >
-                {item.value}
-              </span>
-              {item.subtitle && (
-                <span
-                  className={
-                    stackedLayout
-                      ? 'w-full text-xs sm:text-xs font-bold text-[#6b102e] dark:text-amber-300 font-mono-tabular whitespace-normal break-words leading-tight'
-                      : 'text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF] shrink-0 font-mono-tabular'
-                  }
-                >
-                  {item.subtitle}
-                </span>
-              )}
-            </button>
+              labelTextClassName={
+                stackedLayout
+                  ? 'text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] whitespace-normal break-words leading-snug'
+                  : 'text-xs sm:text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] whitespace-normal break-words leading-snug text-start'
+              }
+              subtitleClassName={
+                stackedLayout
+                  ? 'text-xs sm:text-xs font-bold text-[#6b102e] dark:text-amber-300 font-mono-tabular whitespace-nowrap leading-tight'
+                  : 'text-xs font-bold text-[#4A433E] dark:text-[#D0C7BF] shrink-0 font-mono-tabular'
+              }
+              removeClassName="w-10 shrink-0 min-h-[40px] flex items-center justify-center border-s border-[#EFEAE3] dark:border-[#2C2428] text-[#8E8287] dark:text-[#D2C8CC] hover:text-red-600 hover:bg-red-50 dark:hover:text-red-400 dark:hover:bg-red-950/35 transition-colors"
+            />
           ))}
         </div>
       )}
@@ -594,6 +600,22 @@ export function DispatchView({
   );
   const [history, setHistory] = useState<DispatchHistoryItem[]>(loadDispatchHistory);
   const [blocks, setBlocks] = useState<DispatchBlock[]>(loadSavedDispatchBlocks);
+
+  // Places and names he took off a field's suggestion list on this device. A dismissal
+  // is a local suggestion-store flag: no record and no shared sheet row is touched.
+  const dismissedFromNorms = useDismissedSuggestionNorms('dispatch:from');
+  const dismissedToNorms = useDismissedSuggestionNorms('dispatch:to');
+  const dismissedDriverNorms = useDismissedSuggestionNorms('dispatch:driver');
+  const dismissedVehicleNorms = useDismissedSuggestionNorms('dispatch:vehicle');
+  const dismissedRepNorms = useDismissedSuggestionNorms('dispatch:rep');
+
+  const withoutDismissed = (
+    options: DispatchAutocompleteOption[],
+    dismissed: Set<string>
+  ): DispatchAutocompleteOption[] =>
+    dismissed.size === 0
+      ? options
+      : options.filter((opt) => !dismissed.has(normalizeSuggestionTerm(opt.value)));
 
   const [dispatchSearch, setDispatchSearch] = useState('');
   const [showSavedOperations, setShowSavedOperations] = useState(false);
@@ -1040,50 +1062,70 @@ export function DispatchView({
 
   const driverAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
     () =>
-      [...registeredDriverRecords.values()].map((d) => ({
-        value: d.name,
-        subtitle: d.vehicleNumber
-          ? `${d.vehicleType ? `${d.vehicleType} ` : ''}${d.vehicleNumber}`
-          : d.phone || undefined,
-      })),
-    [registeredDriverRecords]
+      withoutDismissed(
+        [...registeredDriverRecords.values()].map((d) => ({
+          value: d.name,
+          subtitle: d.vehicleNumber
+            ? `${d.vehicleType ? `${d.vehicleType} ` : ''}${d.vehicleNumber}`
+            : d.phone || undefined,
+        })),
+        dismissedDriverNorms
+      ),
+    [registeredDriverRecords, dismissedDriverNorms]
   );
 
   const vehicleAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
     () =>
-      linkedVehicles.map((v) => ({
-        value: v.vehicleNumber,
-        subtitle: v.driverName
-          ? `${v.driverName}${v.vehicleType ? ` · ${v.vehicleType}` : ''}`
-          : v.vehicleType || undefined,
-      })),
-    [linkedVehicles]
+      withoutDismissed(
+        linkedVehicles.map((v) => ({
+          value: v.vehicleNumber,
+          subtitle: v.driverName
+            ? `${v.driverName}${v.vehicleType ? ` · ${v.vehicleType}` : ''}`
+            : v.vehicleType || undefined,
+        })),
+        dismissedVehicleNorms
+      ),
+    [linkedVehicles, dismissedVehicleNorms]
   );
 
   const repAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
     () =>
-      allRepsMerged.map((r) => ({
-        value: r.name,
-        subtitle: r.phone || undefined,
-      })),
-    [allRepsMerged]
+      withoutDismissed(
+        allRepsMerged.map((r) => ({
+          value: r.name,
+          subtitle: r.phone || undefined,
+        })),
+        dismissedRepNorms
+      ),
+    [allRepsMerged, dismissedRepNorms]
   );
 
   const fromAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
     () =>
-      [...fromSuggestions, ...toSuggestions]
-        .filter((place) => Boolean(place))
-        .map((place) => ({value: place})),
-    [fromSuggestions, toSuggestions]
+      withoutDismissed(
+        [...fromSuggestions, ...toSuggestions]
+          .filter((place) => Boolean(place))
+          .map((place) => ({value: place})),
+        dismissedFromNorms
+      ),
+    [fromSuggestions, toSuggestions, dismissedFromNorms]
   );
 
   const toAutocompleteOptions = useMemo<DispatchAutocompleteOption[]>(
     () =>
-      [...toSuggestions, ...fromSuggestions]
-        .filter((place) => Boolean(place))
-        .map((place) => ({value: place})),
-    [toSuggestions, fromSuggestions]
+      withoutDismissed(
+        [...toSuggestions, ...fromSuggestions]
+          .filter((place) => Boolean(place))
+          .map((place) => ({value: place})),
+        dismissedToNorms
+      ),
+    [toSuggestions, fromSuggestions, dismissedToNorms]
   );
+
+  // Every suggestion control below shares one removal: hide the value on this device.
+  const handleRemoveSuggestion = (fieldKey: string) => (label: string) => {
+    dismissFieldSuggestion(fieldKey, label, 0);
+  };
 
   const findRegisteredDriver = (name: string) => {
     const norm = normalizeSearchText(name);
@@ -1381,6 +1423,7 @@ export function DispatchView({
       return;
     }
     const repKey = normalizeFieldPart(rName);
+    recordFieldSuggestion('dispatch:rep', rName);
     setSavedReps((prev) => {
       const existing = prev[repKey];
       const mergedPhone = rPhone || existing?.repPhone || '';
@@ -2399,6 +2442,7 @@ export function DispatchView({
                           }
                         }}
                         options={driverAutocompleteOptions}
+                        onRemoveOption={handleRemoveSuggestion('dispatch:driver')}
                         stackedLayout
                         placeholder="ابدأ بكتابة اسم السائق..."
                         className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8 min-w-0`}
@@ -2468,6 +2512,7 @@ export function DispatchView({
                         );
                       }}
                       options={vehicleAutocompleteOptions}
+                      onRemoveOption={handleRemoveSuggestion('dispatch:vehicle')}
                       placeholder="يُملأ تلقائياً مع السائق أو أدخله يدوياً..."
                       className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8`}
                     />
@@ -2500,6 +2545,7 @@ export function DispatchView({
                           }
                           onBlurValue={() => saveRoutePlaceToStorage('from', block.routeFrom)}
                           options={fromAutocompleteOptions}
+                          onRemoveOption={handleRemoveSuggestion('dispatch:from')}
                           placeholder="مثال: الأشراف أو المنصورة"
                           className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8 min-w-0`}
                         />
@@ -2521,6 +2567,7 @@ export function DispatchView({
                           }
                           onBlurValue={() => saveRoutePlaceToStorage('to', block.routeTo)}
                           options={toAutocompleteOptions}
+                          onRemoveOption={handleRemoveSuggestion('dispatch:to')}
                           placeholder="اتركها فارغة لوجهة واحدة"
                           className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8 min-w-0`}
                         />
@@ -2554,6 +2601,7 @@ export function DispatchView({
                             }
                           }}
                           options={repAutocompleteOptions}
+                          onRemoveOption={handleRemoveSuggestion('dispatch:rep')}
                           stackedLayout
                           placeholder="اختياري..."
                           className={`${inputClass} px-2.5 text-xs sm:text-sm pe-8 min-w-0`}
@@ -2685,7 +2733,8 @@ export function DispatchView({
                     className={
                       block.shared
                         ? 'btn-secondary-app w-full !border-white/70 !text-white'
-                        : 'btn-primary-app w-full'
+                        : // Same green as a selected vehicle-type chip, on the card's dark panel.
+                          'w-full min-h-[52px] rounded-[14px] px-5 inline-flex items-center justify-center gap-2 text-[17px] font-extrabold leading-tight text-white bg-[#0F766E] border-[1.5px] border-[#0F766E] shadow-[0_4px_12px_rgba(15,118,110,0.28)] hover:bg-[#0d6b64] hover:border-[#0d6b64] dark:bg-teal-600 dark:border-teal-400 dark:hover:bg-teal-500 dark:hover:border-teal-300 transition-colors'
                     }
                   >
                     {block.shared ? (
