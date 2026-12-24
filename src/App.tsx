@@ -5,7 +5,6 @@
 
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
-  ArrowRight,
   ChevronLeft,
   LayoutGrid,
   Loader2,
@@ -13,12 +12,13 @@ import {
   Moon,
   RefreshCw,
   Sun,
-  User,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
+import {AdminPinProvider} from './components/AdminPinGate';
 import {AdminView} from './components/AdminView';
+import {SCREEN_BANNERS, ScreenBanner} from './components/ScreenBanner';
 import {AnalysisView} from './components/AnalysisView';
 import {
   InAppUpdateState,
@@ -57,6 +57,12 @@ import {
 import {HomeLauncherView} from './components/HomeLauncherView';
 import {LocationsView} from './components/LocationsView';
 import {RecordsView} from './components/RecordsView';
+import {
+  clearPinGuard,
+  formatPinCountdown,
+  pinLockRemainingMs,
+  registerPinFailure,
+} from './utils/pinGuard';
 import {QueueDetailsPanel, QueueDetailLine} from './components/QueueDetailsPanel';
 import {buildAnalysisClientSuggestions} from './utils/analysisClientSources';
 import {SettlementView} from './components/SettlementView';
@@ -461,6 +467,9 @@ function AppContent() {
 
   const [loginBusy, setLoginBusy] = useState(false);
   const [firstLoginMode, setFirstLoginMode] = useState(false);
+  // The phone the server said needs its first PIN. Shown locked on the setup
+  // screen and sent as-is, so the PIN can only ever be created for that account.
+  const [firstLoginPhone, setFirstLoginPhone] = useState('');
   const [recordsSyncReady, setRecordsSyncReady] = useState(false);
   const [recordsSyncBusy, setRecordsSyncBusy] = useState(false);
   const [recordsSyncError, setRecordsSyncError] = useState('');
@@ -2117,6 +2126,15 @@ function AppContent() {
     confirmPassword: string;
   }) => {
     if (loginBusy) return;
+    const lockMs = pinLockRemainingMs('login');
+    if (lockMs > 0) {
+      showToast(
+        `تم إيقاف المحاولات مؤقتًا. حاول تاني بعد ${formatPinCountdown(lockMs)}.`,
+        'warning',
+        5000
+      );
+      return;
+    }
     if (!navigator.onLine) {
       showToast('النت فاصل. افتح النت الأول وبعد كده سجل الدخول.', 'error', 6000);
       return;
@@ -2125,6 +2143,17 @@ function AppContent() {
     if (normPhone.length < 10) {
       showToast('من فضلك أدخل رقم تليفون صحيح.', 'warning');
       return;
+    }
+    if (firstLoginMode) {
+      const lockedNormalized = normalizePhone(firstLoginPhone);
+      if (!lockedNormalized || normPhone !== lockedNormalized) {
+        showToast(
+          'رقم التليفون مربوط بالحساب ومينفعش يتغير من هنا. ارجع للرئيسية وسجل من جديد.',
+          'warning',
+          6500
+        );
+        return;
+      }
     }
     if (!firstLoginMode && !password) {
       showToast('اكتب أي رقم سري للمتابعة.', 'warning');
@@ -2168,6 +2197,8 @@ function AppContent() {
         localStorage.setItem(APP_CONFIG.sessionKey, res.sessionToken);
       }
       setFirstLoginMode(false);
+      setFirstLoginPhone('');
+      clearPinGuard('login');
       updateSheetTaskLabel(loginTaskId, 'جاري تجميع بيانات الحساب من Google Sheets...');
       const loaded = await pullState(false);
       if (!loaded) {
@@ -2179,12 +2210,27 @@ function AppContent() {
       await syncMutationQueue();
     } catch (error: any) {
       if (error?.code === 'FIRST_LOGIN') {
+        setFirstLoginPhone(normPhone);
         setFirstLoginMode(true);
         showToast(
           'أول دخول للحساب. أنشئ رقمًا سريًا من 4 أرقام على الأقل.',
           'warning',
           6500
         );
+      } else if (error?.isBusinessError) {
+        const guard = registerPinFailure('login');
+        const blockedMs = Math.max(0, guard.lockedUntil - Date.now());
+        if (blockedMs > 0) {
+          showToast(
+            `تم إيقاف المحاولات مؤقتًا بعد محاولات دخول غلط متكررة. حاول تاني بعد ${formatPinCountdown(
+              blockedMs
+            )}.`,
+            'warning',
+            8000
+          );
+        } else {
+          showToast(error?.message || 'تعذر تسجيل الدخول.', 'error', 6000);
+        }
       } else {
         showToast(error?.message || 'تعذر تسجيل الدخول.', 'error', 6000);
       }
@@ -2890,6 +2936,7 @@ function AppContent() {
   }, [offlinePendingItems.length]);
 
   return (
+    <AdminPinProvider phone={state.user?.phone || ''} isAdmin={isAdmin}>
     <div className="min-h-screen flex bg-[#F7F3EE] dark:bg-[#090F1B] text-[#1E1A18] dark:text-[#EEF1F6]">
       {/* Executive Dark Fleet Command Sidebar */}
       <aside className="hidden lg:flex w-72 shrink-0 flex-col justify-between border-e border-[#321720] bg-gradient-to-b from-[#230B13] via-[#1B0910] to-[#13070B] text-white sticky top-0 h-screen p-4 overflow-y-auto">
@@ -3090,68 +3137,27 @@ function AppContent() {
           !showMobileBottomNav ? 'pb-6 lg:pb-8' : 'pb-28 lg:pb-8'
         }`}
       >
-        {/* Final Compact Header (<=64px): single row + <=18px status strip, safe-area aware, auto-hides on scroll */}
+        {/* Final Compact Header (<=72px): one row of the three round actions plus the
+            <=18px status strip, safe-area aware, auto-hides on scroll. */}
         <header
           dir="rtl"
           className={`sticky top-0 z-[35] pt-safe bg-[#FFFDF9]/95 dark:bg-[#132B2F] backdrop-blur-xs border-b border-[#E8DFD5] dark:border-[#204349] transition-transform duration-200 ease-out will-change-transform ${
             headerHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
           }`}
         >
-          <div className="px-2 sm:px-5 pt-[2px] h-[46px] flex flex-nowrap items-center justify-between gap-2 min-w-0">
-            {/* Start (Right in RTL): Home button + flexible full-text screen capsule (zero truncation) */}
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
-              <button
-                type="button"
-                onClick={() => handleOpenTab('homeTab')}
-                className="h-[44px] px-2 sm:px-3 rounded-[12px] bg-gradient-to-l from-[#6b102e] to-[#881337] hover:from-[#5a0c26] hover:to-[#781031] text-white border border-amber-300/45 shadow-[0_1px_3px_rgba(107,16,46,0.22)] inline-flex items-center gap-1 sm:gap-1.5 shrink-0"
-              >
-                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" strokeWidth={2.5} />
-                <span className="text-[11px] sm:text-xs font-extrabold leading-none whitespace-nowrap">
-                  الصفحة الرئيسية
-                </span>
-              </button>
-
-              {(() => {
-                const currentNav = navItems.find((n) => n.id === activeTab);
-                const screenLabel =
-                  view === 'auth'
-                    ? 'دخول المناديب'
-                    : view === 'profile'
-                      ? 'حسابي'
-                      : currentNav?.id === 'homeTab'
-                        ? 'الرئيسية'
-                        : currentNav?.label || 'الرئيسية';
-                const screenIcon =
-                  view === 'auth' ? (
-                    <LogIn className="w-4 h-4 shrink-0" strokeWidth={2.2} />
-                  ) : view === 'profile' ? (
-                    <User className="w-4 h-4 shrink-0" strokeWidth={2.2} />
-                  ) : (
-                    currentNav?.icon || <TankerTruckIcon className="w-4 h-4 shrink-0" />
-                  );
-                return (
-                  <div className="inline-flex items-center justify-center gap-1.5 min-h-[34px] px-2 sm:px-3 py-1 rounded-full bg-[#FDF2F6] dark:bg-[#2E1420] border border-[#E6CBD5] dark:border-[#632940] text-[#6b102e] dark:text-amber-300 shadow-[0_1px_2px_rgba(107,16,46,0.08)] flex-1 sm:flex-initial max-w-full min-w-0">
-                    <span className="hidden sm:flex shrink-0 items-center justify-center">
-                      {screenIcon}
-                    </span>
-                    <span className="text-[11px] min-[400px]:text-[12px] sm:text-[14px] font-black leading-tight text-center whitespace-normal break-words">
-                      {screenLabel}
-                    </span>
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* End (Left in RTL): Original icon-only rounded square badge buttons matching screenshot */}
-            <div className="flex items-center gap-1.5 shrink-0">
+          <div className="px-2 sm:px-5 pt-[2px] h-[54px] flex flex-nowrap items-center justify-between gap-2 min-w-0">
+            {/* The screen name now lives in each screen's banner, so the bar carries
+                only the three round actions. They take the space the home button
+                and the name pill used to fill. */}
+            <div className="flex items-center gap-2 sm:gap-2.5">
               <button
                 type="button"
                 onClick={() => checkForUpdate(true)}
                 aria-label="تحديث"
                 title="البحث عن تحديثات"
-                className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[14px] border-2 border-[#6EE7B7] dark:border-[#1E6A4E] bg-[#EFFDF6] hover:bg-[#DCFCE7] dark:bg-[#0E2920] dark:hover:bg-[#14392C] shadow-[0_1px_3px_rgba(5,150,105,0.14)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0"
+                className="w-[50px] h-[50px] min-w-[50px] min-h-[50px] rounded-[16px] border-2 border-[#6EE7B7] dark:border-[#1E6A4E] bg-[#EFFDF6] hover:bg-[#DCFCE7] dark:bg-[#0E2920] dark:hover:bg-[#14392C] shadow-[0_1px_3px_rgba(5,150,105,0.14)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0"
               >
-                <HeaderUpdateBadgeIcon className="w-7 h-7 shrink-0" />
+                <HeaderUpdateBadgeIcon className="w-8 h-8 shrink-0" />
               </button>
 
               <button
@@ -3164,12 +3170,12 @@ function AppContent() {
                     ? 'الوضع الليلي مفعّل (اضغط للتحويل للنهاري)'
                     : 'الوضع النهاري مفعّل (اضغط للتحويل لليلي)'
                 }
-                className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[14px] border-2 border-[#F3B5C8] dark:border-[#7B2E52] bg-[#FFF3F6] hover:bg-[#FCE4EC] dark:bg-[#311323] dark:hover:bg-[#3F192E] shadow-[0_1px_3px_rgba(125,15,46,0.14)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0"
+                className="w-[50px] h-[50px] min-w-[50px] min-h-[50px] rounded-[16px] border-2 border-[#F3B5C8] dark:border-[#7B2E52] bg-[#FFF3F6] hover:bg-[#FCE4EC] dark:bg-[#311323] dark:hover:bg-[#3F192E] shadow-[0_1px_3px_rgba(125,15,46,0.14)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0"
               >
                 {themeMode === 'dark' ? (
-                  <HeaderSunBadgeIcon className="w-7 h-7 shrink-0" />
+                  <HeaderSunBadgeIcon className="w-8 h-8 shrink-0" />
                 ) : (
-                  <HeaderMoonBadgeIcon className="w-7 h-7 shrink-0" />
+                  <HeaderMoonBadgeIcon className="w-8 h-8 shrink-0" />
                 )}
               </button>
 
@@ -3179,9 +3185,9 @@ function AppContent() {
                   onClick={() => setView('profile')}
                   aria-label="حسابي"
                   title="حسابي"
-                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[14px] border-2 border-[#93C5FD] dark:border-[#2F5B99] bg-[#F0F7FF] hover:bg-[#E0EEFF] dark:bg-[#132238] dark:hover:bg-[#1A2F4D] shadow-[0_1px_3px_rgba(24,82,157,0.14)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0"
+                  className="w-[50px] h-[50px] min-w-[50px] min-h-[50px] rounded-[16px] border-2 border-[#93C5FD] dark:border-[#2F5B99] bg-[#F0F7FF] hover:bg-[#E0EEFF] dark:bg-[#132238] dark:hover:bg-[#1A2F4D] shadow-[0_1px_3px_rgba(24,82,157,0.14)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0"
                 >
-                  <HeaderProfileBadgeIcon className="w-7 h-7 shrink-0" />
+                  <HeaderProfileBadgeIcon className="w-8 h-8 shrink-0" />
                 </button>
               ) : (
                 view !== 'auth' && (
@@ -3190,9 +3196,9 @@ function AppContent() {
                     onClick={() => setView('auth')}
                     aria-label="دخول"
                     title="تسجيل الدخول"
-                    className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[14px] border-2 border-[#93C5FD] dark:border-[#2F5B99] bg-[#F0F7FF] hover:bg-[#E0EEFF] dark:bg-[#132238] dark:hover:bg-[#1A2F4D] text-[#18529D] dark:text-blue-300 shadow-[0_1px_3px_rgba(24,82,157,0.14)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0"
+                    className="w-[50px] h-[50px] min-w-[50px] min-h-[50px] rounded-[16px] border-2 border-[#93C5FD] dark:border-[#2F5B99] bg-[#F0F7FF] hover:bg-[#E0EEFF] dark:bg-[#132238] dark:hover:bg-[#1A2F4D] text-[#18529D] dark:text-blue-300 shadow-[0_1px_3px_rgba(24,82,157,0.14)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0"
                   >
-                    <LogIn className="w-5 h-5 shrink-0" strokeWidth={2.2} />
+                    <LogIn className="w-6 h-6 shrink-0" strokeWidth={2.2} />
                   </button>
                 )
               )}
@@ -3269,12 +3275,16 @@ function AppContent() {
               accounts={state.accounts}
               loginBusy={loginBusy}
               firstLoginMode={firstLoginMode}
+              lockedPhone={firstLoginPhone}
               onLogin={handleLogin}
               onCancel={() => {
                 setView('app');
                 setActiveTab('homeTab');
               }}
-              onResetFirstLogin={() => setFirstLoginMode(false)}
+              onResetFirstLogin={() => {
+                setFirstLoginMode(false);
+                setFirstLoginPhone('');
+              }}
             />
           ) : view === 'profile' && state.user ? (
             <ProfileView
@@ -3807,28 +3817,26 @@ function AppContent() {
             aria-modal="true"
             aria-label="المزيد من الأقسام"
             onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white dark:bg-[#161214] border-t-2 border-amber-400/70 rounded-t-3xl px-5 pt-3.5 pb-safe space-y-4 shadow-2xl max-h-[82vh] overflow-y-auto"
+            className="w-full bg-white dark:bg-[#161214] border-t-2 border-amber-400/70 rounded-t-3xl overflow-hidden shadow-2xl max-h-[82vh] flex flex-col"
           >
-            <div className="w-12 h-1.5 rounded-full bg-[#C9C0B7] dark:bg-[#4A3F45] mx-auto" />
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] leading-snug">
-                  المزيد من الأقسام
-                </h2>
-                <p className="text-xs font-semibold text-[#4A433E] dark:text-[#D0C7BF] leading-snug">
-                  اختر الصفحة المطلوبة للانتقال السريع
-                </p>
-              </div>
+            <div className="flex justify-center py-2 shrink-0">
+              <div className="w-12 h-1.5 rounded-full bg-[#C9C0B7] dark:bg-[#4A3F45]" />
+            </div>
+
+            {/* Same banner as every screen, so the sheet reads as part of the system. */}
+            <div className="relative shrink-0">
+              <ScreenBanner spec={SCREEN_BANNERS.more} bare />
               <button
                 type="button"
                 onClick={() => setMoreSheetOpen(false)}
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] text-[#1E1A18] dark:text-[#F5F2F0] flex items-center justify-center shrink-0"
+                className="absolute top-2.5 end-2.5 w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-black/40 hover:bg-black/55 text-white border border-white/30 backdrop-blur-xs flex items-center justify-center shrink-0"
                 aria-label="إغلاق"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            <div className="px-5 pt-3.5 pb-safe space-y-4 overflow-y-auto">
             <div className="grid grid-cols-1 gap-2.5 pb-2">
               {moreDrawerItems.map((item) => {
                 const isSelected = view === 'app' && activeTab === item.id;
@@ -3866,6 +3874,7 @@ function AppContent() {
                   </button>
                 );
               })}
+            </div>
             </div>
           </div>
         </div>
@@ -3999,6 +4008,7 @@ function AppContent() {
         onClose={() => setConfirmModal(null)}
       />
     </div>
+    </AdminPinProvider>
   );
 }
 
