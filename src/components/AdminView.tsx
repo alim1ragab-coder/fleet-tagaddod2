@@ -33,6 +33,7 @@ import {ConfirmModal, ConfirmModalConfig} from './ConfirmModal';
 import {FleetAdminIcon} from './FleetIcons';
 import {MonthInputAR} from './MonthInputAR';
 import {handleFormEnterAsNext, handleFormFocusCapture} from './FormAssist';
+import {SCREEN_BANNERS, ScreenBanner} from './ScreenBanner';
 
 interface AdminViewProps {
   user: Account;
@@ -205,6 +206,8 @@ export function AdminView({
 
   return (
     <div className="space-y-6">
+      <ScreenBanner spec={SCREEN_BANNERS.admin} />
+
       {/* KPIs Strip */}
       <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-[#C8BFB6] dark:border-[#3A3035] rounded-2xl p-2.5 sm:p-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
         <div className="bg-white dark:bg-[#161214] border-2 border-[#881337] dark:border-amber-400 rounded-2xl p-3 sm:p-5 shadow-2xs">
@@ -627,6 +630,7 @@ export function AdminView({
                     disabled={lockReset}
                     onClick={() => {
                       setConfirmModal({
+                        requireAdminPin: true,
                         title: 'تأكيد تصفير الرقم السري',
                         message: `هتلغي الرقم السري لحساب «${account.name}» (${account.phone}). عند الدخول القادم سيتعيّن عليه تعيين رقم سري جديد. متأكد؟`,
                         confirmLabel: 'نعم، صفّر الرقم السري',
@@ -648,6 +652,7 @@ export function AdminView({
                     disabled={lockDelete}
                     onClick={() => {
                       setConfirmModal({
+                        requireAdminPin: true,
                         title: 'تأكيد حذف الحساب',
                         message: `هتحذف حساب «${account.name}» (${account.phone} · ${account.role === 'admin' ? 'مشرف' : 'مندوب'}) نهائياً من النظام. متأكد؟`,
                         confirmLabel: 'نعم، احذف الحساب',
@@ -940,25 +945,35 @@ export function AdminView({
                     <button
                       type="button"
                       disabled={restoreBusy}
-                      onClick={async () => {
-                        setRestoreBusy(true);
-                        setRestoreProgress({
-                          done: 0,
-                          total: Math.max(1, totalNew),
-                          label: 'بدء الدمج الآمن...',
+                      onClick={() => {
+                        setConfirmModal({
+                          requireAdminPin: true,
+                          title: 'تأكيد الدمج من النسخة الاحتياطية',
+                          message: `هيتم إضافة ${totalNew} سجل جديد من النسخة الاحتياطية، والسجلات الموجودة مش هتتغير. متأكد؟`,
+                          confirmLabel: 'نعم، ابدأ الدمج',
+                          tone: 'warning',
+                          onConfirm: async () => {
+                            setConfirmModal(null);
+                            setRestoreBusy(true);
+                            setRestoreProgress({
+                              done: 0,
+                              total: Math.max(1, totalNew),
+                              label: 'بدء الدمج الآمن...',
+                            });
+                            try {
+                              const res = await onExecuteRestoreBackup(
+                                pendingRestore.backup,
+                                pendingRestore.diff,
+                                (done, total, label) => setRestoreProgress({done, total, label})
+                              );
+                              setLastRestoreResult(res);
+                              setPendingRestore(null);
+                              setRestoreProgress(null);
+                            } finally {
+                              setRestoreBusy(false);
+                            }
+                          },
                         });
-                        try {
-                          const res = await onExecuteRestoreBackup(
-                            pendingRestore.backup,
-                            pendingRestore.diff,
-                            (done, total, label) => setRestoreProgress({done, total, label})
-                          );
-                          setLastRestoreResult(res);
-                          setPendingRestore(null);
-                          setRestoreProgress(null);
-                        } finally {
-                          setRestoreBusy(false);
-                        }
                       }}
                       className="px-4 py-2 text-xs font-extrabold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-xl"
                     >

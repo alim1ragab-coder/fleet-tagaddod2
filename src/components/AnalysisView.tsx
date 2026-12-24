@@ -11,6 +11,7 @@ import {
 } from '../utils/analysisLink';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
 import {SmartSuggestionInput} from './FormAssist';
+import {SCREEN_BANNERS, ScreenBanner} from './ScreenBanner';
 
 const ANALYSIS_DRAFT_STORAGE_KEY = 'tagaddod_analysis_draft_v1';
 
@@ -562,19 +563,18 @@ export function AnalysisView({
         aria-hidden="true"
         className="fixed inset-y-0 left-0 w-[3px] bg-[#891336] dark:hidden pointer-events-none z-[36]"
       />
+      <div className="max-w-[560px] mx-auto space-y-4">
+      <ScreenBanner
+        spec={result ? SCREEN_BANNERS.analysisResult : SCREEN_BANNERS.analysis}
+      />
+
       <section
         data-analysis-page="true"
-        className="max-w-[560px] mx-auto bg-[#E6E7EB] dark:bg-[#132B2F] border-[1.5px] border-[#891336] dark:border-[#204349] rounded-[26px] p-5 sm:p-7 shadow-md space-y-4"
+        className="bg-[#E6E7EB] dark:bg-[#132B2F] border-[1.5px] border-[#891336] dark:border-[#204349] rounded-[26px] p-5 sm:p-7 shadow-md space-y-4"
       >
-        {/* Header Title + Subtle Divider, then the clear-fields action on its own row */}
+        {/* The clear-fields action sits on its own row; the banner carries the name. */}
         <div className="pb-1">
-          <div className="text-center">
-            <h2 className="text-2xl font-extrabold text-[#090F1B] dark:text-[#EEF1F6]">
-              تحليل عينة
-            </h2>
-            <div className="mx-auto w-3/4 h-px bg-[#D1D4DB] dark:bg-[#204349] mt-2.5" />
-          </div>
-          <div className="flex justify-center mt-2">
+          <div className="flex justify-center">
             <button
               type="button"
               onClick={() => setConfirmClearOpen(true)}
@@ -825,6 +825,7 @@ export function AnalysisView({
           السماح للأحماض 3%، والسماح للمياه والرواسب معًا 2%. كل زيادة 1% تُحسب 10 كجم لكل طن.
         </p>
       </section>
+      </div>
 
       {confirmClearOpen && (
         <div

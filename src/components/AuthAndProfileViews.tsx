@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {
   Camera,
   CheckCircle2,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {Account} from '../types';
 import {normalizePhone, readCompressedAvatar} from '../utils/sheetsApi';
+import {formatPinCountdown, pinLockRemainingMs} from '../utils/pinGuard';
 import {ClientGpsIcon, OilBeakerIcon, TankerTruckIcon} from './FleetIcons';
 
 // Shown at 376x396 on a phone and 373x504 on desktop, behind a 25% opacity
@@ -25,6 +26,8 @@ interface LoginViewProps {
   accounts: Account[];
   loginBusy: boolean;
   firstLoginMode: boolean;
+  /** Phone the server just told us needs a first PIN; locked and shown read-only. */
+  lockedPhone: string;
   onLogin: (payload: {
     phone: string;
     password: string;
@@ -40,6 +43,7 @@ export function LoginView({
   accounts,
   loginBusy,
   firstLoginMode,
+  lockedPhone,
   onLogin,
   onCancel,
   onOpenAnalysis,
@@ -51,15 +55,44 @@ export function LoginView({
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [imgError, setImgError] = useState(false);
+  const [lockRemaining, setLockRemaining] = useState(0);
+  const [phoneError, setPhoneError] = useState('');
+  const locked = lockRemaining > 0;
 
   const normalized = normalizePhone(phoneInput);
   const matchedAccount = accounts.find((a) => normalizePhone(a.phone) === normalized);
   const accountNeedsSetup = Boolean(matchedAccount && matchedAccount.firstLogin);
 
+  // Re-read the stored counter whenever an attempt finishes, so closing and
+  // reopening the app still shows the remaining block.
+  useEffect(() => {
+    setLockRemaining(pinLockRemainingMs('login'));
+  }, [loginBusy, firstLoginMode]);
+
+  useEffect(() => {
+    if (!locked) return;
+    const timer = window.setInterval(() => {
+      setLockRemaining(pinLockRemainingMs('login'));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [locked]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (locked) return;
+    if (firstLoginMode) {
+      const lockedNormalized = normalizePhone(lockedPhone);
+      if (!lockedNormalized || normalizePhone(phoneInput) !== lockedNormalized) {
+        setPhoneError('رقم التليفون مربوط بالحساب ومينفعش يتغير. ارجع للرئيسية وسجل من جديد.');
+        return;
+      }
+    }
+    setPhoneError('');
     onLogin({
-      phone: phoneInput,
+      // The locked number is the only one this screen may save a PIN for. A
+      // tampered field is caught above and never reaches the server.
+      phone:
+        firstLoginMode && !String(phoneInput).trim() ? lockedPhone : phoneInput,
       password,
       newPassword,
       confirmPassword,
@@ -180,27 +213,81 @@ export function LoginView({
           </div>
         )}
 
+        {locked && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-3.5 rounded-xl bg-[#FEF6E7] dark:bg-[#2C210F] border border-amber-500/50 text-xs font-bold text-amber-900 dark:text-amber-300 flex items-start gap-2.5"
+          >
+            <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="leading-relaxed">
+              تم إيقاف المحاولات مؤقتًا بعد محاولات دخول غلط متكررة. حاول تاني بعد{' '}
+              {formatPinCountdown(lockRemaining)}.
+            </span>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4">
-          <label className="block space-y-1.5 text-xs font-bold text-[#3D3631] dark:text-[#D5CCC4]">
-            <span>رقم التليفون</span>
-            <div className="relative">
-              <Phone className="w-4 h-4 text-[#4F4742] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-              <input
-                type="tel"
-                inputMode="numeric"
-                autoComplete="username"
-                required
-                disabled={loginBusy}
-                value={phoneInput}
-                onChange={(e) => {
-                  setPhoneInput(e.target.value);
-                  if (firstLoginMode) onResetFirstLogin();
+          {firstLoginMode ? (
+            <div className="space-y-1.5">
+              <span className="block text-xs font-bold text-[#3D3631] dark:text-[#D5CCC4]">
+                رقم التليفون
+              </span>
+              <div className="relative">
+                <Phone className="w-4 h-4 text-[#4F4742] dark:text-[#C9C0B8] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                <input
+                  type="tel"
+                  readOnly
+                  aria-readonly="true"
+                  aria-describedby="firstLoginPhoneLockNote"
+                  tabIndex={-1}
+                  value={lockedPhone || phoneInput}
+                  className="w-full ps-10 pe-11 py-3 text-sm font-mono-tabular bg-[#F1ECE6] dark:bg-[#241E21] text-[#3D3631] dark:text-[#E7DFD8] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl cursor-not-allowed select-none focus:outline-none"
+                />
+                <Lock className="w-4 h-4 text-[#6b102e] dark:text-amber-300 absolute top-1/2 -translate-y-1/2 end-3.5 pointer-events-none" />
+              </div>
+              <p
+                id="firstLoginPhoneLockNote"
+                className="flex items-start gap-1.5 text-[11px] font-semibold leading-relaxed text-[#4A433E] dark:text-[#D0C7BF]"
+              >
+                <Lock className="w-3 h-3 mt-0.5 shrink-0 text-[#6b102e] dark:text-amber-300" />
+                <span>الرقم ده مربوط بالحساب ومينفعش يتغير من هنا.</span>
+              </p>
+              {phoneError && (
+                <p className="text-[11px] font-extrabold leading-relaxed text-red-700 dark:text-red-400">
+                  {phoneError}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setPhoneError('');
+                  onResetFirstLogin();
                 }}
-                placeholder="01xxxxxxxxx"
-                className="w-full ps-10 pe-4 py-3 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e] focus:ring-2 focus:ring-[#6b102e]/15"
-              />
+                className="text-[11px] font-bold text-[#6b102e] dark:text-amber-300 underline underline-offset-4"
+              >
+                مش رقمك؟ ارجع للرئيسية وسجل برقم تاني
+              </button>
             </div>
-          </label>
+          ) : (
+            <label className="block space-y-1.5 text-xs font-bold text-[#3D3631] dark:text-[#D5CCC4]">
+              <span>رقم التليفون</span>
+              <div className="relative">
+                <Phone className="w-4 h-4 text-[#4F4742] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="username"
+                  required
+                  disabled={loginBusy}
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
+                  placeholder="01xxxxxxxxx"
+                  className="w-full ps-10 pe-4 py-3 text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e] focus:ring-2 focus:ring-[#6b102e]/15"
+                />
+              </div>
+            </label>
+          )}
 
           {!firstLoginMode ? (
             <label className="block space-y-1.5 text-xs font-bold text-[#3D3631] dark:text-[#D5CCC4]">
@@ -264,16 +351,18 @@ export function LoginView({
           <div className="flex items-center gap-3 pt-2">
             <button
               type="submit"
-              disabled={loginBusy}
+              disabled={loginBusy || locked}
               className="btn-primary-app flex-1"
             >
-              {loginBusy
-                ? 'جاري تسجيل الدخول...'
-                : firstLoginMode
-                  ? 'حفظ الرقم السري والدخول'
-                  : accountNeedsSetup
-                    ? 'متابعة التفعيل'
-                    : 'تسجيل الدخول'}
+              {locked
+                ? `حاول تاني بعد ${formatPinCountdown(lockRemaining)}`
+                : loginBusy
+                  ? 'جاري تسجيل الدخول...'
+                  : firstLoginMode
+                    ? 'حفظ الرقم السري والدخول'
+                    : accountNeedsSetup
+                      ? 'متابعة التفعيل'
+                      : 'تسجيل الدخول'}
             </button>
             <button
               type="button"

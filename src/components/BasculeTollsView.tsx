@@ -42,6 +42,7 @@ import {
   handleFormFocusCapture,
 } from './FormAssist';
 import {ShareAppModal} from './ShareAppModal';
+import {SCREEN_BANNERS, ScreenBanner} from './ScreenBanner';
 
 interface BasculeTollsViewProps {
   repName: string;
@@ -798,6 +799,8 @@ export function BasculeTollsView({
 
   return (
     <div className="max-w-4xl mx-auto space-y-5">
+      <ScreenBanner spec={SCREEN_BANNERS.bascule} />
+
       {/* 1. Top Emerald Custody Balance Card */}
       <section className="rounded-3xl bg-[#066945] dark:bg-[#055437] text-white px-5 py-4 sm:px-6 sm:py-5 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
