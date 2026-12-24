@@ -135,6 +135,7 @@ export function TripFormView({
   const [place, setPlace] = useState(initialDraft.place);
   const [client, setClient] = useState(initialDraft.client);
   const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const isFirstDraftRenderRef = useRef(true);
   const skipNextDraftPersistRef = useRef(false);
 
@@ -171,10 +172,31 @@ export function TripFormView({
 
   const handleClientChange = (val: string) => {
     setClient(val);
+    setErrors((prev) => (prev.client ? {...prev, client: ''} : prev));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const next: Record<string, string> = {};
+    if (!date) next.date = 'اختر تاريخ الرحلة.';
+    if (!(isAdmin ? repPhone : user.phone).trim()) next.repPhone = 'اختر المندوب.';
+    if (!place.trim()) next.place = 'اكتب المكان.';
+    if (!client.trim()) next.client = 'اكتب اسم العميل.';
+    setErrors(next);
+    const firstFieldId = next.date
+      ? 'tripDateInput'
+      : next.repPhone
+        ? 'tripRepSelect'
+        : next.place
+          ? 'tripPlaceInput'
+          : next.client
+            ? 'tripClientInput'
+            : undefined;
+    if (firstFieldId) {
+      scrollToField(firstFieldId);
+      return;
+    }
+
     const targetPhone = isAdmin ? repPhone || user.phone : user.phone;
     const normalizedRep = normalizePhone(targetPhone);
 
@@ -240,6 +262,7 @@ export function TripFormView({
 
       <section className="bg-white dark:bg-[#161214] border-2 border-blue-600/80 dark:border-blue-400/70 rounded-3xl overflow-hidden shadow-md">
       <form
+        noValidate
         onSubmit={handleSubmit}
         onKeyDown={handleFormEnterAsNext}
         onFocusCapture={handleFormFocusCapture}
@@ -258,10 +281,14 @@ export function TripFormView({
               id="tripDateInput"
               required
               value={date}
-              onChange={setDate}
+              onChange={(next) => {
+                setDate(next);
+                setErrors((prev) => (prev.date ? {...prev, date: ''} : prev));
+              }}
               ariaLabel="تاريخ الرحلة"
-              className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+              className={`w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl${invalidFieldClass(Boolean(errors.date))}`}
             />
+            <FieldError message={errors.date} />
           </div>
 
           <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#13171D] border-2 border-sky-600 dark:border-sky-400 space-y-1.5 sm:space-y-2 shadow-xs">
@@ -277,8 +304,11 @@ export function TripFormView({
               required
               disabled={!isAdmin}
               value={isAdmin ? repPhone : user.phone}
-              onChange={(e) => setRepPhone(e.target.value)}
-              className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-sky-600"
+              onChange={(e) => {
+                setRepPhone(e.target.value);
+                setErrors((prev) => (prev.repPhone ? {...prev, repPhone: ''} : prev));
+              }}
+              className={`w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl disabled:opacity-70 focus:outline-none focus:border-sky-600${invalidFieldClass(Boolean(errors.repPhone))}`}
             >
               {reps.map((acc) => (
                 <option key={acc.phone} value={acc.phone}>
@@ -287,6 +317,7 @@ export function TripFormView({
                 </option>
               ))}
             </select>
+            <FieldError message={errors.repPhone} />
             {isAdmin && normalizePhone(repPhone) !== normalizePhone(user.phone) && (
               <p className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/50 border border-amber-400 dark:border-amber-700 text-xs font-extrabold text-amber-900 dark:text-amber-200">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -313,14 +344,18 @@ export function TripFormView({
               required
               fieldKey="trip:place"
               value={place}
-              onChangeValue={setPlace}
+              onChangeValue={(value) => {
+                setPlace(value);
+                setErrors((prev) => (prev.place ? {...prev, place: ''} : prev));
+              }}
               suggestions={[...trips.map((t) => t.place), ...savedPlaces]}
               suggestionLabel="اختر المكان"
               maxInlineChips={4}
               compactChips
               placeholder="اكتب أو اختر المكان"
-              className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-teal-600"
+              className={`w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-teal-600${invalidFieldClass(Boolean(errors.place))}`}
             />
+            <FieldError message={errors.place} />
           </div>
 
           <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#141918] border-2 border-emerald-600 dark:border-emerald-400 space-y-1.5 sm:space-y-2 shadow-xs">
@@ -343,8 +378,9 @@ export function TripFormView({
               maxInlineChips={4}
               compactChips
               placeholder="اكتب أو اختر العميل"
-              className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600"
+              className={`w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-emerald-600${invalidFieldClass(Boolean(errors.client))}`}
             />
+            <FieldError message={errors.client} />
           </div>
         </div>
 
