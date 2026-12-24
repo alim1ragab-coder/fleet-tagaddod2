@@ -40,12 +40,12 @@ const HERO_TAGADDOD_IMG_2X = '/src/assets/images/hero_tagaddod_modern_2x.webp';
 const HERO_TAGADDOD_IMG_3X = '/src/assets/images/hero_tagaddod_modern_3x.webp';
 
 const TILE_IMAGES = {
-  analysis: '/assets/tiles/tile_oil_analysis.jpg',
-  dailyClosing: '/assets/tiles/tile_daily_closing.jpg',
-  basculeTolls: '/assets/tiles/tile_bascule_tolls.jpg',
-  travelTrips: '/assets/tiles/tile_travel_trips.jpg',
-  clientGps: '/assets/tiles/tile_client_gps.jpg',
-  settlement: '/assets/tiles/tile_cash_settlement.jpg',
+  analysis: '/assets/tiles/tile_oil_analysis.webp',
+  dailyClosing: '/assets/tiles/tile_daily_closing.webp',
+  basculeTolls: '/assets/tiles/tile_bascule_tolls.webp',
+  travelTrips: '/assets/tiles/tile_travel_trips.webp',
+  clientGps: '/assets/tiles/tile_client_gps.webp',
+  settlement: '/assets/tiles/tile_cash_settlement.webp',
 };
 
 export function HomeLauncherView({

@@ -89,7 +89,7 @@ interface DailyClosingViewProps {
 }
 
 const CLOSING_BANNER_IMG =
-  '/src/assets/images/telecom_closing_card_1796847735212.jpg';
+  '/src/assets/images/telecom_closing_card_1796847735212.webp';
 const SAVED_TRUCKS_KEY = 'tagaddod_saved_truck_owners_v1';
 
 // Order the messages are checked in, and where each one lives on screen.
