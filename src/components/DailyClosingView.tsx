@@ -49,6 +49,7 @@ import {
   normalizeClientKey,
   saveAnalysisRecord,
   subscribeAnalyses,
+  wasAnalysisShared,
 } from '../utils/analysisStore';
 import {
   CLOSING_DRAFT_STORAGE_KEY,
@@ -505,8 +506,9 @@ export function DailyClosingView({
     [analyses, analysisId]
   );
 
-  // Every analysis he saved, whatever the day: today's for this client first, the
-  // rest newest-first underneath.
+  // Only the analyses he actually shared, whatever the day: today's for this client
+  // first, the rest newest-first underneath. An analysis he calculated and never
+  // shared is not his to pick here.
   const analysisSuggestions = useMemo(() => {
     const clientKey = normalizeClientKey(clientName);
     const rankOf = (record: (typeof analyses)[number]): number => {
@@ -521,10 +523,12 @@ export function DailyClosingView({
       const parsed = new Date(record.createdAt).getTime();
       return Number.isFinite(parsed) ? parsed : 0;
     };
-    return [...analyses].sort((a, b) => {
-      const diff = rankOf(a) - rankOf(b);
-      return diff !== 0 ? diff : stamp(b) - stamp(a);
-    });
+    return analyses
+      .filter(wasAnalysisShared)
+      .sort((a, b) => {
+        const diff = rankOf(a) - rankOf(b);
+        return diff !== 0 ? diff : stamp(b) - stamp(a);
+      });
   }, [analyses, clientName, date]);
 
   // The one at the top only counts as the match when it is today's for this client.
@@ -1515,7 +1519,7 @@ export function DailyClosingView({
                       اختيار تحليل
                     </span>
                     <span className="block mt-1 text-[11px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
-                      تختار من تحاليلك المحفوظة، والشريط يطلع بأرقام التحليل اللي تختاره.
+                      تختار من التحليلات اللي شاركتها، والشريط يطلع بأرقام التحليل اللي تختاره.
                     </span>
                   </button>
                   <button
@@ -1557,7 +1561,7 @@ export function DailyClosingView({
                   {analysisSuggestions.length === 0 ? (
                     <div className="p-3 space-y-2">
                       <p className="text-[11.5px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
-                        مفيش تحاليل محفوظة لسه. اعمل تحليل من صفحة التحليل الأول.
+                        مفيش تحليلات مشاركة في آخر 3 أيام. اعمل التحليل وشارك صورته من صفحة التحليل الأول.
                       </p>
                     </div>
                   ) : (

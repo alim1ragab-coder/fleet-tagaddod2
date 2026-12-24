@@ -3,7 +3,7 @@ import {AlertCircle, MapPin, RotateCcw, Share2, X} from 'lucide-react';
 import {LabSampleResult} from '../types';
 import {generateAndShareAnalysisImage} from '../utils/canvasShare';
 import {getTodayDateString} from '../utils/sheetsApi';
-import {saveAnalysisRecord} from '../utils/analysisStore';
+import {saveAnalysisRecord, markAnalysisShared} from '../utils/analysisStore';
 import {
   PendingAnalysisLink,
   linkAnalysisToClosingDraft,
@@ -492,6 +492,9 @@ export function AnalysisView({
         clientName.trim().length > 0,
         repName
       );
+      // Both outcomes mean the image left the app for the rep's share sheet or
+      // his device, so تقفيل اليوم can offer this analysis from now on.
+      markAnalysisShared(activeAnalysisIdRef.current);
       onToast(
         outcome === 'shared'
           ? 'تمت مشاركة صورة التحليل بنجاح.'

@@ -114,6 +114,13 @@ export const SCREEN_BANNERS: Record<string, ScreenBannerSpec> = {
     icon: <FleetAdminIcon className="w-6 h-6" />,
     focus: 'center 55%',
   },
+  repAnalyses: {
+    title: 'تحليلات المناديب',
+    description: 'كل تحليل عمله المندوب، مشارك أو مش مشارك، خلال فترة تختارها',
+    image: `${IMG}/lab_beaker_tagaddod_1796758674034.jpg`,
+    icon: <OilBeakerIcon className="w-6 h-6" />,
+    focus: 'center 40%',
+  },
   more: {
     title: 'المزيد',
     description: 'الأقسام اللي مش في الشريط السفلي كلها هنا',

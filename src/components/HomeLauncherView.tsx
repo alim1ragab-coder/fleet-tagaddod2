@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {ChevronLeft, LogIn} from 'lucide-react';
+import {ChevronLeft, FlaskConical, LogIn} from 'lucide-react';
 import {Account, TabId} from '../types';
 import {getDisplayRepName} from '../utils/arabicNormalize';
 import {DescribedQueuedItem} from '../utils/queueDescribe';
@@ -17,6 +17,7 @@ import {
 interface HomeLauncherViewProps {
   user: Account | null;
   isAdmin: boolean;
+  isSupervisor?: boolean;
   pendingExtraCount: number;
   todayTripsCount?: number;
   todayClosingsCount?: number;
@@ -51,6 +52,7 @@ const TILE_IMAGES = {
 export function HomeLauncherView({
   user,
   isAdmin,
+  isSupervisor,
   pendingExtraCount,
   onOpenTab,
   onOpenLogin,
@@ -188,6 +190,16 @@ export function HomeLauncherView({
               iconTone="bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-600 dark:text-white dark:border-transparent shadow-xs"
               onClick={() => onOpenTab('dispatchTab')}
             />
+            {isSupervisor && (
+              <WideCommandTile
+                title="تحليلات المناديب"
+                subtitle="كل تحليل عمله المندوب، مشارك أو مش مشارك، خلال فترة تختارها"
+                icon={<FlaskConical className="w-6 h-6" />}
+                cardStyle="bg-gradient-to-br from-[#FDF2F6] via-[#FFF9FB] to-[#FBE4EC] border-[#E7A9BE] hover:border-[#6b102e] dark:from-[#2C141E] dark:via-[#1B1417] dark:to-[#331722] dark:border-[#881337]"
+                iconTone="bg-[#FDF2F6] text-[#6b102e] border border-[#E7A9BE] dark:bg-[#881337] dark:text-white dark:border-transparent shadow-xs"
+                onClick={() => onOpenTab('analysesTab')}
+              />
+            )}
           </div>
         </section>
       )}
