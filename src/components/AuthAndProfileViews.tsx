@@ -16,7 +16,9 @@ import {Account} from '../types';
 import {normalizePhone, readCompressedAvatar} from '../utils/sheetsApi';
 import {ClientGpsIcon, OilBeakerIcon, TankerTruckIcon} from './FleetIcons';
 
-const HERO_TANKER_IMG = '/src/assets/images/hero_fleet_tagaddod_1796758674081.jpg';
+// Shown at 376x396 on a phone and 373x504 on desktop, behind a 25% opacity
+// luminosity blend, so 2x of the phone box is already more than it can show.
+const HERO_TANKER_IMG = '/src/assets/images/hero_fleet_tagaddod_2x.webp';
 const BRAND_LOGO_URL = '/assets/aistudio/logo_a5e4a73f.PNG';
 
 interface LoginViewProps {

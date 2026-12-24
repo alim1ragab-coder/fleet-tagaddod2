@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -209,6 +209,16 @@ function DispatchAutocompleteInput({
   onRemoveOption,
 }: DispatchAutocompleteInputProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  // The list is placed by measurement, not by a fixed side: it grows only where there
+  // is room, so a name is never cut at the screen edge and the field keeps its anchor.
+  const [menuPos, setMenuPos] = useState<{
+    left: number;
+    top?: number;
+    maxH?: number;
+    ready: boolean;
+  }>({left: 0, ready: false});
 
   const matches = useMemo(() => {
     const q = normalizeSearchText(value);
@@ -262,8 +272,62 @@ function DispatchAutocompleteInput({
 
   const showDropdown = menuOpen && value.trim().length > 0 && matches.length > 0;
 
+  useLayoutEffect(() => {
+    if (!showDropdown) {
+      setMenuPos({left: 0, ready: false});
+      return;
+    }
+    const place = () => {
+      const wrap = wrapRef.current;
+      const menu = menuRef.current;
+      if (!wrap || !menu) return;
+      // Measure the list at its natural size before re-applying a previous clamp.
+      menu.style.maxHeight = '';
+      const w = wrap.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.visualViewport?.height ?? window.innerHeight;
+      const mw = menu.offsetWidth;
+      const mh = menu.offsetHeight;
+      const margin = 8;
+
+      // Anchor to whichever side of the field has more room, then keep the whole list inside
+      // the viewport so a long name is never cut at the screen edge.
+      const leftRoom = w.right - margin;
+      const rightRoom = vw - margin - w.left;
+      let leftAbs = leftRoom >= rightRoom ? w.right - mw : w.left;
+      leftAbs = Math.max(margin, Math.min(leftAbs, vw - margin - mw));
+      const left = leftAbs - w.left;
+
+      // Open upwards only when the keyboard leaves no room below and the whole list fits
+      // above; otherwise stay below and scroll, so the list never slides under the top bar.
+      // Either way the list is kept inside the visible area.
+      const below = Math.max(0, vh - w.bottom - margin);
+      const above = Math.max(0, w.top - margin);
+      const openUp = mh > below && mh <= above;
+      const space = openUp ? above : below;
+      const maxH = mh > space ? Math.max(88, space) : mh;
+      const effH = Math.min(mh, maxH);
+      let topAbs = openUp ? w.top - 4 - effH : w.bottom + 4;
+      topAbs = Math.max(margin, Math.min(topAbs, vh - margin - effH));
+      if (maxH < mh) menu.style.maxHeight = `${maxH}px`;
+      setMenuPos({
+        left,
+        top: topAbs - w.top,
+        maxH: maxH < mh ? maxH : undefined,
+        ready: true,
+      });
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('resize', place);
+    };
+  }, [showDropdown, value, matches.length]);
+
   return (
-    <div className="relative">
+    <div className="relative" ref={wrapRef}>
       <input
         id={id}
         type="text"
@@ -311,13 +375,16 @@ function DispatchAutocompleteInput({
 
       {showDropdown && (
         <div
+          ref={menuRef}
           role="listbox"
           aria-labelledby={id}
-          className={`absolute top-full mt-1 z-30 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-[#1A1417] border-2 border-[#6b102e]/60 dark:border-amber-400/60 shadow-lg divide-y divide-[#EFEAE3] dark:divide-[#2C2428] ${
-            stackedLayout
-              ? 'start-0 w-max min-w-full max-w-[calc(100vw-3rem)]'
-              : 'end-0 w-max min-w-full max-w-[calc(100vw-3rem)]'
-          }`}
+          style={{
+            left: menuPos.left,
+            top: menuPos.top,
+            maxHeight: menuPos.maxH,
+            visibility: menuPos.ready ? 'visible' : 'hidden',
+          }}
+          className="absolute z-30 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-[#1A1417] border-2 border-[#6b102e]/60 dark:border-amber-400/60 shadow-lg divide-y divide-[#EFEAE3] dark:divide-[#2C2428] w-max min-w-full max-w-[calc(100vw-2rem)]"
         >
           {matches.map((item) => (
             <SuggestionRow

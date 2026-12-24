@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ChevronLeft, LogIn} from 'lucide-react';
 import {Account, TabId} from '../types';
 import {getDisplayRepName} from '../utils/arabicNormalize';
@@ -34,7 +34,10 @@ interface HomeLauncherViewProps {
   lastUpdate?: string;
 }
 
-const HERO_TAGADDOD_IMG = '/src/assets/images/hero_tagaddod_modern_1796929705765.jpg';
+// The hero photo is only ever shown at 378x208 on a phone and 566x293 on desktop,
+// so it ships as WebP at 2x and 3x of that box instead of one 712 KB 1376x768 JPEG.
+const HERO_TAGADDOD_IMG_2X = '/src/assets/images/hero_tagaddod_modern_2x.webp';
+const HERO_TAGADDOD_IMG_3X = '/src/assets/images/hero_tagaddod_modern_3x.webp';
 
 const TILE_IMAGES = {
   analysis: '/assets/tiles/tile_oil_analysis.jpg',
@@ -53,6 +56,15 @@ export function HomeLauncherView({
   onOpenLogin,
 }: HomeLauncherViewProps) {
   const [heroError, setHeroError] = useState(false);
+  const [heroLoaded, setHeroLoaded] = useState(false);
+  const heroImgRef = useRef<HTMLImageElement | null>(null);
+
+  // A cached photo can finish before React attaches onLoad, so check once on mount too.
+  useEffect(() => {
+    if (heroImgRef.current?.complete) {
+      setHeroLoaded(true);
+    }
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -60,15 +72,31 @@ export function HomeLauncherView({
       <section className="relative rounded-[28px] overflow-hidden bg-gradient-to-bl from-[#162146] via-[#3A112D] to-[#6b102e] text-white shadow-lg">
         {!heroError && (
           <div className="relative md:absolute md:inset-y-0 md:end-0 md:w-[60%] h-52 sm:h-60 md:h-full overflow-hidden pointer-events-none select-none">
+            {!heroLoaded && (
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-br from-[#EDE6DC] via-[#F6F1EA] to-[#E2D8CB] dark:from-[#241F23] dark:via-[#2F282C] dark:to-[#1D191C]"
+              />
+            )}
             <img
-              src={HERO_TAGADDOD_IMG}
+              ref={heroImgRef}
+              src={HERO_TAGADDOD_IMG_3X}
+              srcSet={`${HERO_TAGADDOD_IMG_2X} 2x, ${HERO_TAGADDOD_IMG_3X} 3x`}
               alt="TAGADDOD Fleet"
               referrerPolicy="no-referrer"
+              decoding="async"
+              onLoad={() => setHeroLoaded(true)}
               onError={() => setHeroError(true)}
-              className="w-full h-full object-cover object-center opacity-100"
+              className={`w-full h-full object-cover object-center transition-opacity duration-300 ${
+                heroLoaded ? 'opacity-100' : 'opacity-0'
+              }`}
             />
-            <div className="hidden md:block absolute inset-y-0 start-0 w-2/5 bg-gradient-to-r from-transparent to-[#3A112D]/95" />
-            <div className="md:hidden absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#3A112D]/85 to-transparent" />
+            {heroLoaded && (
+              <>
+                <div className="hidden md:block absolute inset-y-0 start-0 w-1/2 bg-gradient-to-r from-transparent via-[#3A112D]/55 to-[#3A112D]" />
+                <div className="md:hidden absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#3A112D] via-[#3A112D]/80 to-transparent" />
+              </>
+            )}
           </div>
         )}
 

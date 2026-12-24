@@ -68,6 +68,7 @@ import {
   handleFormFocusCapture,
 } from './FormAssist';
 import {ShareAppModal} from './ShareAppModal';
+import {FieldError, invalidFieldClass, scrollToField} from './FieldMessage';
 
 interface DailyClosingViewProps {
   user: Account | null;
@@ -90,6 +91,17 @@ interface DailyClosingViewProps {
 const CLOSING_BANNER_IMG =
   '/src/assets/images/telecom_closing_card_1796847735212.jpg';
 const SAVED_TRUCKS_KEY = 'tagaddod_saved_truck_owners_v1';
+
+// Order the messages are checked in, and where each one lives on screen.
+const FIELD_ORDER = ['date', 'quantity', 'clientName', 'truckOwner', 'orderedQuantity', 'invoicePhotos'];
+const FIELD_IDS: Record<string, string> = {
+  date: 'closingDateInput',
+  quantity: 'closingQtyInput',
+  clientName: 'closingClientInput',
+  truckOwner: 'dailyClosingTruckOwner',
+  orderedQuantity: 'dailyClosingOrderedQty',
+  invoicePhotos: 'closingInvoicePhoto',
+};
 
 interface ClosingDraftState {
   date: string;
@@ -309,6 +321,10 @@ export function DailyClosingView({
   const [truckOwner, setTruckOwner] = useState(initialDraft.truckOwner);
   const [savedTruckOwners, setSavedTruckOwners] = useState<string[]>(loadSavedTruckOwners);
   const [invoicePhotos, setInvoicePhotos] = useState<ProofPhotoItem[]>(initialDraft.invoicePhotos);
+  // One message per field, shown under the field after a blocked save.
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const clearError = (key: string) =>
+    setErrors((prev) => (prev[key] ? {...prev, [key]: ''} : prev));
   const [analysisId, setAnalysisId] = useState<string | null>(initialDraft.analysisId);
   const [factoryAnalysis, setFactoryAnalysis] = useState(initialDraft.factoryAnalysis);
   const [analyses, setAnalyses] = useState<AnalysisRecord[]>(loadAnalyses);
@@ -728,6 +744,7 @@ export function DailyClosingView({
     }
     if (added.length > 0) {
       setInvoicePhotos((prev) => [...prev, ...added]);
+      clearError('invoicePhotos');
     }
   };
 
@@ -736,38 +753,24 @@ export function DailyClosingView({
   };
 
   const validateCurrentForm = (): boolean => {
-    if (!date) {
-      onToast('اختر التاريخ أولاً.', 'warning');
-      return false;
-    }
-    if (!clientName.trim()) {
-      onToast('اكتب اسم العميل أولاً.', 'warning');
-      return false;
-    }
+    const next: Record<string, string> = {};
+    if (!date) next.date = 'اختر تاريخ التقفيل.';
+    if (!clientName.trim()) next.clientName = 'اكتب اسم العميل.';
     const receivedNum = Number(quantity);
-    if (!quantity.trim() || !Number.isFinite(receivedNum) || receivedNum <= 0) {
-      onToast('أدخل الكمية المستلمة كرقم أكبر من صفر (يقبل الكسور مثل 735.30).', 'warning');
-      return false;
-    }
-    if (!truckOwner.trim()) {
-      onToast('اكتب اسم صاحب العربية (عربية مين).', 'warning');
-      return false;
-    }
+    if (!quantity.trim()) next.quantity = 'أدخل الكمية المستلمة.';
+    else if (!Number.isFinite(receivedNum) || receivedNum <= 0)
+      next.quantity = 'الكمية المستلمة يجب أن تكون رقماً أكبر من صفر (يقبل الكسور مثل 735.30).';
+    if (!truckOwner.trim()) next.truckOwner = 'اكتب اسم صاحب العربية (عربية مين).';
     const orderedNum = Number(orderedQuantity);
-    if (
-      !orderedQuantity.trim() ||
-      !Number.isFinite(orderedNum) ||
-      orderedNum <= 0
-    ) {
-      onToast(
-        'أدخل الكمية المطلوبة في الأوردر كرقم أكبر من صفر (حقل إجباري للمشرف).',
-        'warning',
-        4500
-      );
-      return false;
-    }
-    if (invoicePhotos.length === 0) {
-      onToast('يجب رفع صورة واحدة على الأقل للفاتورة قبل الحفظ والمشاركة.', 'warning', 4500);
+    if (!orderedQuantity.trim()) next.orderedQuantity = 'أدخل الكمية المطلوبة في الأوردر.';
+    else if (!Number.isFinite(orderedNum) || orderedNum <= 0)
+      next.orderedQuantity = 'الكمية المطلوبة يجب أن تكون رقماً أكبر من صفر.';
+    if (invoicePhotos.length === 0) next.invoicePhotos = 'أضف صورة واحدة على الأقل للفاتورة.';
+
+    setErrors(next);
+    const firstKey = FIELD_ORDER.find((key) => next[key]);
+    if (firstKey) {
+      scrollToField(FIELD_IDS[firstKey]);
       return false;
     }
     return true;
@@ -982,7 +985,9 @@ export function DailyClosingView({
   // Pressing «حفظ ومشاركة» asks how the image should carry the analysis.
   const handleShareAndAutoSave = (e: React.FormEvent) => {
     e.preventDefault();
-    // Straight into the choice: no validation gate, no scroll, no red marker.
+    // Nothing opens until every required field is there: the messages under the
+    // fields say what is still missing, and the first one is scrolled into view.
+    if (!validateCurrentForm()) return;
     setPendingChoiceId(null);
     setAnalysisChoiceStep('choice');
     setAnalysisChoiceOpen(true);
@@ -1002,7 +1007,7 @@ export function DailyClosingView({
               className="w-full h-full object-cover"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#1E0810] via-[#1E0810]/65 to-transparent flex items-end p-5 sm:p-6">
+          <div className="absolute inset-0 bg-gradient-to-t from-[#12060B]/96 via-[#1E0810]/82 to-[#1E0810]/35 flex items-end p-5 sm:p-6">
             <div className="flex items-center gap-3 text-white">
               <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#6b102e] to-[#9b1640] border border-amber-300/40 flex items-center justify-center text-amber-300 shrink-0 shadow-md">
                 <DailyClosingIcon className="w-6 h-6" />
@@ -1040,10 +1045,14 @@ export function DailyClosingView({
                 id="closingDateInput"
                 required
                 value={date}
-                onChange={setDate}
+                onChange={(next) => {
+                  setDate(next);
+                  clearError('date');
+                }}
                 ariaLabel="تاريخ تقفيل اليوم"
-                className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus-within:border-[#6b102e]"
+                className={`w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus-within:border-[#6b102e]${invalidFieldClass(Boolean(errors.date))}`}
               />
+              <FieldError message={errors.date} />
             </div>
 
             {/* 2. الكمية المستلمة */}
@@ -1064,10 +1073,14 @@ export function DailyClosingView({
                 inputMode="decimal"
                 dir="ltr"
                 value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
+                onChange={(e) => {
+                  setQuantity(e.target.value);
+                  clearError('quantity');
+                }}
                 placeholder="مثال: 735.30"
-                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className={`w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]${invalidFieldClass(Boolean(errors.quantity))}`}
               />
+              <FieldError message={errors.quantity} />
             </div>
 
             {/* 3. اسم العميل */}
@@ -1085,14 +1098,18 @@ export function DailyClosingView({
                 required
                 fieldKey="closing:client"
                 value={clientName}
-                onChangeValue={setClientName}
+                onChangeValue={(val) => {
+                  setClientName(val);
+                  clearError('clientName');
+                }}
                 suggestions={clientSuggestions}
                 suggestionLabel="اختر العميل"
                 maxInlineChips={4}
                 compactChips
                 placeholder="اسم العميل"
-                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className={`w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]${invalidFieldClass(Boolean(errors.clientName))}`}
               />
+              <FieldError message={errors.clientName} />
             </div>
 
             {/* 4. عربية مين */}
@@ -1110,7 +1127,10 @@ export function DailyClosingView({
                 required
                 fieldKey="closing:truck"
                 value={truckOwner}
-                onChangeValue={setTruckOwner}
+                onChangeValue={(val) => {
+                  setTruckOwner(val);
+                  clearError('truckOwner');
+                }}
                 suggestions={truckSuggestions}
                 suggestionLabel="اختر العربية"
                 inlineDisplay="always"
@@ -1132,8 +1152,9 @@ export function DailyClosingView({
                     ? 'اكتب أو اختر العربية'
                     : 'مثال: فنطاس محمود'
                 }
-                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className={`w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]${invalidFieldClass(Boolean(errors.truckOwner))}`}
               />
+              <FieldError message={errors.truckOwner} />
             </div>
 
             {/* 5. الكمية المطلوبة في الأوردر */}
@@ -1160,10 +1181,14 @@ export function DailyClosingView({
                 inputMode="decimal"
                 dir="ltr"
                 value={orderedQuantity}
-                onChange={(e) => setOrderedQuantity(e.target.value)}
+                onChange={(e) => {
+                  setOrderedQuantity(e.target.value);
+                  clearError('orderedQuantity');
+                }}
                 placeholder="مثال: 7000"
-                className="w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]"
+                className={`w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]${invalidFieldClass(Boolean(errors.orderedQuantity))}`}
               />
+              <FieldError message={errors.orderedQuantity} />
             </div>
 
             {/* 6. صورة الفاتورة (زر واحد مدمج) */}
@@ -1178,15 +1203,18 @@ export function DailyClosingView({
                 </span>
               </div>
 
-              <CompactPhotoPicker
-                label="صورة الفاتورة *"
-                photos={invoicePhotos}
-                onFilesSelected={handleFilesAppend}
-                onRemovePhoto={removePhoto}
-                onPreviewPhoto={(url) => openLightbox({src: url, title: 'صورة الفاتورة'})}
-                accent="burgundy"
-                compact
-              />
+              <div id="closingInvoicePhoto" className={errors.invoicePhotos ? 'rounded-xl ring-2 ring-red-500 dark:ring-red-400' : ''}>
+                <CompactPhotoPicker
+                  label="صورة الفاتورة *"
+                  photos={invoicePhotos}
+                  onFilesSelected={handleFilesAppend}
+                  onRemovePhoto={removePhoto}
+                  onPreviewPhoto={(url) => openLightbox({src: url, title: 'صورة الفاتورة'})}
+                  accent="burgundy"
+                  compact
+                />
+              </div>
+              <FieldError message={errors.invoicePhotos} />
             </div>
           </div>
 

@@ -30,6 +30,7 @@ import {
   handleFormEnterAsNext,
   handleFormFocusCapture,
 } from './FormAssist';
+import {FieldError, invalidFieldClass, scrollToField} from './FieldMessage';
 
 interface TripFormViewProps {
   user: Account;
@@ -468,6 +469,9 @@ export function ExtraDayFormView({
     }
   }, [date, repPhone, reason]);
 
+  // One message per field, shown under the field after a blocked save.
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
   const reps = isAdmin ? accounts : [user];
   const targetPhone = isAdmin ? repPhone || user.phone : user.phone;
   const normalizedTargetPhone = normalizePhone(targetPhone);
@@ -503,8 +507,16 @@ export function ExtraDayFormView({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!date || !reason.trim()) {
-      onToast('أدخل تاريخ اليوم وسبب التكليف.', 'warning');
+    const next: Record<string, string> = {};
+    if (!date) next.date = 'اختر تاريخ اليوم الإضافي.';
+    if (!reason.trim()) next.reason = 'اكتب سبب التكليف.';
+    setErrors(next);
+    if (next.date) {
+      scrollToField('extraDateInput');
+      return;
+    }
+    if (next.reason) {
+      scrollToField('extraReasonInput');
       return;
     }
     if (hasDuplicateExtraForDate) {
@@ -575,6 +587,7 @@ export function ExtraDayFormView({
       </div>
 
       <form
+        noValidate
         onSubmit={handleSubmit}
         onKeyDown={handleFormEnterAsNext}
         onFocusCapture={handleFormFocusCapture}
@@ -593,10 +606,14 @@ export function ExtraDayFormView({
               id="extraDateInput"
               required
               value={date}
-              onChange={setDate}
+              onChange={(next) => {
+                setDate(next);
+                setErrors((prev) => (prev.date ? {...prev, date: ''} : prev));
+              }}
               ariaLabel="تاريخ اليوم الإضافي"
-              className="w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+              className={`w-full min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl${invalidFieldClass(Boolean(errors.date))}`}
             />
+            <FieldError message={errors.date} />
             {hasDuplicateExtraForDate && (
               <p className="p-2 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-xs font-extrabold text-red-700 dark:text-red-300 flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -654,10 +671,14 @@ export function ExtraDayFormView({
             type="text"
             required
             value={reason}
-            onChange={(e) => setReason(e.target.value)}
+            onChange={(e) => {
+              setReason(e.target.value);
+              setErrors((prev) => (prev.reason ? {...prev, reason: ''} : prev));
+            }}
             placeholder="مثال: اسم العميل أو المكان الذي تم التحرك إليه"
-            className="w-full px-4 py-3 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-600"
+            className={`w-full px-4 py-3 min-h-[48px] text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border-2 border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-amber-600${invalidFieldClass(Boolean(errors.reason))}`}
           />
+          <FieldError message={errors.reason} />
         </div>
 
         <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#16141A] border-2 border-violet-600 dark:border-violet-400 space-y-2 shadow-xs">
