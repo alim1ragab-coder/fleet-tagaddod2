@@ -14,6 +14,7 @@ const CONFIG = {
   TRIPS_SHEET: 'Trips',
   EXTRA_DAYS_SHEET: 'ExtraDays',
   CLOSE_DAYS_SHEET: 'DayClosings',
+  ANALYSES_SHEET: 'Analyses',
   SETTLEMENTS_SHEET: 'Settlements',
   CLIENT_LOCATIONS_SHEET: 'ClientLocations',
   DISPATCHES_SHEET: 'Dispatches',
@@ -24,6 +25,7 @@ const ACCOUNT_HEADERS = ['id','name','phone','role','passwordSalt','passwordHash
 const TRIP_HEADERS = ['id','ownerPhone','repName','timestamp','date','place','client','allowance','createdAt','status','reviewedBy','reviewedAt'];
 const EXTRA_HEADERS = ['id','ownerPhone','repName','timestamp','date','reason','proofUrl','createdAt','status','reviewedBy','reviewedAt'];
 const CLOSE_DAY_HEADERS = ['id','ownerPhone','repName','timestamp','date','client','receivedQty','orderQty','vehicle','createdAt','invoiceImagesJson'];
+const ANALYSIS_HEADERS = ['id','ownerPhone','repName','date','clientName','vehicleType','emptyWeight','beforeBoil','afterBoil','sedimentWeight','waterPct','sedimentPct','acidPct','deductionPerTon','createdAt','sharedAt','updatedAt'];
 const SETTLEMENT_HEADERS = ['id','ownerPhone','repName','date','receivedToday','priorBalance','totalCash','expensesJson','spent','remaining','createdAt','isCustody'];
 const LOCATION_HEADERS = ['id','clientName','place','mapsUrl','lat','lng','notes','createdByPhone','createdByName','createdAt'];
 const DISPATCH_HEADERS = ['id','vehicleType','vehicleNumber','routeFrom','routeTo','driverName','driverPhone','hasRep','repName','repPhone','message','createdByPhone','createdByName','createdAt'];
@@ -118,6 +120,21 @@ function handleAction_(request) {
     if (from) extra = extra.filter(t => t.date >= from);
     if (to) extra = extra.filter(t => t.date <= to);
     return {ok:true,extraDays:extra};
+  }
+  if (action === 'list_analyses') {
+    requireAdmin_(admin);
+    const phone = normalizePhone_(payload.phone || '');
+    const from = String(payload.from || '');
+    const to = String(payload.to || '');
+    let analyses = getAnalyses_();
+    if (phone) analyses = analyses.filter(item => normalizePhone_(item.ownerPhone) === phone);
+    if (from) analyses = analyses.filter(item => item.date >= from);
+    if (to) analyses = analyses.filter(item => item.date <= to);
+    analyses = analyses.slice().sort((a,b) =>
+      String(b.createdAt || '').localeCompare(String(a.createdAt || '')) ||
+      String(b.date || '').localeCompare(String(a.date || ''))
+    );
+    return {ok:true,analyses:analyses.slice(0,3000)};
   }
   if (action === 'review_extra_day') {
     requireAdmin_(admin);
@@ -377,6 +394,61 @@ function handleAction_(request) {
       sh.appendRow(shHeaders.map(key => record[key] === undefined ? '' : record[key]));
       invalidateCache_('closeDays');
       return {ok:true,closeDayId:record.id};
+    }
+    case 'save_analysis': {
+      // The analysis lives on the rep's phone; this row is what makes it visible to
+      // the supervisor. The id is the phone-side id, so a re-save updates the row
+      // instead of adding a second copy of the same analysis.
+      const owner = admin && payload.repPhone ? findAccountByPhone_(payload.repPhone) : actor;
+      if (!owner) throw new Error('المندوب المحدد غير موجود.');
+      const date = String(payload.date || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('تاريخ التحليل غير صحيح.');
+      const clientName = String(payload.clientName || '').trim().slice(0,150);
+      if (!clientName) throw new Error('اسم العميل مطلوب في التحليل.');
+      const vehicleType = String(payload.vehicleType || '').trim().slice(0,100);
+      const number = function(key) {
+        const value = Number(payload[key]);
+        if (!Number.isFinite(value) || value < 0 || value > 1000000) {
+          throw new Error('أرقام التحليل غير صحيحة: ' + key);
+        }
+        return Math.round((value + Number.EPSILON) * 10000) / 10000;
+      };
+      const id = safeId_(payload.id || ('analysis_' + Utilities.getUuid()));
+      if (!id) throw new Error('معرف التحليل غير صحيح.');
+      const sharedRaw = payload.sharedAt === null || payload.sharedAt === undefined ? '' : String(payload.sharedAt).trim();
+      const record = {
+        id,
+        ownerPhone:owner.phone,
+        repName:owner.name,
+        date,
+        clientName,
+        vehicleType,
+        emptyWeight:number('emptyWeight'),
+        beforeBoil:number('beforeBoil'),
+        afterBoil:number('afterBoil'),
+        sedimentWeight:number('sedimentWeight'),
+        waterPct:number('waterPct'),
+        sedimentPct:number('sedimentPct'),
+        acidPct:number('acidPct'),
+        deductionPerTon:number('deductionPerTon'),
+        createdAt:String(payload.createdAt || new Date().toISOString()).slice(0,40),
+        sharedAt:sharedRaw.slice(0,40),
+        updatedAt:new Date().toISOString()
+      };
+      const sh = getSheet_(CONFIG.ANALYSES_SHEET,ANALYSIS_HEADERS);
+      const shHeaders = sh.getRange(1,1,1,Math.max(sh.getLastColumn(),1)).getValues()[0].map(value => String(value || '').trim());
+      const idColumn = shHeaders.indexOf('id');
+      if (idColumn < 0) throw new Error('رأس جدول التحاليل غير صحيح.');
+      const rowValues = shHeaders.map(key => record[key] === undefined ? '' : record[key]);
+      const rows = sh.getLastRow() > 1 ? sh.getDataRange().getValues() : [];
+      let targetRow = -1;
+      for (let i = rows.length - 1; i >= 1; i--) {
+        if (String(rows[i][idColumn]) === id) { targetRow = i + 1; break; }
+      }
+      if (targetRow > 0) sh.getRange(targetRow,1,1,rowValues.length).setValues([rowValues]);
+      else sh.appendRow(rowValues);
+      invalidateCache_('analyses');
+      return {ok:true,analysisId:id,updated:targetRow > 0};
     }
     case 'add_settlement': {
       const owner = admin ? findAccountByPhone_(payload.repPhone) : actor;
@@ -684,7 +756,7 @@ function getState_(phone,payload) {
 
 function ensureSheets_() {
   const scriptCache = CacheService.getScriptCache();
-  if (scriptCache.get('sheets_ready_v6') === '1') return;
+  if (scriptCache.get('sheets_ready_v7') === '1') return;
 
   const ss = getSpreadsheet_();
   const accounts = getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS);
@@ -696,9 +768,10 @@ function ensureSheets_() {
   ensureSettlementCategoryHeader_(settlements);
   const locations = getSheet_(CONFIG.CLIENT_LOCATIONS_SHEET,LOCATION_HEADERS);
   const dispatches = getSheet_(CONFIG.DISPATCHES_SHEET,DISPATCH_HEADERS);
+  const analyses = getSheet_(CONFIG.ANALYSES_SHEET,ANALYSIS_HEADERS);
   const settings = getSheet_(CONFIG.SETTINGS_SHEET,SETTING_HEADERS);
 
-  [accounts, trips, extraDays, closeDays, settlements, locations, dispatches, settings].forEach(sh => sh.setRightToLeft(true));
+  [accounts, trips, extraDays, closeDays, settlements, locations, dispatches, analyses, settings].forEach(sh => sh.setRightToLeft(true));
   accounts.getRange('C:C').setNumberFormat('@');
   trips.getRange('B:B').setNumberFormat('@');
   extraDays.getRange('B:B').setNumberFormat('@');
@@ -708,6 +781,7 @@ function ensureSheets_() {
   dispatches.getRange('G:G').setNumberFormat('@');
   dispatches.getRange('J:J').setNumberFormat('@');
   dispatches.getRange('L:L').setNumberFormat('@');
+  analyses.getRange('B:B').setNumberFormat('@');
 
   ensureReviewColumns_(trips,TRIP_HEADERS);
   ensureReviewColumns_(extraDays,EXTRA_HEADERS);
@@ -726,7 +800,7 @@ function ensureSheets_() {
     invalidateCache_('settings');
   }
   migrateJourneysSheet_(ss,trips);
-  scriptCache.put('sheets_ready_v6', '1', 21600);
+  scriptCache.put('sheets_ready_v7', '1', 21600);
 }
 
 function ensureCloseDayInvoiceHeader_(sheet) {
@@ -1018,6 +1092,40 @@ function getCloseDays_() {
     };
   });
   return REQ_CACHE_.closeDays;
+}
+
+function getAnalyses_() {
+  if (REQ_CACHE_.analyses) return REQ_CACHE_.analyses;
+  const sh = getSheet_(CONFIG.ANALYSES_SHEET,ANALYSIS_HEADERS);
+  const values = sh.getLastRow() > 0 ? sh.getDataRange().getValues() : [];
+  if (values.length < 2) { REQ_CACHE_.analyses = []; return REQ_CACHE_.analyses; }
+  const headers = values[0].map(value => String(value || '').trim());
+  const col = name => headers.indexOf(name);
+  const idCol = col('id');
+  if (idCol < 0) { REQ_CACHE_.analyses = []; return REQ_CACHE_.analyses; }
+  REQ_CACHE_.analyses = values.slice(1).filter(row => row[idCol]).map(row => {
+    const read = name => { const idx = col(name); return idx >= 0 ? row[idx] : ''; };
+    return {
+      id:String(read('id')),
+      ownerPhone:normalizePhone_(read('ownerPhone')),
+      repName:String(read('repName') || ''),
+      date:formatDate_(read('date')),
+      clientName:String(read('clientName') || ''),
+      vehicleType:String(read('vehicleType') || ''),
+      emptyWeight:Number(read('emptyWeight')) || 0,
+      beforeBoil:Number(read('beforeBoil')) || 0,
+      afterBoil:Number(read('afterBoil')) || 0,
+      sedimentWeight:Number(read('sedimentWeight')) || 0,
+      waterPct:Number(read('waterPct')) || 0,
+      sedimentPct:Number(read('sedimentPct')) || 0,
+      acidPct:Number(read('acidPct')) || 0,
+      deductionPerTon:Number(read('deductionPerTon')) || 0,
+      createdAt:String(read('createdAt') || ''),
+      sharedAt:String(read('sharedAt') || ''),
+      updatedAt:String(read('updatedAt') || '')
+    };
+  });
+  return REQ_CACHE_.analyses;
 }
 
 function normalizeDispatchPart_(value) {
