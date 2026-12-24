@@ -409,6 +409,27 @@ export function rankFieldSuggestions(
   return ranked;
 }
 
+/**
+ * Normalized terms dismissed from ONE field's suggestion list, live-updated.
+ * Dismissal lives in this device's localStorage bucket only: it never touches the
+ * records it came from, any other field, or the shared client-locations sheet.
+ */
+export function useDismissedSuggestionNorms(fieldKey: string | undefined): Set<string> {
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    if (!fieldKey) return;
+    return subscribeSuggestionStore(() => setRevision((r) => r + 1));
+  }, [fieldKey]);
+
+  return useMemo(() => {
+    void revision;
+    if (!fieldKey) return new Set<string>();
+    const bucket = readStore()[fieldKey];
+    return new Set(Object.keys(bucket?.dismissed || {}));
+  }, [fieldKey, revision]);
+}
+
 export function useRankedSuggestions(
   fieldKey: string | undefined,
   candidates: string[]
