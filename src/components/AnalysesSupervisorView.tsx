@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {Loader2, RefreshCw, Users} from 'lucide-react';
 import {Account} from '../types';
-import {apiPost, formatMoney, normalizePhone} from '../utils/sheetsApi';
+import {apiPost, normalizePhone} from '../utils/sheetsApi';
 import {SCREEN_BANNERS, ScreenBanner} from './ScreenBanner';
 
 /**
@@ -282,7 +282,7 @@ export function AnalysesSupervisorView({
                     </span>
                   </span>
                   <span className="shrink-0 font-extrabold text-[#6b102e] dark:text-amber-300">
-                    خصم {formatMoney(row.deductionPerTon)} / طن
+                    الخصم {row.deductionPerTon.toFixed(2)} كجم/طن
                   </span>
                 </div>
                 {!selectedPhone && (
