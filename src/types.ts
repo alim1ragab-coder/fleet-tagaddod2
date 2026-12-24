@@ -18,6 +18,7 @@ export type TabId =
   | 'recordsTab'
   | 'settlementTab'
   | 'dispatchTab'
+  | 'analysesTab'
   | 'adminTab';
 
 export type RecordsSubView = 'home' | 'trips' | 'extra';
@@ -219,6 +220,12 @@ export interface AnalysisRecord {
   acidPct: number;
   deductionPerTon: number;
   createdAt: string;
+  /**
+   * When the rep shared this analysis's image.
+   * A string means shared, null means saved but never shared, and a record with
+   * no value at all was stored before this field existed, so it cannot be classified.
+   */
+  sharedAt?: string | null;
 }
 
 export interface DailyClosingRecord {

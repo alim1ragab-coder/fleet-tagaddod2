@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import {AdminPinProvider} from './components/AdminPinGate';
 import {AdminView} from './components/AdminView';
+import {AnalysesSupervisorView} from './components/AnalysesSupervisorView';
 import {SCREEN_BANNERS, ScreenBanner} from './components/ScreenBanner';
 import {AnalysisView} from './components/AnalysisView';
 import {
@@ -103,8 +104,11 @@ import {
   pruneLocationTermsFromOtherFields,
   resetLegacyAnalysisClientBucket,
 } from './utils/suggestionStore';
+import {loadAnalyses} from './utils/analysisStore';
+import {flushPendingAnalyses} from './utils/analysisSync';
 import {
   APP_CONFIG,
+  PRIMARY_ADMIN_PHONE,
   apiGet,
   apiPost,
   compareAppVersions,
@@ -679,6 +683,9 @@ function AppContent() {
 
   const sessionToken = () => localStorage.getItem(APP_CONFIG.sessionKey) || '';
   const isAdmin = state.user?.role === 'admin';
+  // The analyses screen is for the supervisor account only.
+  const isSupervisor =
+    isAdmin && normalizePhone(state.user?.phone) === PRIMARY_ADMIN_PHONE;
 
   const queueServerMutation = useCallback(<T,>(action: () => Promise<T>): Promise<T> => {
     const next = mutationChainRef.current.then(action, action);
@@ -1472,6 +1479,13 @@ function AppContent() {
     }
   }, [state.user?.phone]);
 
+  // An analysis that could not reach the sheet while the phone was offline is
+  // retried here, so the supervisor screen does not quietly miss it.
+  useEffect(() => {
+    if (!state.user?.phone || !online) return;
+    void flushPendingAnalyses(loadAnalyses());
+  }, [state.user?.phone, online]);
+
   // Silently fetch full list_trips once per account/session so trip suggestions contain ALL trips (and ONLY trips)
   useEffect(() => {
     const phone = normalizePhone(state.user?.phone);
@@ -2064,6 +2078,7 @@ function AppContent() {
       'settlementTab',
       'dispatchTab',
       'adminTab',
+      'analysesTab',
     ].includes(tab);
 
     let activeUser = stateRef.current.user;
@@ -2686,6 +2701,15 @@ function AppContent() {
       icon: <DispatchSendIcon className="w-4 h-4" />,
       adminOnly: true,
     },
+    ...(isSupervisor
+      ? ([
+          {
+            id: 'analysesTab' as TabId,
+            label: 'تحليلات المناديب',
+            icon: <OilBeakerIcon className="w-4 h-4" />,
+          },
+        ] as {id: TabId; label: string; icon: React.ReactNode}[])
+      : []),
     {
       id: 'adminTab',
       label: 'إدارة النظام',
@@ -3301,6 +3325,7 @@ function AppContent() {
                 <HomeLauncherView
                   user={state.user}
                   isAdmin={isAdmin}
+                  isSupervisor={isSupervisor}
                   pendingExtraCount={state.pendingExtraCount}
                   todayTripsCount={todayTripsCount}
                   todayClosingsCount={todayClosingsCount}
@@ -3745,6 +3770,15 @@ function AppContent() {
                       enqueueMutation('delete_dispatch_vehicle', {vehicleNumber});
                     }
                   }}
+                  onToast={showToast}
+                />
+              )}
+
+              {activeTab === 'analysesTab' && state.user && isSupervisor && (
+                <AnalysesSupervisorView
+                  accounts={state.accounts}
+                  online={online}
+                  sessionToken={sessionToken}
                   onToast={showToast}
                 />
               )}
