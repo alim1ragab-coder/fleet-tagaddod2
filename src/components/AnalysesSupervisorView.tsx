@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Loader2, RefreshCw, Users} from 'lucide-react';
 import {Account} from '../types';
 import {apiPost, normalizePhone} from '../utils/sheetsApi';
@@ -8,6 +8,10 @@ import {SCREEN_BANNERS, ScreenBanner} from './ScreenBanner';
  * Supervisor screen: every rep's analyses, including the ones they calculated and
  * never shared. The rows come from the Analyses sheet (action `list_analyses`),
  * because an analysis is otherwise stored on the rep's own phone.
+ *
+ * One request loads the whole period for every rep at once (the action returns all
+ * reps when no phone is sent). Picking a rep only filters the rows already in
+ * memory, so switching names never hits the sheet again.
  */
 
 interface SheetAnalysisRow {
@@ -76,16 +80,19 @@ export function AnalysesSupervisorView({
 
   const [selectedPhone, setSelectedPhone] = useState<string>('');
   const [periodDays, setPeriodDays] = useState<number>(4);
-  const [rows, setRows] = useState<SheetAnalysisRow[]>([]);
+  const [allRows, setAllRows] = useState<SheetAnalysisRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [lastLoadedAt, setLastLoadedAt] = useState('');
 
+  // The screen keeps the token getter in a ref so a re-render of the app shell
+  // cannot turn into a second fetch of the same period.
+  const tokenRef = useRef(sessionToken);
   useEffect(() => {
-    if (!selectedPhone && reps.length > 0) {
-      setSelectedPhone(normalizePhone(reps[0].phone));
-    }
-  }, [reps, selectedPhone]);
+    tokenRef.current = sessionToken;
+  }, [sessionToken]);
+  const inFlightRef = useRef(false);
+  const userPickedRef = useRef(false);
 
   const range = useMemo(() => {
     const to = new Date();
@@ -99,35 +106,78 @@ export function AnalysesSupervisorView({
       setError('الإنترنت فاصل. شاشة تحليلات المناديب بتقرأ من Google Sheets.');
       return;
     }
-    const token = sessionToken();
+    const token = tokenRef.current();
     if (!token) {
       setError('سجل الدخول الأول عشان تشوف تحليلات المناديب.');
       return;
     }
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setLoading(true);
     setError('');
     try {
+      // No phone: the sheet returns every rep for the period in this one call.
       const res = await apiPost<{ok: boolean; analyses: SheetAnalysisRow[]}>(
         'list_analyses',
-        {phone: selectedPhone, from: range.from, to: range.to},
+        {from: range.from, to: range.to},
         token
       );
       const list = Array.isArray(res?.analyses) ? res.analyses : [];
-      setRows(list);
+      setAllRows(list);
       setLastLoadedAt(
         new Date().toLocaleTimeString('ar-EG', {hour: '2-digit', minute: '2-digit'})
       );
     } catch (err: any) {
-      setRows([]);
+      setAllRows([]);
       setError(err?.message || 'تعذر تحميل تحليلات المناديب.');
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
-  }, [online, range.from, range.to, selectedPhone, sessionToken]);
+  }, [online, range.from, range.to]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const countsByPhone = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of allRows) {
+      const phone = normalizePhone(row.ownerPhone);
+      if (!phone) continue;
+      counts.set(phone, (counts.get(phone) || 0) + 1);
+    }
+    return counts;
+  }, [allRows]);
+
+  const repPhones = useMemo(
+    () => reps.map((rep) => normalizePhone(rep.phone)),
+    [reps]
+  );
+
+  // Default pick: the first rep who has analyses in the period, otherwise the first
+  // rep. It only runs while the supervisor has not tapped a name himself, so a
+  // refresh or a period change never moves the screen away from his choice.
+  useEffect(() => {
+    if (userPickedRef.current) return;
+    if (reps.length === 0) {
+      if (selectedPhone) setSelectedPhone('');
+      return;
+    }
+    const known = repPhones.includes(selectedPhone);
+    if (known && (countsByPhone.get(selectedPhone) || 0) > 0) return;
+    const withData = repPhones.find((phone) => (countsByPhone.get(phone) || 0) > 0);
+    const next = withData || repPhones[0] || '';
+    if (next !== selectedPhone) setSelectedPhone(next);
+  }, [reps, repPhones, countsByPhone, selectedPhone]);
+
+  const rows = useMemo(
+    () =>
+      selectedPhone
+        ? allRows.filter((row) => normalizePhone(row.ownerPhone) === selectedPhone)
+        : allRows,
+    [allRows, selectedPhone]
+  );
 
   const sharedCount = rows.filter((row) => Boolean(String(row.sharedAt || '').trim())).length;
   const notSharedCount = rows.length - sharedCount;
@@ -138,24 +188,66 @@ export function AnalysesSupervisorView({
 
       <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/70 dark:border-[#DFC484]/50 rounded-3xl overflow-hidden shadow-md">
         <div className="p-3 space-y-3">
-          <label className="block">
+          <div>
             <span className="flex items-center gap-1.5 mb-1.5 text-[11px] font-extrabold text-[#4A433E] dark:text-[#D0C7BF]">
               <Users className="w-3.5 h-3.5" />
               المندوب
             </span>
-            <select
-              value={selectedPhone}
-              onChange={(e) => setSelectedPhone(e.target.value)}
-              className="w-full h-11 px-3 text-[13px] font-extrabold bg-white dark:bg-[#1C1A1B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e] text-[#1E1A18] dark:text-[#F5F2F0]"
+            <div
+              className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 [scrollbar-width:thin]"
+              role="tablist"
+              aria-label="المناديب"
             >
-              <option value="">كل المناديب</option>
-              {reps.map((rep) => (
-                <option key={rep.phone} value={normalizePhone(rep.phone)}>
-                  {rep.name} — {rep.phone}
-                </option>
-              ))}
-            </select>
-          </label>
+              {reps.map((rep) => {
+                const phone = normalizePhone(rep.phone);
+                const count = countsByPhone.get(phone) || 0;
+                const active = phone === selectedPhone;
+                const empty = count === 0;
+                return (
+                  <button
+                    key={rep.phone || rep.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => {
+                      userPickedRef.current = true;
+                      setSelectedPhone(phone);
+                    }}
+                    className={`shrink-0 min-w-[84px] max-w-[124px] rounded-xl border-2 px-2 py-1.5 text-center transition-colors ${
+                      active
+                        ? 'bg-[#6b102e] text-white border-[#6b102e]'
+                        : empty
+                          ? 'bg-[#FAF8F5] dark:bg-[#1A1618] text-[#8B8178] dark:text-[#7A7069] border-[#EFEAE3] dark:border-[#2C2428]'
+                          : 'bg-white dark:bg-[#1C1A1B] text-[#1E1A18] dark:text-[#F5F2F0] border-[#DDD4CA] dark:border-[#3A3035]'
+                    }`}
+                  >
+                    <span className="block truncate text-[11.5px] font-extrabold leading-tight">
+                      {rep.name || 'بدون اسم'}
+                    </span>
+                    <span
+                      className={`block truncate text-[9.5px] font-bold leading-tight ${
+                        active ? 'text-white/80' : 'opacity-80'
+                      }`}
+                      dir="ltr"
+                    >
+                      {phone}
+                    </span>
+                    <span
+                      className={`mt-0.5 inline-block rounded-md px-1 text-[9px] font-extrabold leading-tight ${
+                        active
+                          ? 'bg-white/20 text-white'
+                          : empty
+                            ? 'bg-transparent text-transparent'
+                            : 'bg-[#6b102e]/10 text-[#6b102e] dark:bg-[#DFC484]/20 dark:text-[#DFC484]'
+                      }`}
+                    >
+                      {count > 0 ? `${count} تحليل` : '—'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <div>
             <span className="block mb-1.5 text-[11px] font-extrabold text-[#4A433E] dark:text-[#D0C7BF]">
@@ -218,7 +310,7 @@ export function AnalysesSupervisorView({
         </div>
       )}
 
-      {loading && rows.length === 0 && !error && (
+      {loading && allRows.length === 0 && !error && (
         <div className="flex items-center justify-center gap-2 py-8 text-[12px] font-extrabold text-[#4A433E] dark:text-[#D0C7BF]">
           <Loader2 className="w-4 h-4 animate-spin" />
           جاري تحميل التحليلات...
