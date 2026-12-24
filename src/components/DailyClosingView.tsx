@@ -61,6 +61,7 @@ import {
 } from '../utils/canvasShare';
 import type {CropRect} from '../utils/canvasShare';
 import {DailyClosingIcon} from './FleetIcons';
+import {SCREEN_BANNERS, ScreenBanner} from './ScreenBanner';
 import {
   CompactPhotoPicker,
   SmartSuggestionInput,
@@ -88,8 +89,6 @@ interface DailyClosingViewProps {
   ) => void;
 }
 
-const CLOSING_BANNER_IMG =
-  '/src/assets/images/telecom_closing_card_1796847735212.webp';
 const SAVED_TRUCKS_KEY = 'tagaddod_saved_truck_owners_v1';
 
 // Order the messages are checked in, and where each one lives on screen.
@@ -387,7 +386,6 @@ export function DailyClosingView({
     }
   }, [date, clientName, quantity, orderedQuantity, truckOwner, invoicePhotos, analysisId, factoryAnalysis]);
   const [busy, setBusy] = useState(false);
-  const [bannerErr, setBannerErr] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<LightboxImageState | null>(null);
   const [lightboxImgError, setLightboxImgError] = useState(false);
   const [shareModalPayload, setShareModalPayload] =
@@ -995,35 +993,9 @@ export function DailyClosingView({
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/80 dark:border-[#881337] rounded-3xl overflow-hidden shadow-md">
-        {/* Visual Header Banner */}
-        <div className="relative h-32 sm:h-36 bg-[#241319] overflow-hidden">
-          {!bannerErr && (
-            <img
-              src={CLOSING_BANNER_IMG}
-              alt="تقفيل اليوم ومراجعة فاتورة الحمولة"
-              referrerPolicy="no-referrer"
-              onError={() => setBannerErr(true)}
-              className="w-full h-full object-cover"
-            />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#12060B]/96 via-[#1E0810]/82 to-[#1E0810]/35 flex items-end p-5 sm:p-6">
-            <div className="flex items-center gap-3 text-white">
-              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#6b102e] to-[#9b1640] border border-amber-300/40 flex items-center justify-center text-amber-300 shrink-0 shadow-md">
-                <DailyClosingIcon className="w-6 h-6" />
-              </div>
-              <div>
-                <h2 className="text-xl font-extrabold text-white">
-                  تقفيل اليوم
-                </h2>
-                <p className="text-xs text-white/85">
-                  سجل التاريخ واسم العميل والكمية المستلمة وعربية مين وصورة الفاتورة
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
+      <ScreenBanner spec={SCREEN_BANNERS.dailyClosing} />
 
+      <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/80 dark:border-[#881337] rounded-3xl overflow-hidden shadow-md">
         <form
           noValidate
           onSubmit={handleShareAndAutoSave}

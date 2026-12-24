@@ -44,6 +44,7 @@ import {MonthInputAR, formatMonthAR} from './MonthInputAR';
 import {SaveStatusBadge} from './SaveStatusBadge';
 import {ExtraShiftIcon, RouteAllowanceIcon} from './FleetIcons';
 import {handleFormFocusCapture} from './FormAssist';
+import {SCREEN_BANNERS, ScreenBanner} from './ScreenBanner';
 
 function normalizeSearchText(val: string): string {
   return String(val || '')
@@ -614,6 +615,7 @@ export function RecordsView({
 
   return (
     <div className="space-y-5">
+      <ScreenBanner spec={SCREEN_BANNERS.records} />
 
       {/* Subview 1: Records Launcher + Rep Monthly Summary & Charts */}
       {subView === 'home' && (
@@ -1257,6 +1259,7 @@ export function RecordsView({
                                 return;
                               }
                               setConfirmModal({
+                                requireAdminPin: true,
                                 title: 'تأكيد حذف الرحلة',
                                 message: `هتحذف رحلة ${formatDateDMY(trip.date)} للمندوب ${trip.repName}، والبدل هينقص ${Number(trip.allowance || 0).toFixed(2)} جنيه. متأكد؟`,
                                 confirmLabel: 'نعم، احذف الرحلة',
@@ -1362,6 +1365,7 @@ export function RecordsView({
                                       return;
                                     }
                                     setConfirmModal({
+                                      requireAdminPin: true,
                                       title: 'تأكيد حذف الرحلة',
                                       message: `هتحذف رحلة ${formatDateDMY(trip.date)} للمندوب ${trip.repName}، والبدل هينقص ${Number(trip.allowance || 0).toFixed(2)} جنيه. متأكد؟`,
                                       confirmLabel: 'نعم، احذف الرحلة',
@@ -1758,6 +1762,7 @@ export function RecordsView({
                                   return;
                                 }
                                 setConfirmModal({
+                                  requireAdminPin: true,
                                   title: 'تأكيد حذف اليوم الإضافي',
                                   message: `هتحذف اليوم الإضافي بتاريخ ${formatDateDMY(item.date)} للمندوب ${item.repName} نهائياً من Google Sheets. متأكد؟`,
                                   confirmLabel: 'نعم، احذف اليوم الإضافي',
@@ -1960,6 +1965,7 @@ export function RecordsView({
                                     return;
                                   }
                                   setConfirmModal({
+                                    requireAdminPin: true,
                                     title: 'تأكيد حذف اليوم الإضافي',
                                     message: `هتحذف اليوم الإضافي بتاريخ ${formatDateDMY(item.date)} للمندوب ${item.repName} نهائياً من Google Sheets. متأكد؟`,
                                     confirmLabel: 'نعم، احذف اليوم الإضافي',

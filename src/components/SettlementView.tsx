@@ -7,7 +7,7 @@ import {recordFieldSuggestion} from '../utils/suggestionStore';
 import {formatDateDMY} from '../utils/arabicNormalize';
 import {DateInputDMY} from './DateInputDMY';
 import {SaveStatusBadge} from './SaveStatusBadge';
-import {SettlementWalletIcon} from './FleetIcons';
+import {SCREEN_BANNERS, ScreenBanner} from './ScreenBanner';
 import {
   SmartSuggestionInput,
   handleFormEnterAsNext,
@@ -273,21 +273,9 @@ export function SettlementView({
 
   return (
     <div className="space-y-6">
-      <section className="bg-white dark:bg-[#161214] border-2 border-emerald-600/80 dark:border-emerald-400/70 rounded-3xl overflow-hidden shadow-md">
-        <div className="flex items-center gap-3 p-3 sm:p-5 border-b border-[#EFEAE3] dark:border-[#2C2428]">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border-2 border-emerald-300 dark:border-emerald-800 flex items-center justify-center text-emerald-700 dark:text-emerald-300">
-            <SettlementWalletIcon className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-              تسوية العهدة
-            </h2>
-            <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF]">
-              تُحفظ التسوية على الجهاز عند انقطاع الإنترنت، ثم تُزامَن مع Google Sheets تلقائياً
-            </p>
-          </div>
-        </div>
+      <ScreenBanner spec={SCREEN_BANNERS.settlement} />
 
+      <section className="bg-white dark:bg-[#161214] border-2 border-emerald-600/80 dark:border-emerald-400/70 rounded-3xl overflow-hidden shadow-md">
         <form
           onSubmit={handleSave}
           onKeyDown={handleFormEnterAsNext}

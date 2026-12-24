@@ -29,10 +29,10 @@ import {
   useDismissedSuggestionNorms,
 } from '../utils/suggestionStore';
 import {ConfirmModal, ConfirmModalConfig} from './ConfirmModal';
-import {DispatchSendIcon} from './FleetIcons';
 import {handleFormEnterAsNext, handleFormFocusCapture} from './FormAssist';
 import {ShareAppModal} from './ShareAppModal';
 import {SuggestionRow} from './SuggestionRow';
+import {SCREEN_BANNERS, ScreenBanner} from './ScreenBanner';
 
 const VEHICLES_STORAGE_KEY = 'tagaddod_dispatch_vehicles_v1';
 const DISMISSED_VEHICLES_KEY = 'tagaddod_dismissed_dispatch_vehicles_v1';
@@ -2034,6 +2034,7 @@ export function DispatchView({
     const driverLabel = target?.driverName || 'سائق غير محدد';
     const dateLabel = target?.createdAt ? formatDateDMY(target.createdAt) : '';
     setConfirmModal({
+      requireAdminPin: true,
       title: 'تأكيد حذف عملية تحرك سيارة',
       message: `هتحذف عملية تحرك العربية «${plateLabel}» (السائق: ${driverLabel})${
         dateLabel ? ` بتاريخ ${dateLabel}` : ''
@@ -2069,6 +2070,7 @@ export function DispatchView({
     const vehicleDesc = `${target?.vehicleType ? `${target.vehicleType} ` : ''}${plate}`;
     const driverDesc = target?.driverName ? ` (السائق: ${target.driverName})` : '';
     setConfirmModal({
+      requireAdminPin: true,
       title: 'تأكيد حذف عربية مسجلة',
       message: `هتحذف العربية «${vehicleDesc}»${driverDesc} من العربيات المسجلة للربط التلقائي. متأكد؟`,
       confirmLabel: 'تأكيد الحذف',
@@ -2333,23 +2335,11 @@ export function DispatchView({
 
   return (
     <div className="space-y-4">
+      <ScreenBanner spec={SCREEN_BANNERS.dispatch} />
+
       {/* Main Multi-Block Dispatch Container */}
       <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/80 dark:border-[#881337] rounded-3xl overflow-hidden shadow-md">
         <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 sm:p-4 border-b border-[#EFEAE3] dark:border-[#2C2428]">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-[#6b102e] text-amber-300 flex items-center justify-center shrink-0">
-              <DispatchSendIcon className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-base sm:text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                توجيه ومشاركة تحرك السيارات
-              </h1>
-              <p className="text-xs sm:text-xs text-[#4A433E] dark:text-[#D0C7BF]">
-                نظام البلوكات المتعددة — املأ كل عربية وشاركها بشكل مستقل
-              </p>
-            </div>
-          </div>
-
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
             <button
               type="button"

@@ -27,6 +27,7 @@ import {
   handleFormFocusCapture,
 } from './FormAssist';
 import {ShareAppModal} from './ShareAppModal';
+import {SCREEN_BANNERS, ScreenBanner} from './ScreenBanner';
 
 interface LocationsViewProps {
   user: Account;
@@ -218,6 +219,7 @@ export function LocationsView({
       lines.push(`و${duplicateGroups.length - 6} عميل كمان.`);
     }
     setConfirmModal({
+      requireAdminPin: true,
       title: 'تنظيف التكرار',
       message: `فيه ${duplicateGroups.length} عميل عندهم سجلات مكررة:\n\n${lines.join(
         '\n'
@@ -432,6 +434,8 @@ export function LocationsView({
 
   return (
     <div className="space-y-6">
+      <ScreenBanner spec={SCREEN_BANNERS.locations} />
+
       {/* Add Client Location Form */}
       <section className="bg-white dark:bg-[#161214] border-2 border-teal-600/80 dark:border-teal-400/70 rounded-3xl overflow-hidden shadow-md">
         <div className="flex items-center gap-3 p-3 sm:p-5 border-b border-[#EFEAE3] dark:border-[#2C2428]">
@@ -676,6 +680,7 @@ export function LocationsView({
                         type="button"
                         onClick={() => {
                           setConfirmModal({
+                            requireAdminPin: true,
                             title: 'تأكيد حذف موقع العميل',
                             message: `هتحذف موقع العميل «${loc.clientName}» (${loc.place || 'بدون منطقة'}) من الدليل ومن Google Sheets. متأكد؟`,
                             confirmLabel: 'نعم، احذف الموقع',
@@ -842,6 +847,7 @@ export function LocationsView({
                             type="button"
                             onClick={() => {
                               setConfirmModal({
+                                requireAdminPin: true,
                                 title: 'تأكيد حذف موقع العميل',
                                 message: `هتحذف موقع العميل «${loc.clientName}» (${loc.place || 'بدون منطقة'}) من الدليل ومن Google Sheets. متأكد؟`,
                                 confirmLabel: 'نعم، احذف الموقع',

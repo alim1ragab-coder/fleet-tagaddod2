@@ -31,6 +31,7 @@ import {
   handleFormFocusCapture,
 } from './FormAssist';
 import {FieldError, invalidFieldClass, scrollToField} from './FieldMessage';
+import {SCREEN_BANNERS, ScreenBanner} from './ScreenBanner';
 
 interface TripFormViewProps {
   user: Account;
@@ -234,21 +235,10 @@ export function TripFormView({
   };
 
   return (
-    <section className="max-w-3xl mx-auto bg-white dark:bg-[#161214] border-2 border-blue-600/80 dark:border-blue-400/70 rounded-3xl overflow-hidden shadow-md">
-      <div className="flex items-center gap-3 p-3 sm:p-5 border-b border-[#EFEAE3] dark:border-[#2C2428]">
-        <div className="w-11 h-11 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border-2 border-blue-300 dark:border-blue-800 flex items-center justify-center text-blue-700 dark:text-blue-300 shrink-0">
-          <RouteAllowanceIcon className="w-6 h-6" />
-        </div>
-        <div>
-          <h2 className="text-xl font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-            تسجيل بدل السفر
-          </h2>
-          <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] mt-0.5">
-            اضغط على الخانة لاختيار المنطقة أو العميل من الشريط العرضي أو اكتب مباشرة
-          </p>
-        </div>
-      </div>
+    <div className="max-w-3xl mx-auto space-y-4">
+      <ScreenBanner spec={SCREEN_BANNERS.trips} />
 
+      <section className="bg-white dark:bg-[#161214] border-2 border-blue-600/80 dark:border-blue-400/70 rounded-3xl overflow-hidden shadow-md">
       <form
         onSubmit={handleSubmit}
         onKeyDown={handleFormEnterAsNext}
@@ -407,7 +397,8 @@ export function TripFormView({
           </button>
         </div>
       </form>
-    </section>
+      </section>
+    </div>
   );
 }
 
@@ -571,21 +562,10 @@ export function ExtraDayFormView({
   };
 
   return (
-    <section className="max-w-3xl mx-auto bg-white dark:bg-[#161214] border-2 border-amber-500/80 dark:border-amber-400/70 rounded-3xl overflow-hidden shadow-md">
-      <div className="flex items-center gap-3 p-3 sm:p-5 border-b border-[#EFEAE3] dark:border-[#2C2428]">
-        <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-800 flex items-center justify-center text-amber-700 dark:text-amber-300 shrink-0">
-          <ExtraShiftIcon className="w-6 h-6" />
-        </div>
-        <div>
-          <h2 className="text-xl font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-            تسجيل يوم عمل إضافي
-          </h2>
-          <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF] mt-0.5">
-            تحديد التاريخ وسبب التكليف وإرفاق صورة الإثبات أو الفاتورة
-          </p>
-        </div>
-      </div>
+    <div className="max-w-3xl mx-auto space-y-4">
+      <ScreenBanner spec={SCREEN_BANNERS.extraDay} />
 
+      <section className="bg-white dark:bg-[#161214] border-2 border-amber-500/80 dark:border-amber-400/70 rounded-3xl overflow-hidden shadow-md">
       <form
         noValidate
         onSubmit={handleSubmit}
@@ -707,6 +687,7 @@ export function ExtraDayFormView({
           </button>
         </div>
       </form>
-    </section>
+      </section>
+    </div>
   );
 }
