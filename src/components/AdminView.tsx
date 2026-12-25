@@ -38,6 +38,8 @@ import {SCREEN_BANNERS, ScreenBanner} from './ScreenBanner';
 interface AdminViewProps {
   user: Account;
   accounts: Account[];
+  /** The «آخر فتح للبرنامج» list is for the supervisor account only. */
+  showAppOpens?: boolean;
   allowance: number;
   adminKpis: AdminKpis | null;
   monthlySummary: MonthlySummaryRow[];
@@ -74,9 +76,30 @@ interface AdminViewProps {
 
 const PRIMARY_ADMIN_PHONE = '01276341407';
 
+/** «من 10 دقايق» / «امبارح 8:15 م» / a plain date for anything older. */
+function formatLastSeen(value?: string): string {
+  const raw = String(value || '').trim();
+  if (!raw) return 'لسه مفتحش';
+  const at = new Date(raw);
+  if (Number.isNaN(at.getTime())) return 'لسه مفتحش';
+  const now = new Date();
+  const minutes = Math.floor((now.getTime() - at.getTime()) / 60000);
+  if (minutes < 2) return 'دلوقتي';
+  if (minutes < 60) return `من ${minutes} دقيقة`;
+  const clock = `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')} ${
+    at.getHours() >= 12 ? 'م' : 'ص'
+  }`;
+  if (at.toDateString() === now.toDateString()) return `النهاردة ${clock}`;
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (at.toDateString() === yesterday.toDateString()) return `امبارح ${clock}`;
+  return `${String(at.getDate()).padStart(2, '0')}-${String(at.getMonth() + 1).padStart(2, '0')}-${at.getFullYear()} · ${clock}`;
+}
+
 export function AdminView({
   user,
   accounts,
+  showAppOpens = false,
   allowance,
   adminKpis,
   monthlySummary,
@@ -140,6 +163,21 @@ export function AdminView({
     monthQueuedTrips.reduce((s, t) => s + Number(t.allowance || 0), 0);
   const totalLocations =
     Number(kpis.locationsCount ?? clientLocationsCount) + queuedLocations.length;
+
+  // Newest app open first; accounts that never opened it sink to the bottom.
+  const appOpenRows = useMemo(() => {
+    const stampOf = (account: Account): number => {
+      const parsed = new Date(String(account.lastSeenAt || '')).getTime();
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    return accounts
+      .slice()
+      .sort((a, b) => {
+        const diff = stampOf(b) - stampOf(a);
+        if (diff !== 0) return diff;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'ar');
+      });
+  }, [accounts]);
 
   const repChartRows = useMemo(() => {
     const map = new Map<string, {repName: string; repPhone: string; days: number; allowance: number}>();
@@ -578,6 +616,67 @@ export function AdminView({
           </button>
         </form>
       </section>
+
+      {/* App opens: supervisor only */}
+      {showAppOpens && (
+        <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/70 dark:border-[#DFC484]/50 rounded-3xl p-2.5 sm:p-4 space-y-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+              آخر فتح للبرنامج
+            </h2>
+            <span className="text-[10.5px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+              {appOpenRows.filter((account) => String(account.lastSeenAt || '').trim()).length} من{' '}
+              {accounts.length} فتحوا
+            </span>
+          </div>
+
+          <ul className="space-y-2">
+            {appOpenRows.map((account) => (
+              <li
+                key={account.id}
+                className="flex items-center justify-between gap-2 rounded-2xl border-2 border-[#EFEAE3] dark:border-[#2C2428] bg-[#FAF8F5] dark:bg-[#1A1618] px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-[13px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                    {account.name || 'بدون اسم'}
+                  </p>
+                  <p
+                    className="text-[10.5px] font-bold text-[#4A433E] dark:text-[#D0C7BF] font-mono-tabular"
+                    dir="ltr"
+                  >
+                    {account.phone}
+                  </p>
+                </div>
+                <span className="shrink-0 flex items-center gap-1.5">
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold border ${
+                      account.role === 'admin'
+                        ? 'bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border-[#E7A9BE] dark:border-[#881337]'
+                        : 'bg-[#F3EDE6] dark:bg-[#221B1E] text-[#4A433E] dark:text-[#D0C7BF] border-[#DDD4CA] dark:border-[#3A3035]'
+                    }`}
+                  >
+                    {account.role === 'admin' ? 'مشرف' : 'مندوب'}
+                  </span>
+                  <span
+                    className={`text-[11px] font-extrabold ${
+                      String(account.lastSeenAt || '').trim()
+                        ? 'text-[#6b102e] dark:text-amber-300'
+                        : 'text-[#8B8178] dark:text-[#7A7069]'
+                    }`}
+                  >
+                    {formatLastSeen(account.lastSeenAt)}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          <p className="text-[10px] font-bold leading-relaxed text-[#4A433E] dark:text-[#D0C7BF]">
+            الوقت بيتسجل لما الحساب يفتح البرنامج أو يسجل دخول، وبحد أقصى كل ٥ دقايق. اللي مفتحش
+            بعد التحديث بيظهر «لسه مفتحش».
+          </p>
+        </section>
+      )}
 
       {/* Registered Accounts List */}
       <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-indigo-500 dark:border-indigo-400 rounded-2xl p-2.5 sm:p-5 space-y-4">
