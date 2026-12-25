@@ -32,6 +32,10 @@ export interface Account {
   firstLogin?: boolean;
   /** ISO time the account last opened the app, stamped by Code.gs. */
   lastSeenAt?: string;
+  /** Where that open happened, when the phone had a fix. */
+  lastSeenLat?: string | number;
+  lastSeenLng?: string | number;
+  lastSeenAcc?: string | number;
 }
 
 export interface Trip {
