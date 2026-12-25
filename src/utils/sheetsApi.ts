@@ -205,6 +205,133 @@ export async function apiGet<T = any>(params: Record<string, string> = {}, timeo
   return jsonpGet<T>(params, timeoutMs);
 }
 
+/** How old a position may be and still count as "where they opened it from". */
+const OPEN_LOCATION_MAX_AGE_MS = 15 * 60 * 1000;
+const OPEN_LOCATION_KEY = 'tagaddod_last_open_location_v1';
+
+type OpenLocation = {lat: number; lng: number; acc: number; at: number};
+
+let lastOpenLocation: OpenLocation | null = null;
+let openLocationRequest: Promise<unknown> | null = null;
+let sentLocationAt = 0;
+let locationAllowed: boolean | null = null;
+let openLoggedThisSession = false;
+let openLogId = '';
+
+function readStoredLocation(): OpenLocation | null {
+  try {
+    const raw = localStorage.getItem(OPEN_LOCATION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const lat = Number(parsed?.lat);
+    const lng = Number(parsed?.lng);
+    const at = Number(parsed?.at);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(at)) return null;
+    return {lat, lng, acc: Math.round(Number(parsed?.acc) || 0), at};
+  } catch {
+    return null;
+  }
+}
+
+function storeLocation(fix: OpenLocation): void {
+  try {
+    localStorage.setItem(OPEN_LOCATION_KEY, JSON.stringify(fix));
+  } catch {
+    // Storage may be full; the in-memory copy still works for this session.
+  }
+}
+
+/** A recent fix we already hold, or null. Never asks the phone for anything. */
+export function recentOpenLocation(): {lat: number; lng: number; acc: number} | null {
+  const fix = lastOpenLocation || readStoredLocation();
+  if (!fix) return null;
+  if (Date.now() - fix.at >= OPEN_LOCATION_MAX_AGE_MS) return null;
+  return {lat: fix.lat, lng: fix.lng, acc: fix.acc};
+}
+
+/**
+ * Reads the phone's position quietly, in the background, and never blocks a pull.
+ * A phone with location off simply never produces a fix.
+ */
+/** True only when the app already has location permission; never prompts for it. */
+async function locationAlreadyAllowed(): Promise<boolean> {
+  try {
+    const permissions = (navigator as any).permissions;
+    if (!permissions || typeof permissions.query !== 'function') return false;
+    const status = await permissions.query({name: 'geolocation'});
+    return status?.state === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+/** One log row per app open; a null fix still logs the open, just with no place. */
+function logOpenOnce(token: string, location: {lat: number; lng: number; acc: number} | null): void {
+  if (!token) return;
+  if (!openLogId) {
+    openLogId = `open_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+  // The id makes a retry safe without merging two real opens into one row.
+  const payload = location ? {openId: openLogId, location} : {openId: openLogId};
+  void apiPost('log_open', payload, token).catch(() => {});
+}
+
+function captureOpenLocation(token: string): void {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    logOpenOnce(token, null);
+    return;
+  }
+  if (openLocationRequest) return;
+  if (locationAllowed === null) {
+    void locationAlreadyAllowed().then((allowed) => {
+      locationAllowed = allowed;
+      captureOpenLocation(token);
+    });
+    return;
+  }
+  if (!locationAllowed) {
+    logOpenOnce(token, null);
+    return;
+  }
+  openLocationRequest = new Promise<OpenLocation | null>((resolve) => {
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const fix: OpenLocation = {
+            lat: Number(position.coords.latitude.toFixed(6)),
+            lng: Number(position.coords.longitude.toFixed(6)),
+            acc: Math.round(Number(position.coords.accuracy) || 0),
+            at: Date.now(),
+          };
+          lastOpenLocation = fix;
+          storeLocation(fix);
+          resolve(fix);
+        },
+        () => resolve(null),
+        {enableHighAccuracy: false, timeout: 20000, maximumAge: OPEN_LOCATION_MAX_AGE_MS}
+      );
+    } catch {
+      resolve(null);
+    }
+  })
+    .then((fix) => {
+      if (fix) sentLocationAt = fix.at;
+      logOpenOnce(token, fix ? {lat: fix.lat, lng: fix.lng, acc: fix.acc} : null);
+    })
+    .finally(() => {
+      openLocationRequest = null;
+    });
+}
+
+/** The session token this device already holds, for callers that need to read. */
+export function currentSessionToken(): string {
+  try {
+    return localStorage.getItem(APP_CONFIG.sessionKey) || '';
+  } catch {
+    return '';
+  }
+}
+
 export async function apiPost<T = any>(
   action: string,
   payload: Record<string, any> = {},
@@ -214,6 +341,19 @@ export async function apiPost<T = any>(
 ): Promise<T> {
   if (!navigator.onLine) {
     throw new Error('الإنترنت فاصل. افتح الإنترنت الأول وبعد كده سجل.');
+  }
+  // Opening the app pulls the state; carry the phone's position with it so the
+  // supervisor can see where it was opened from. No fix, no location sent.
+  if (action === 'get_state') {
+    // Only a fix we already hold rides along; the phone is asked in the background
+    // so a slow or refused position never delays the pull.
+    const held = recentOpenLocation();
+    if (held) payload = {...payload, location: held};
+    // One log row per page load, so a refresh does not look like a new open.
+    if (!openLoggedThisSession) {
+      openLoggedThisSession = true;
+      captureOpenLocation(sessionTokenValue);
+    }
   }
   if (!APP_CONFIG.sheetUrl) {
     throw new Error('رابط Google Sheets غير مضبوط.');
