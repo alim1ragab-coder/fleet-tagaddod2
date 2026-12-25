@@ -56,6 +56,7 @@ import {
   useFormAssist,
 } from './components/FormAssist';
 import {HomeLauncherView} from './components/HomeLauncherView';
+import {TopBar} from './components/TopBar';
 import {LocationsView} from './components/LocationsView';
 import {RecordsView} from './components/RecordsView';
 import {
@@ -2959,6 +2960,12 @@ function AppContent() {
     };
   }, [offlinePendingItems.length]);
 
+  // What the top bar shows while a sync is in flight: a spinner in place of the
+  // last-update text, so the strip never grows a loading sentence.
+  const headerSyncing =
+    sheetTasks.length > 0 ||
+    (online && currentUserQueue.some((q) => q.status === 'queued' && !q.hasAttempted));
+
   return (
     <AdminPinProvider phone={state.user?.phone || ''} isAdmin={isAdmin}>
     <div className="min-h-screen flex bg-[#F7F3EE] dark:bg-[#090F1B] text-[#1E1A18] dark:text-[#EEF1F6]">
@@ -3161,121 +3168,26 @@ function AppContent() {
           !showMobileBottomNav ? 'pb-6 lg:pb-8' : 'pb-28 lg:pb-8'
         }`}
       >
-        {/* Final Compact Header (<=72px): one row of the three round actions plus the
-            <=18px status strip, safe-area aware, auto-hides on scroll. */}
-        <header
-          dir="rtl"
-          className={`sticky top-0 z-[35] pt-safe bg-[#FFFDF9]/95 dark:bg-[#132B2F] backdrop-blur-xs border-b border-[#E8DFD5] dark:border-[#204349] transition-transform duration-200 ease-out will-change-transform ${
-            headerHidden ? '-translate-y-full pointer-events-none' : 'translate-y-0'
-          }`}
-        >
-          <div className="px-2 sm:px-5 pt-[2px] h-[54px] flex flex-nowrap items-center justify-between gap-2 min-w-0">
-            {/* The screen name now lives in each screen's banner, so the bar carries
-                only the three round actions. They take the space the home button
-                and the name pill used to fill. */}
-            <div className="flex items-center gap-2 sm:gap-2.5">
-              <button
-                type="button"
-                onClick={() => checkForUpdate(true)}
-                aria-label="تحديث"
-                title="البحث عن تحديثات"
-                className="w-[50px] h-[50px] min-w-[50px] min-h-[50px] rounded-[16px] border-2 border-[#6EE7B7] dark:border-[#1E6A4E] bg-[#EFFDF6] hover:bg-[#DCFCE7] dark:bg-[#0E2920] dark:hover:bg-[#14392C] shadow-[0_1px_3px_rgba(5,150,105,0.14)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0"
-              >
-                <HeaderUpdateBadgeIcon className="w-8 h-8 shrink-0" />
-              </button>
-
-              <button
-                type="button"
-                onClick={handleToggleTheme}
-                aria-pressed={themeMode === 'dark'}
-                aria-label={themeMode === 'dark' ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
-                title={
-                  themeMode === 'dark'
-                    ? 'الوضع الليلي مفعّل (اضغط للتحويل للنهاري)'
-                    : 'الوضع النهاري مفعّل (اضغط للتحويل لليلي)'
-                }
-                className="w-[50px] h-[50px] min-w-[50px] min-h-[50px] rounded-[16px] border-2 border-[#F3B5C8] dark:border-[#7B2E52] bg-[#FFF3F6] hover:bg-[#FCE4EC] dark:bg-[#311323] dark:hover:bg-[#3F192E] shadow-[0_1px_3px_rgba(125,15,46,0.14)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0"
-              >
-                {themeMode === 'dark' ? (
-                  <HeaderSunBadgeIcon className="w-8 h-8 shrink-0" />
-                ) : (
-                  <HeaderMoonBadgeIcon className="w-8 h-8 shrink-0" />
-                )}
-              </button>
-
-              {state.user ? (
-                <button
-                  type="button"
-                  onClick={() => setView('profile')}
-                  aria-label="حسابي"
-                  title="حسابي"
-                  className="w-[50px] h-[50px] min-w-[50px] min-h-[50px] rounded-[16px] border-2 border-[#93C5FD] dark:border-[#2F5B99] bg-[#F0F7FF] hover:bg-[#E0EEFF] dark:bg-[#132238] dark:hover:bg-[#1A2F4D] shadow-[0_1px_3px_rgba(24,82,157,0.14)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0"
-                >
-                  <HeaderProfileBadgeIcon className="w-8 h-8 shrink-0" />
-                </button>
-              ) : (
-                view !== 'auth' && (
-                  <button
-                    type="button"
-                    onClick={() => setView('auth')}
-                    aria-label="دخول"
-                    title="تسجيل الدخول"
-                    className="w-[50px] h-[50px] min-w-[50px] min-h-[50px] rounded-[16px] border-2 border-[#93C5FD] dark:border-[#2F5B99] bg-[#F0F7FF] hover:bg-[#E0EEFF] dark:bg-[#132238] dark:hover:bg-[#1A2F4D] text-[#18529D] dark:text-blue-300 shadow-[0_1px_3px_rgba(24,82,157,0.14)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0"
-                  >
-                    <LogIn className="w-6 h-6 shrink-0" strokeWidth={2.2} />
-                  </button>
-                )
-              )}
-            </div>
-          </div>
-
-          {/* Ultra-slim Status Strip (<=18px): spinner replaces last-update during sync with zero loading text */}
-          {(() => {
-            const isSyncing =
-              sheetTasks.length > 0 ||
-              (online &&
-                currentUserQueue.some((q) => q.status === 'queued' && !q.hasAttempted));
-            return (
-              <div
-                data-status-strip="true"
-                className="px-2 sm:px-5 h-[17px] max-h-[18px] flex items-center justify-between gap-2 text-[11px] font-bold text-[#3E3834] dark:text-[#A7EAE3] leading-none overflow-hidden"
-              >
-                <span
-                  data-online-badge={online ? 'true' : undefined}
-                  className={`inline-flex items-center gap-1 shrink-0 ${
-                    online ? 'dark:px-1.5 dark:py-[1px] dark:rounded-full' : ''
-                  }`}
-                >
-                  <span
-                    data-online-dot={online ? 'true' : undefined}
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      online ? 'bg-emerald-500 dark:bg-[#A7EAE3]' : 'bg-[#8A8480] dark:bg-[#A7EAE3]'
-                    }`}
-                  />
-                  <span
-                    className={
-                      online
-                        ? 'text-emerald-800 dark:text-[#A7EAE3]'
-                        : 'text-[#4A433E] dark:text-[#A7EAE3]'
-                    }
-                  >
-                    {online ? 'متصل' : 'غير متصل'}
-                  </span>
-                </span>
-
-                {isSyncing ? (
-                  <span role="status" aria-live="polite" aria-label="جاري التحديث" className="inline-flex items-center shrink-0">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6b102e] dark:text-[#0C9488]" />
-                  </span>
-                ) : (
-                  <span className="font-mono-tabular whitespace-nowrap dark:text-[#A7EAE3]">
-                    آخر تحديث: {recordsLastUpdate || 'لم يتزامن بعد'}
-                  </span>
-                )}
-              </div>
-            );
-          })()}
-        </header>
+        {/* Top bar: four named keys (home, refresh, theme, profile) sharing the full
+            width of the phone, then the connection + last-sync capsule centred
+            underneath so the strip reads as one deliberate band. */}
+        <TopBar
+          online={online}
+          syncing={headerSyncing}
+          lastUpdate={recordsLastUpdate}
+          themeMode={themeMode}
+          user={state.user}
+          view={view}
+          isHome={activeTab === 'homeTab'}
+          hidden={headerHidden}
+          onHome={() => {
+            void handleOpenTab('homeTab');
+          }}
+          onRefresh={() => checkForUpdate(true)}
+          onToggleTheme={handleToggleTheme}
+          onProfile={() => setView('profile')}
+          onLogin={() => setView('auth')}
+        />
 
         {/* Main Viewport */}
         <main className="flex-1 px-1.5 py-3 sm:p-6 max-w-6xl w-full mx-auto">

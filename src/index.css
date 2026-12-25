@@ -113,7 +113,7 @@ body {
 }
 
 input, select, textarea {
-  scroll-margin-top: 72px;
+  scroll-margin-top: 88px;
   scroll-margin-bottom: 156px;
 }
 
@@ -301,10 +301,8 @@ html.dark header {
   background-image: none;
   border-color: #204349;
 }
-html.dark header > div[data-status-strip="true"] {
-  background-color: #090f1b;
-  border-top: 1px solid #204349;
-}
+/* The top bar's status capsule paints its own night face (see TopBar), so the
+   old full-width strip rule is gone. */
 
 /* Sidebar & mobile bottom navigation bar (#090F1B) */
 html.dark aside {
@@ -337,16 +335,8 @@ html.dark aside nav button[class*="from-[#6b102e]"] svg {
   color: #a7eae3;
 }
 
-/* Home button in header (#0E766D primary) */
-html.dark header button[class*="from-[#6b102e]"] {
-  background-color: #0e766d;
-  background-image: none;
-  border-color: #0c9488;
-  color: #eef1f6;
-}
-html.dark header button[class*="from-[#6b102e]"] svg {
-  color: #eef1f6;
-}
+/* Home key in the top bar keeps the brand gradient in light mode and switches
+   to the app's teal primary at night through its own dark: classes. */
 
 /* Primary cards, panels, modals (#132B2F) */
 html.dark :is(
@@ -554,17 +544,8 @@ html.dark main button:is(.bg-red-600, .bg-red-700, [data-logout-btn="true"]):not
   color: #eef1f6;
 }
 
-/* Keep header 3 square badge buttons strictly within dark palette (#204349 / #0C9488) */
-html.dark header button:is(
-  [aria-label="تحديث"],
-  [aria-label*="الوضع"],
-  [aria-label="حسابي"],
-  [aria-label="دخول"]
-) {
-  background-color: #204349;
-  border-color: #0c9488;
-  color: #a7eae3;
-}
+/* The top bar's keys paint their own night faces (one colour per key), so the
+   old blanket #204349 / #0C9488 rule for the three badge buttons is gone. */
 
 /* Home command & service tiles */
 html.dark main button[class*="rounded-[22px]"] {
