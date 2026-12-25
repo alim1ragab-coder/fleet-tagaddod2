@@ -8,7 +8,9 @@ import {
   ClientGpsIcon,
   DailyClosingIcon,
   DispatchSendIcon,
+  ExtraShiftIcon,
   OilBeakerIcon,
+  RecordsLedgerIcon,
   RouteAllowanceIcon,
   SettlementWalletIcon,
   TankerTruckIcon,
@@ -47,6 +49,8 @@ const TILE_IMAGES = {
   travelTrips: '/assets/tiles/tile_travel_trips.webp',
   clientGps: '/assets/tiles/tile_client_gps.webp',
   settlement: '/assets/tiles/tile_cash_settlement.webp',
+  extraDay: '/assets/tiles/tile_extra_day.webp',
+  records: '/assets/tiles/tile_records.webp',
 };
 
 export function HomeLauncherView({
@@ -134,6 +138,7 @@ export function HomeLauncherView({
             <button
               type="button"
               onClick={() => onOpenTab('analysisTab')}
+              data-hero-cta="true"
               className="px-5 py-3 min-h-[46px] text-sm font-extrabold text-[#1E171A] bg-amber-400 hover:bg-amber-300 rounded-2xl inline-flex items-center gap-2 whitespace-nowrap shadow-sm active:scale-[0.98] transition-all"
             >
               <OilBeakerIcon className="w-4 h-4 text-[#6b102e]" />
@@ -292,7 +297,11 @@ export function HomeLauncherView({
             artBg="bg-[#FBF8F4] dark:bg-[#204349]"
             borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#204349]"
             titleClass="text-[#6b102e] dark:text-[#EEF1F6]"
-            customArtwork={<ExtraDayLightIllustration />}
+            imageSrc={TILE_IMAGES.extraDay}
+            imageAlt="يوم عمل إضافي"
+            imageFit="cover"
+            fallbackBg="bg-[#FBF8F4]"
+            fallbackIcon={<ExtraShiftIcon className="w-12 h-12 text-amber-600" />}
             onClick={() => onOpenTab('extraDayTab')}
           />
 
@@ -307,7 +316,11 @@ export function HomeLauncherView({
             borderStyle="border-[#E2D8CD] hover:border-[#6b102e]/55 dark:border-[#204349]"
             titleClass="text-[#6b102e] dark:text-[#EEF1F6]"
             badgeCount={isAdmin ? pendingExtraCount : 0}
-            customArtwork={<RecordsLightIllustration />}
+            imageSrc={TILE_IMAGES.records}
+            imageAlt="سجل الرحلات الشهري"
+            imageFit="cover"
+            fallbackBg="bg-[#FBF8F4]"
+            fallbackIcon={<RecordsLedgerIcon className="w-12 h-12 text-indigo-600" />}
             onClick={() => onOpenTab('recordsTab')}
           />
 
@@ -461,109 +474,3 @@ function IllustratedServiceTile({
   );
 }
 
-/** Matching light pastel 3D-style SVG artwork for "يوم عمل إضافي" */
-function ExtraDayLightIllustration() {
-  return (
-    <svg
-      viewBox="54 36 292 224"
-      className="w-full h-full"
-      preserveAspectRatio="xMidYMid meet"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="calHeader" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#FB923C" />
-          <stop offset="100%" stopColor="#EA580C" />
-        </linearGradient>
-        <linearGradient id="plusBadge" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#34D399" />
-          <stop offset="100%" stopColor="#059669" />
-        </linearGradient>
-        <filter id="softShadowOrange" x="-15%" y="-15%" width="130%" height="140%">
-          <feDropShadow dx="0" dy="12" stdDeviation="10" floodColor="#C2410C" floodOpacity="0.14" />
-        </filter>
-      </defs>
-
-      <ellipse cx="200" cy="248" rx="115" ry="16" fill="#FDBA74" opacity="0.28" />
-
-      <g filter="url(#softShadowOrange)">
-        <rect x="108" y="64" width="168" height="170" rx="26" fill="#FFFFFF" />
-        <path
-          d="M108 90 C108 75.6 119.6 64 134 64 L250 64 C264.4 64 276 75.6 276 90 L276 112 L108 112 Z"
-          fill="url(#calHeader)"
-        />
-        <rect x="144" y="48" width="14" height="30" rx="7" fill="#FED7AA" />
-        <rect x="226" y="48" width="14" height="30" rx="7" fill="#FED7AA" />
-        <rect x="130" y="132" width="32" height="24" rx="7" fill="#FFF1E6" />
-        <rect x="176" y="132" width="32" height="24" rx="7" fill="#FFF1E6" />
-        <rect x="222" y="132" width="32" height="24" rx="7" fill="#FFEDD5" />
-        <rect x="130" y="168" width="32" height="24" rx="7" fill="#FFF1E6" />
-        <rect x="176" y="168" width="32" height="24" rx="7" fill="#FDBA74" opacity="0.45" />
-        <rect x="222" y="168" width="32" height="24" rx="7" fill="#FFF1E6" />
-      </g>
-
-      <g filter="url(#softShadowOrange)">
-        <circle cx="272" cy="196" r="46" fill="#FFFFFF" />
-        <circle cx="272" cy="196" r="38" fill="url(#plusBadge)" />
-        <path
-          d="M272 178 V214 M254 196 H290"
-          stroke="#FFFFFF"
-          strokeWidth="8"
-          strokeLinecap="round"
-        />
-      </g>
-    </svg>
-  );
-}
-
-/** Matching light pastel 3D-style SVG artwork for "السجلات" */
-function RecordsLightIllustration() {
-  return (
-    <svg
-      viewBox="56 50 288 214"
-      className="w-full h-full"
-      preserveAspectRatio="xMidYMid meet"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="folderBack" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#818CF8" />
-          <stop offset="100%" stopColor="#4F46E5" />
-        </linearGradient>
-        <linearGradient id="folderFront" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#6366F1" />
-          <stop offset="100%" stopColor="#4338CA" />
-        </linearGradient>
-        <filter id="softShadowIndigo" x="-15%" y="-15%" width="130%" height="140%">
-          <feDropShadow dx="0" dy="12" stdDeviation="10" floodColor="#3730A3" floodOpacity="0.16" />
-        </filter>
-      </defs>
-
-      <ellipse cx="200" cy="252" rx="122" ry="16" fill="#818CF8" opacity="0.24" />
-
-      <g filter="url(#softShadowIndigo)">
-        <path
-          d="M96 86 C96 74 106 64 118 64 L168 64 C178 64 185 70 190 80 L282 80 C294 80 304 90 304 102 L304 224 C304 236 294 246 282 246 L118 246 C106 246 96 236 96 224 Z"
-          fill="url(#folderBack)"
-        />
-        <rect x="122" y="88" width="156" height="120" rx="14" fill="#FFFFFF" />
-        <rect x="140" y="108" width="76" height="10" rx="5" fill="#C7D2FE" />
-        <rect x="140" y="128" width="116" height="8" rx="4" fill="#E0E7FF" />
-        <rect x="140" y="146" width="96" height="8" rx="4" fill="#E0E7FF" />
-        <rect x="96" y="142" width="208" height="104" rx="22" fill="url(#folderFront)" />
-        <rect x="128" y="176" width="84" height="10" rx="5" fill="#FFFFFF" opacity="0.35" />
-        <rect x="128" y="196" width="54" height="10" rx="5" fill="#FFFFFF" opacity="0.22" />
-        <circle cx="258" cy="194" r="24" fill="#FFFFFF" />
-        <circle cx="258" cy="194" r="18" fill="#10B981" />
-        <path
-          d="M250 194 L256 200 L267 188"
-          fill="none"
-          stroke="#FFFFFF"
-          strokeWidth="4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </g>
-    </svg>
-  );
-}
