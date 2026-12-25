@@ -30,6 +30,8 @@ export interface Account {
   role: Role;
   avatar: string;
   firstLogin?: boolean;
+  /** ISO time the account last opened the app, stamped by Code.gs. */
+  lastSeenAt?: string;
 }
 
 export interface Trip {
