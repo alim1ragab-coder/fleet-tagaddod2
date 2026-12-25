@@ -178,7 +178,7 @@ export async function generateAndShareAnalysisImage(
   ctx.direction = 'ltr';
   ctx.fillStyle = '#6b7280';
   ctx.font = "700 22px 'Plus Jakarta Sans', 'Segoe UI', Tahoma, sans-serif";
-  ctx.fillText('Structured by ALI M. RAGAB  •  TAGADDOD', mid, 1275);
+  ctx.fillText('Built By Ali Ragab', mid, 1275);
 
   const dataUrl = canvas.toDataURL('image/png');
   try {
@@ -402,7 +402,7 @@ export async function generateAndShareSettlementImage(settlement: {
   context.textAlign = 'center';
   context.fillStyle = '#6b7280';
   context.font = "700 16px 'Plus Jakarta Sans', 'Segoe UI', Tahoma, sans-serif";
-  context.fillText('Structured by ALI M. RAGAB  •  TAGADDOD', width / 2, height - 18);
+  context.fillText('Built By Ali Ragab', width / 2, height - 18);
 
   const dataUrl = canvas.toDataURL('image/png');
   const blob = await new Promise<Blob>((resolve, reject) =>
