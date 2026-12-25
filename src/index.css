@@ -581,6 +581,24 @@ html.dark main section > div[class*="bg-gradient-to-"] {
   border-color: #204349;
 }
 
+/* Night mode: the home hero keeps its day-mode full-bleed photo. The rule above
+   would flatten the hero's copy panel to a solid block, which cuts the photo off
+   at the panel edge and makes it read as a narrow cropped panel instead. */
+html.dark main section[data-hero-canvas="true"] > div[class*="bg-gradient-to-"] {
+  background-color: transparent;
+  background-image: linear-gradient(
+    to top,
+    rgba(58, 17, 45, 0.95),
+    rgba(58, 17, 45, 0.9) 50%,
+    rgba(58, 17, 45, 0.7)
+  );
+}
+@media (min-width: 768px) {
+  html.dark main section[data-hero-canvas="true"] > div[class*="bg-gradient-to-"] {
+    background-image: none;
+  }
+}
+
 /* Primary text (#EEF1F6) & small labels (#A7EAE3) */
 html.dark :is(
   [class*="dark:text-[#F5F2F0]"],
