@@ -426,7 +426,14 @@ export async function generateAndShareAnalysisImage(
   repName: string,
   surface: ShareSurface = DEFAULT_SHARE_SURFACE
 ): Promise<'shared' | 'downloaded'> {
-  const skin = SURFACES[surface] || SURFACES.cream;
+  const base = SURFACES[surface] || SURFACES.cream;
+  // Ali: no dark frame around the analysis card, and a deeper maroon block.
+  const skin: SurfaceStyle = {
+    ...base,
+    page: {top: '#FFFFFF', mid: '#FFFFFF', bottom: '#FFFFFF', glow: 'rgba(255,255,255,0)'},
+    sheet: {...base.sheet, shadowColor: 'rgba(60,40,30,0.20)', shadowBlur: 44, shadowOffsetY: 20},
+    block: {...base.block, top: '#7C1030', bottom: '#480517'},
+  };
   const sharedAt = new Date();
   const sharedDate = `${String(sharedAt.getDate()).padStart(2, '0')}/${String(
     sharedAt.getMonth() + 1
@@ -484,7 +491,7 @@ export async function generateAndShareAnalysisImage(
   ctx.fillText('تحليل عينة', mid, 103);
 
   if (hasClient) {
-    ctx.fillStyle = '#881337';
+    ctx.fillStyle = '#5C0E24';
     ctx.font = "800 56px 'Cairo', 'Segoe UI', Tahoma, sans-serif";
     ctx.fillText(res.clientName, mid, 183);
   }
