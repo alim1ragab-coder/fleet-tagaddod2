@@ -118,6 +118,7 @@ function handleAction_(request) {
     rows.sort((a,b) => String(b.at||'').localeCompare(String(a.at||'')));
     return {ok:true,opens:rows.slice(0,2000),hours:hours};
   }
+
   if (action === 'get_state') return {ok:true,data:getState_(session.phone,payload)};
   if (action === 'list_trips') {
     let trips = getTrips_().filter(t => admin || normalizePhone_(t.ownerPhone) === actor.phone);
@@ -781,13 +782,13 @@ function getState_(phone,payload) {
 
 function ensureSheets_() {
   const scriptCache = CacheService.getScriptCache();
-  if (scriptCache.get('sheets_ready_v8') === '1') return;
+  if (scriptCache.get('sheets_ready_v9') === '1') return;
 
   const ss = getSpreadsheet_();
   const accounts = getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS);
   ensureAccountsLastSeenHeader_(accounts);
   const appOpens = getSheet_(CONFIG.APP_OPENS_SHEET,APP_OPEN_HEADERS);
-  appOpens.getRange('C:C').setNumberFormat('@');
+  appOpens.getRange('B:B').setNumberFormat('@');
   const trips = getSheet_(CONFIG.TRIPS_SHEET,TRIP_HEADERS);
   const extraDays = getSheet_(CONFIG.EXTRA_DAYS_SHEET,EXTRA_HEADERS);
   const closeDays = getSheet_(CONFIG.CLOSE_DAYS_SHEET,CLOSE_DAY_HEADERS);
@@ -828,7 +829,7 @@ function ensureSheets_() {
     invalidateCache_('settings');
   }
   migrateJourneysSheet_(ss,trips);
-  scriptCache.put('sheets_ready_v8', '1', 21600);
+  scriptCache.put('sheets_ready_v9', '1', 21600);
 }
 
 function ensureCloseDayInvoiceHeader_(sheet) {
@@ -865,10 +866,9 @@ function ensureSettlementCategoryHeader_(sheet) {
   }
 }
 
-/** How often one account's last-seen cells may be rewritten, in seconds. */
+/** How often one account's lastSeenAt cell may be rewritten, in seconds. */
 const LAST_SEEN_THROTTLE_SECONDS = 300;
 
-/** The Accounts sheet gained these columns after it was already in use. */
 const LAST_SEEN_HEADERS = ['lastSeenAt','lastSeenLat','lastSeenLng','lastSeenAcc'];
 
 /**
@@ -876,22 +876,22 @@ const LAST_SEEN_HEADERS = ['lastSeenAt','lastSeenLat','lastSeenLng','lastSeenAcc
  * without anyone editing headers by hand.
  */
 function ensureAccountsLastSeenHeader_(sheet) {
-  try {
-    let lastColumn = Math.max(sheet.getLastColumn(),1);
-    let headers = sheet.getRange(1,1,1,lastColumn).getValues()[0]
-      .map(value => String(value || '').trim());
-    LAST_SEEN_HEADERS.forEach((header) => {
-      if (headers.indexOf(header) >= 0) return;
-      lastColumn += 1;
-      sheet.getRange(1,lastColumn).setValue(header)
-        .setFontWeight('bold')
-        .setBackground('#991b1b')
-        .setFontColor('#ffffff');
-      headers.push(header);
-    });
-  } catch (err) {
-    // A header problem must not stop the sheet from loading.
-  }
+ try {
+ let lastColumn = Math.max(sheet.getLastColumn(),1);
+ let headers = sheet.getRange(1,1,1,lastColumn).getValues()[0]
+ .map(value => String(value || '').trim());
+ LAST_SEEN_HEADERS.forEach((header) => {
+ if (headers.indexOf(header) >= 0) return;
+ lastColumn += 1;
+ sheet.getRange(1,lastColumn).setValue(header)
+ .setFontWeight('bold')
+ .setBackground('#991b1b')
+ .setFontColor('#ffffff');
+ headers.push(header);
+ });
+ } catch (err) {
+ // A header problem must not stop the sheet from loading.
+ }
 }
 
 /**
@@ -900,83 +900,85 @@ function ensureAccountsLastSeenHeader_(sheet) {
  * location off simply sends nothing and keeps the previous place untouched.
  * Throttled through the script cache so a rep refreshing ten times writes once.
  */
+
 function touchLastSeen_(phone, location) {
-  try {
-    const normalized = normalizePhone_(phone);
-    if (!normalized) return;
-    const cache = CacheService.getScriptCache();
-    const key = 'seen_' + normalized;
-    if (cache.get(key)) return;
-    const account = findAccountByPhone_(normalized);
-    if (!account || !account._row) return;
-    const firstColumn = ACCOUNT_HEADERS.indexOf('lastSeenAt') + 1;
-    if (!firstColumn) return;
-    const stamp = new Date().toISOString();
-    const lat = location ? Number(location.lat) : NaN;
-    const lng = location ? Number(location.lng) : NaN;
-    const hasFix = isFinite(lat) && isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
-    const acc = hasFix ? Math.max(0,Math.round(Number(location.acc) || 0)) : '';
-    const sheet = getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS);
-    // A phone without a fix keeps the last known place instead of wiping it.
-    if (hasFix) {
-      sheet.getRange(account._row,firstColumn,1,4).setValues([[stamp,lat,lng,acc]]);
-      account.lastSeenLat = String(lat);
-      account.lastSeenLng = String(lng);
-      account.lastSeenAcc = String(acc);
-    } else {
-      sheet.getRange(account._row,firstColumn).setValue(stamp);
-    }
-    // Keep this request's copy fresh so its own response already carries the stamp.
-    account.lastSeenAt = stamp;
-    cache.put(key,'1',LAST_SEEN_THROTTLE_SECONDS);
-  } catch (err) {
-    // Never block a login or a state pull because the stamp failed.
-  }
+ try {
+ const normalized = normalizePhone_(phone);
+ if (!normalized) return;
+ const cache = CacheService.getScriptCache();
+ const key = 'seen_' + normalized;
+ if (cache.get(key)) return;
+ const account = findAccountByPhone_(normalized);
+ if (!account || !account._row) return;
+ const firstColumn = ACCOUNT_HEADERS.indexOf('lastSeenAt') + 1;
+ if (!firstColumn) return;
+ const stamp = new Date().toISOString();
+ const lat = location ? Number(location.lat) : NaN;
+ const lng = location ? Number(location.lng) : NaN;
+ const hasFix = isFinite(lat) && isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+ const acc = hasFix ? Math.max(0,Math.round(Number(location.acc) || 0)) : '';
+ const sheet = getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS);
+ // A phone without a fix keeps the last known place instead of wiping it.
+ if (hasFix) {
+ sheet.getRange(account._row,firstColumn,1,4).setValues([[stamp,lat,lng,acc]]);
+ account.lastSeenLat = String(lat);
+ account.lastSeenLng = String(lng);
+ account.lastSeenAcc = String(acc);
+ } else {
+ sheet.getRange(account._row,firstColumn).setValue(stamp);
+ }
+ // Keep this request's copy fresh so its own response already carries the stamp.
+ account.lastSeenAt = stamp;
+ cache.put(key,'1',LAST_SEEN_THROTTLE_SECONDS);
+ } catch (err) {
+ // Never block a login or a state pull because the stamp failed.
+ }
 }
 
 /**
  * Writes only the position of the last open, leaving the timestamp alone: the pull
  * that came with the open already stamped the time.
  */
+
 function stampLocation_(phone, location) {
-  try {
-    const account = findAccountByPhone_(normalizePhone_(phone));
-    if (!account || !account._row) return;
-    const lat = Number(location && location.lat);
-    const lng = Number(location && location.lng);
-    if (!isFinite(lat) || !isFinite(lng)) return;
-    if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
-    const acc = Math.max(0,Math.round(Number(location && location.acc) || 0));
-    const first = ACCOUNT_HEADERS.indexOf('lastSeenLat') + 1;
-    if (!first) return;
-    getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS)
-      .getRange(account._row,first,1,3)
-      .setValues([[lat,lng,acc]]);
-    account.lastSeenLat = String(lat);
-    account.lastSeenLng = String(lng);
-    account.lastSeenAcc = String(acc);
-  } catch (err) {
-    // A position that fails to save must never break the app.
-  }
+ try {
+ const account = findAccountByPhone_(normalizePhone_(phone));
+ if (!account || !account._row) return;
+ const lat = Number(location && location.lat);
+ const lng = Number(location && location.lng);
+ if (!isFinite(lat) || !isFinite(lng)) return;
+ if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+ const acc = Math.max(0,Math.round(Number(location && location.acc) || 0));
+ const first = ACCOUNT_HEADERS.indexOf('lastSeenLat') + 1;
+ if (!first) return;
+ getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS)
+ .getRange(account._row,first,1,3)
+ .setValues([[lat,lng,acc]]);
+ account.lastSeenLat = String(lat);
+ account.lastSeenLng = String(lng);
+ account.lastSeenAcc = String(acc);
+ } catch (err) {
+ // A position that fails to save must never break the app.
+ }
 }
 
 /** How long one account must wait before another open row may be written. */
 const OPEN_LOG_DEDUPE_SECONDS = 60;
 
 function getAppOpens_() {
-  if (REQ_CACHE_.appOpens) return REQ_CACHE_.appOpens;
-  const sh = getSheet_(CONFIG.APP_OPENS_SHEET,APP_OPEN_HEADERS);
-  REQ_CACHE_.appOpens = sh.getDataRange().getValues().slice(1).filter(row => row[0]).map(row => ({
-    id:String(row[0] || ''),
-    phone:normalizePhone_(row[1]),
-    name:String(row[2] || ''),
-    role:String(row[3] || ''),
-    at:String(row[4] || ''),
-    lat:String(row[5] === '' || row[5] === null || row[5] === undefined ? '' : row[5]),
-    lng:String(row[6] === '' || row[6] === null || row[6] === undefined ? '' : row[6]),
-    acc:String(row[7] === '' || row[7] === null || row[7] === undefined ? '' : row[7]),
-  }));
-  return REQ_CACHE_.appOpens;
+ if (REQ_CACHE_.appOpens) return REQ_CACHE_.appOpens;
+ const sh = getSheet_(CONFIG.APP_OPENS_SHEET,APP_OPEN_HEADERS);
+ REQ_CACHE_.appOpens = sh.getDataRange().getValues().slice(1).filter(row => row[0]).map(row => ({
+ id:String(row[0] || ''),
+ phone:normalizePhone_(row[1]),
+ name:String(row[2] || ''),
+ role:String(row[3] || ''),
+ at:String(row[4] || ''),
+ lat:String(row[5] === '' || row[5] === null || row[5] === undefined ? '' : row[5]),
+ lng:String(row[6] === '' || row[6] === null || row[6] === undefined ? '' : row[6]),
+ acc:String(row[7] === '' || row[7] === null || row[7] === undefined ? '' : row[7]),
+ }));
+ return REQ_CACHE_.appOpens;
 }
 
 /**
@@ -984,36 +986,36 @@ function getAppOpens_() {
  * inside a minute is ignored, so a double-fire cannot write the same open twice.
  */
 function logOpen_(phone, location, openId) {
-  try {
-    const normalized = normalizePhone_(phone);
-    if (!normalized) return;
-    const cache = CacheService.getScriptCache();
-    // Dedupe on the open's own id, so a retry cannot write twice but two real
-    // opens a minute apart are both recorded.
-    const key = 'openlog_' + String(openId || normalized + '_' + Date.now());
-    if (cache.get(key)) return;
-    const account = findAccountByPhone_(normalized);
-    if (!account) return;
-    const at = new Date().toISOString();
-    const lat = Number(location && location.lat);
-    const lng = Number(location && location.lng);
-    const hasFix = isFinite(lat) && isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
-    const acc = hasFix ? Math.max(0,Math.round(Number(location && location.acc) || 0)) : '';
-    getSheet_(CONFIG.APP_OPENS_SHEET,APP_OPEN_HEADERS).appendRow([
-      'open_' + Utilities.getUuid().slice(0,8),
-      normalized,
-      account.name || '',
-      isAdmin_(account) ? 'admin' : 'rep',
-      at,
-      hasFix ? lat : '',
-      hasFix ? lng : '',
-      hasFix ? acc : ''
-    ]);
-    cache.put(key,'1',600);
-    if (hasFix) stampLocation_(normalized, location);
-  } catch (err) {
-    // A log row that fails must never break the app.
-  }
+ try {
+ const normalized = normalizePhone_(phone);
+ if (!normalized) return;
+ const cache = CacheService.getScriptCache();
+ // Dedupe on the open's own id, so a retry cannot write twice but two real
+ // opens a minute apart are both recorded.
+ const key = 'openlog_' + String(openId || normalized + '_' + Date.now());
+ if (cache.get(key)) return;
+ const account = findAccountByPhone_(normalized);
+ if (!account) return;
+ const at = new Date().toISOString();
+ const lat = Number(location && location.lat);
+ const lng = Number(location && location.lng);
+ const hasFix = isFinite(lat) && isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+ const acc = hasFix ? Math.max(0,Math.round(Number(location && location.acc) || 0)) : '';
+ getSheet_(CONFIG.APP_OPENS_SHEET,APP_OPEN_HEADERS).appendRow([
+ 'open_' + Utilities.getUuid().slice(0,8),
+ normalized,
+ account.name || '',
+ isAdmin_(account) ? 'admin' : 'rep',
+ at,
+ hasFix ? lat : '',
+ hasFix ? lng : '',
+ hasFix ? acc : ''
+ ]);
+ cache.put(key,'1',600);
+ if (hasFix) stampLocation_(normalized, location);
+ } catch (err) {
+ // A log row that fails must never break the app.
+ }
 }
 
 function ensureReviewColumns_(sheet,headers) {
