@@ -820,7 +820,7 @@ export function AnalysisView({
           className="text-center text-xs font-bold text-[#1D242E] dark:text-[#A7EAE3]"
           dir="ltr"
         >
-          Programmed by .Ali Ragab - TAGADDOD
+          Built By Ali Ragab
         </p>
 
         {/* Footer Rule Note */}
