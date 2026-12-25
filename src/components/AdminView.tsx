@@ -162,6 +162,55 @@ function lastSeenAgo(value?: string): string {
   return '';
 }
 
+function avatarSrc(raw?: string): string {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  const drive = value.match(
+    /(?:drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?id=)|docs\.google\.com\/\S*?[?&]id=)([\w-]{10,})/,
+  );
+  if (drive) return `https://drive.google.com/thumbnail?id=${drive[1]}&sz=w240`;
+  return value;
+}
+
+const AVATAR_COLORS = ['#6b102e', '#0f766e', '#7c3aed', '#b45309', '#1d4ed8', '#be123c'];
+
+function avatarColor(name?: string): string {
+  const text = String(name || '').trim();
+  let hash = 0;
+  for (let i = 0; i < text.length; i += 1) hash = (hash * 31 + text.charCodeAt(i)) % 997;
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+}
+
+function RepAvatar({name, src, size = 32}: {name?: string; src?: string; size?: number}) {
+  const [broken, setBroken] = useState(false);
+  const url = avatarSrc(src);
+  const letter = (String(name || '').trim() || '؟').slice(0, 1);
+  if (url && !broken) {
+    return (
+      <img
+        src={url}
+        alt=""
+        onError={() => setBroken(true)}
+        style={{width: size, height: size}}
+        className="rounded-full object-cover border border-[#DDD4CA] dark:border-[#3A3035] shrink-0 bg-[#F3EDE6] dark:bg-[#221B1E]"
+      />
+    );
+  }
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        backgroundColor: avatarColor(name),
+        fontSize: Math.max(10, Math.round(size * 0.44)),
+      }}
+      className="rounded-full flex items-center justify-center shrink-0 font-extrabold text-white"
+    >
+      {letter}
+    </div>
+  );
+}
+
 export function AdminView({
   user,
   accounts,
@@ -356,6 +405,15 @@ export function AdminView({
     }
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
   }, [appLogRows]);
+
+  const avatarByPhone = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const account of accounts) {
+      const key = normalizePhone(account.phone);
+      if (key && String(account.avatar || '').trim()) map.set(key, String(account.avatar).trim());
+    }
+    return map;
+  }, [accounts]);
 
   const appLogVisible = useMemo(
     () => (appLogPerson ? appLogRows.filter((row) => normalizePhone(row.phone) === appLogPerson) : appLogRows),
@@ -817,17 +875,7 @@ export function AdminView({
                 className="p-3.5 rounded-2xl bg-white dark:bg-[#161214] border-2 border-indigo-400/70 dark:border-indigo-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  {account.avatar ? (
-                    <img
-                      src={account.avatar}
-                      alt=""
-                      className="w-9 h-9 rounded-full object-cover border border-[#DDD4CA] shrink-0"
-                    />
-                  ) : (
-                    <div className="w-9 h-9 rounded-full bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 font-bold text-xs flex items-center justify-center shrink-0">
-                      {account.name.slice(0, 2)}
-                    </div>
-                  )}
+                  <RepAvatar name={account.name} src={account.avatar} size={36} />
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-[#1E1A18] dark:text-[#F5F2F0] truncate">
                       {account.name}
@@ -1267,13 +1315,16 @@ export function AdminView({
                   key={person.phone}
                   type="button"
                   onClick={() => setAppLogPerson(person.phone)}
-                  className={`shrink-0 rounded-xl border-2 px-2.5 py-1.5 text-[11px] font-extrabold ${
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl border-2 px-2.5 py-1.5 text-[11px] font-extrabold ${
                     appLogPerson === person.phone
                       ? 'bg-[#6b102e] text-white border-[#6b102e]'
                       : 'bg-white dark:bg-[#1C1A1B] text-[#4A433E] dark:text-[#D0C7BF] border-[#DDD4CA] dark:border-[#3A3035]'
                   }`}
                 >
-                  {person.name} ({person.count})
+                  <RepAvatar name={person.name} src={avatarByPhone.get(person.phone)} size={18} />
+                  <span>
+                    {person.name} ({person.count})
+                  </span>
                 </button>
               ))}
             </div>
@@ -1307,7 +1358,9 @@ export function AdminView({
                   key={row.id}
                   className="rounded-2xl border-2 border-[#EFEAE3] dark:border-[#2C2428] bg-white dark:bg-[#161214] px-3 py-2 flex items-center justify-between gap-2"
                 >
-                  <div className="min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <RepAvatar name={row.name} src={avatarByPhone.get(normalizePhone(row.phone))} size={30} />
+                    <div className="min-w-0">
                     <p className="truncate text-[13px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
                       {row.name || row.phone}
                     </p>
@@ -1317,6 +1370,7 @@ export function AdminView({
                     >
                       {row.phone}
                     </p>
+                    </div>
                   </div>
                   <span className="shrink-0 flex items-center gap-1.5">
                     <span
@@ -1403,20 +1457,23 @@ export function AdminView({
                       openAppLogFor(normalizePhone(account.phone), account.name || '');
                     }
                   }}
-                  className="aspect-square min-w-0 rounded-2xl border-2 border-[#EFEAE3] dark:border-[#2C2428] bg-white dark:bg-[#161214] p-2.5 flex flex-col justify-between cursor-pointer"
+                  className="aspect-square w-[88%] mx-auto min-w-0 rounded-2xl border-2 border-[#EFEAE3] dark:border-[#2C2428] bg-white dark:bg-[#161214] p-2 flex flex-col justify-between cursor-pointer"
                 >
-                  <span
-                    className={`self-start px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold border ${
-                      account.role === 'admin'
-                        ? 'bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border-[#E7A9BE] dark:border-[#881337]'
-                        : 'bg-[#F3EDE6] dark:bg-[#221B1E] text-[#4A433E] dark:text-[#D0C7BF] border-[#DDD4CA] dark:border-[#3A3035]'
-                    }`}
-                  >
-                    {account.role === 'admin' ? 'مشرف' : 'مندوب'}
-                  </span>
+                  <div className="flex items-center justify-between gap-1">
+                    <RepAvatar name={account.name} src={account.avatar} size={30} />
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[9px] font-extrabold border ${
+                        account.role === 'admin'
+                          ? 'bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border-[#E7A9BE] dark:border-[#881337]'
+                          : 'bg-[#F3EDE6] dark:bg-[#221B1E] text-[#4A433E] dark:text-[#D0C7BF] border-[#DDD4CA] dark:border-[#3A3035]'
+                      }`}
+                    >
+                      {account.role === 'admin' ? 'مشرف' : 'مندوب'}
+                    </span>
+                  </div>
 
                   <div className="mt-1 min-w-0">
-                    <p className="text-[15px] font-extrabold leading-[1.15] text-[#1E1A18] dark:text-[#F5F2F0] line-clamp-2 break-words">
+                    <p className="text-[14px] font-extrabold leading-[1.15] text-[#1E1A18] dark:text-[#F5F2F0] line-clamp-2 break-words">
                       {account.name || 'بدون اسم'}
                     </p>
                     <p
