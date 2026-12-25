@@ -133,6 +133,35 @@ function formatLastSeen(value?: string): string {
   return `${String(at.getDate()).padStart(2, '0')}-${String(at.getMonth() + 1).padStart(2, '0')}-${at.getFullYear()} · ${clock}`;
 }
 
+function lastSeenClock(value?: string): string {
+  const raw = String(value || '').trim();
+  if (!raw) return 'لسه مفتحش';
+  const at = new Date(raw);
+  if (Number.isNaN(at.getTime())) return 'لسه مفتحش';
+  const now = new Date();
+  const clock = `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')} ${
+    at.getHours() >= 12 ? 'م' : 'ص'
+  }`;
+  if (at.toDateString() === now.toDateString()) return `النهاردة ${clock}`;
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (at.toDateString() === yesterday.toDateString()) return `امبارح ${clock}`;
+  return `${String(at.getDate()).padStart(2, '0')}-${String(at.getMonth() + 1).padStart(2, '0')} · ${clock}`;
+}
+
+function lastSeenAgo(value?: string): string {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const at = new Date(raw);
+  if (Number.isNaN(at.getTime())) return '';
+  const minutes = Math.floor((Date.now() - at.getTime()) / 60000);
+  if (minutes < 2) return 'دلوقتي';
+  if (minutes < 60) return `من ${minutes} دقيقة`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `من ${hours} ساعة`;
+  return '';
+}
+
 export function AdminView({
   user,
   accounts,
@@ -1386,12 +1415,12 @@ export function AdminView({
                     {account.role === 'admin' ? 'مشرف' : 'مندوب'}
                   </span>
 
-                  <div className="mt-1.5 min-w-0">
-                    <p className="text-[12.5px] font-extrabold leading-tight text-[#1E1A18] dark:text-[#F5F2F0] line-clamp-2 break-words">
+                  <div className="mt-1 min-w-0">
+                    <p className="text-[15px] font-extrabold leading-[1.15] text-[#1E1A18] dark:text-[#F5F2F0] line-clamp-2 break-words">
                       {account.name || 'بدون اسم'}
                     </p>
                     <p
-                      className="mt-0.5 text-[10px] font-bold text-[#4A433E] dark:text-[#D0C7BF] font-mono-tabular truncate text-right"
+                      className="mt-0.5 text-[9.5px] font-bold text-[#6E655D] dark:text-[#A79E96] font-mono-tabular truncate text-right"
                       dir="ltr"
                     >
                       {account.phone}
@@ -1400,14 +1429,19 @@ export function AdminView({
 
                   <div className="mt-auto pt-1 min-w-0">
                     <span
-                      className={`block text-[11px] font-extrabold leading-tight ${
+                      className={`block text-[12.5px] font-extrabold leading-tight ${
                         String(account.lastSeenAt || '').trim()
                           ? 'text-[#6b102e] dark:text-amber-300'
                           : 'text-[#8B8178] dark:text-[#7A7069]'
                       }`}
                     >
-                      {formatLastSeen(account.lastSeenAt)}
+                      {lastSeenClock(account.lastSeenAt)}
                     </span>
+                    {lastSeenAgo(account.lastSeenAt) && (
+                      <span className="mt-0.5 block text-[10px] font-bold leading-tight text-[#8B8178] dark:text-[#7A7069]">
+                        {lastSeenAgo(account.lastSeenAt)}
+                      </span>
+                    )}
                     {showPlace && place && (
                       <a
                         href={`https://www.google.com/maps?q=${place.lat},${place.lng}`}
