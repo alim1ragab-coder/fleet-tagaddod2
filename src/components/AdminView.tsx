@@ -1,7 +1,10 @@
-import {useMemo, useState} from 'react';
+import {useCallback, useMemo, useState} from 'react';
 import {
+  ArrowRight,
   BarChart3,
   CheckCircle2,
+  ChevronLeft,
+  Clock,
   DatabaseBackup,
   Download,
   KeyRound,
@@ -22,7 +25,7 @@ import {
   Trip,
 } from '../types';
 import {AnyBackupPayload, SafeMergeDiff} from '../utils/backupRestore';
-import {formatMoney, normalizePhone} from '../utils/sheetsApi';
+import {apiPost, currentSessionToken, formatMoney, normalizePhone} from '../utils/sheetsApi';
 import {
   PlaceAliasesMap,
   findDuplicatePlaceGroups,
@@ -75,6 +78,40 @@ interface AdminViewProps {
 }
 
 const PRIMARY_ADMIN_PHONE = '01276341407';
+
+/** One row of the 48-hour open log, as the sheet returns it. */
+interface AppOpenRow {
+  id: string;
+  phone: string;
+  name: string;
+  role: string;
+  at: string;
+  lat: string;
+  lng: string;
+  acc: string;
+}
+
+function mapsHref(lat: string, lng: string): string {
+  return `https://www.google.com/maps?q=${Number(lat)},${Number(lng)}`;
+}
+
+/** The position stored with the open, when the phone had a fix. */
+function openLocationOf(account: Account): {lat: number; lng: number; acc: number} | null {
+  const lat = Number(account.lastSeenLat);
+  const lng = Number(account.lastSeenLng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat === 0 && lng === 0) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  const acc = Number(account.lastSeenAcc);
+  return {lat, lng, acc: Number.isFinite(acc) ? Math.round(acc) : 0};
+}
+
+/** Only a recent open shows its place: an old fix is never presented as current. */
+function isRecentOpen(value?: string, hours = 24): boolean {
+  const at = new Date(String(value || '')).getTime();
+  if (!Number.isFinite(at)) return false;
+  return Date.now() - at < hours * 3600 * 1000;
+}
 
 /** «من 10 دقايق» / «امبارح 8:15 م» / a plain date for anything older. */
 function formatLastSeen(value?: string): string {
@@ -129,6 +166,14 @@ export function AdminView({
   const [newRole, setNewRole] = useState<'rep' | 'admin'>('rep');
   const [chartMetric, setChartMetric] = useState<'days' | 'allowance'>('days');
   const [busy, setBusy] = useState(false);
+  // «آخر ظهور في البرنامج» opens as its own view from the top of the screen.
+  const [appOpensOpen, setAppOpensOpen] = useState(false);
+  const [appLogOpen, setAppLogOpen] = useState(false);
+  const [appLogRows, setAppLogRows] = useState<AppOpenRow[]>([]);
+  const [appLogLoading, setAppLogLoading] = useState(false);
+  const [appLogError, setAppLogError] = useState('');
+  const [appLogPerson, setAppLogPerson] = useState('');
+  const [appLogPersonName, setAppLogPersonName] = useState('');
   const [backupBusy, setBackupBusy] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
   const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
@@ -242,9 +287,112 @@ export function AdminView({
 
   const currentIsPrimary = normalizePhone(user.phone) === PRIMARY_ADMIN_PHONE;
 
+  const loadAppLog = useCallback(async () => {
+    const token = currentSessionToken();
+    if (!token) {
+      setAppLogError('سجل الدخول الأول عشان تشوف سجل الفتحات.');
+      return;
+    }
+    setAppLogLoading(true);
+    setAppLogError('');
+    try {
+      const res = await apiPost<{ok: boolean; opens: AppOpenRow[]}>('list_app_opens', {hours: 48}, token);
+      if (!res?.ok) throw new Error('تعذر تحميل سجل الفتحات.');
+      setAppLogRows(Array.isArray(res.opens) ? res.opens : []);
+    } catch (err: any) {
+      setAppLogError(err?.message || 'تعذر تحميل سجل الفتحات.');
+    } finally {
+      setAppLogLoading(false);
+    }
+  }, []);
+
+  const openAppLogFor = useCallback(
+    (phone: string, name: string) => {
+      setAppLogPerson(phone);
+      setAppLogPersonName(name);
+      setAppOpensOpen(false);
+      setAppLogOpen(true);
+      void loadAppLog();
+    },
+    [loadAppLog]
+  );
+
+  const appLogPeople = useMemo(() => {
+    const map = new Map<string, {phone: string; name: string; count: number}>();
+    for (const row of appLogRows) {
+      const key = normalizePhone(row.phone);
+      const entry = map.get(key);
+      if (entry) entry.count += 1;
+      else map.set(key, {phone: key, name: row.name || key, count: 1});
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count);
+  }, [appLogRows]);
+
+  const appLogVisible = useMemo(
+    () => (appLogPerson ? appLogRows.filter((row) => normalizePhone(row.phone) === appLogPerson) : appLogRows),
+    [appLogRows, appLogPerson]
+  );
+
+  const appOpensCount = useMemo(
+    () => appOpenRows.filter((account) => String(account.lastSeenAt || '').trim()).length,
+    [appOpenRows]
+  );
+
   return (
     <div className="space-y-6">
       <ScreenBanner spec={SCREEN_BANNERS.admin} />
+
+      {/* First thing on the screen: the app-opens list, for the supervisor only */}
+      {showAppOpens && (
+        <button
+          type="button"
+          onClick={() => setAppOpensOpen(true)}
+          className="w-full text-start rounded-3xl border-2 border-[#6b102e]/70 dark:border-[#DFC484]/50 bg-white dark:bg-[#161214] px-3 py-3 sm:px-4 sm:py-3.5 flex items-center gap-3"
+        >
+          <span className="w-11 h-11 shrink-0 rounded-2xl bg-[#FDF2F6] dark:bg-[#2C141E] border border-[#E7A9BE] dark:border-[#881337] text-[#6b102e] dark:text-amber-300 inline-flex items-center justify-center">
+            <Clock className="w-5 h-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-extrabold leading-tight text-[#1E1A18] dark:text-[#F5F2F0]">
+              آخر ظهور في البرنامج
+            </span>
+            <span className="mt-0.5 block text-[11px] font-bold leading-tight text-[#4A433E] dark:text-[#D0C7BF]">
+              مين فتح البرنامج وامتى
+            </span>
+          </span>
+          <span className="shrink-0 px-2 py-1 rounded-lg bg-[#6b102e]/10 dark:bg-[#DFC484]/20 text-[#6b102e] dark:text-[#DFC484] text-[10.5px] font-extrabold font-mono-tabular">
+            {appOpensCount} من {accounts.length}
+          </span>
+          <ChevronLeft className="w-4 h-4 shrink-0 text-[#6b102e] dark:text-[#DFC484]" />
+        </button>
+      )}
+
+      {/* Where the app was opened from, over the last 48 hours */}
+      {showAppOpens && (
+        <button
+          type="button"
+          onClick={() => {
+            setAppLogPerson('');
+            setAppLogPersonName('');
+            setAppLogOpen(true);
+            void loadAppLog();
+          }}
+          className="w-full text-start rounded-3xl border-2 border-[#0f766e]/60 dark:border-[#5EEAD4]/40 bg-white dark:bg-[#161214] px-3 py-3 sm:px-4 sm:py-3.5 flex items-center gap-3"
+        >
+          <span className="w-11 h-11 shrink-0 rounded-2xl bg-[#ECFDF5] dark:bg-[#0E241A] border border-[#7BD8AF] dark:border-emerald-700 text-[#0f766e] dark:text-emerald-300 inline-flex items-center justify-center">
+            <MapPin className="w-5 h-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-extrabold leading-tight text-[#1E1A18] dark:text-[#F5F2F0]">
+              سجل الفتحات · 48 ساعة
+            </span>
+            <span className="mt-0.5 block text-[11px] font-bold leading-tight text-[#4A433E] dark:text-[#D0C7BF]">
+              كل مكان فتح فيه البرنامج
+            </span>
+          </span>
+          <ChevronLeft className="w-4 h-4 shrink-0 text-[#0f766e] dark:text-emerald-300" />
+        </button>
+      )}
 
       {/* KPIs Strip */}
       <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-[#C8BFB6] dark:border-[#3A3035] rounded-2xl p-2.5 sm:p-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
@@ -616,67 +764,6 @@ export function AdminView({
           </button>
         </form>
       </section>
-
-      {/* App opens: supervisor only */}
-      {showAppOpens && (
-        <section className="bg-white dark:bg-[#161214] border-2 border-[#6b102e]/70 dark:border-[#DFC484]/50 rounded-3xl p-2.5 sm:p-4 space-y-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <h2 className="text-lg font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-              آخر فتح للبرنامج
-            </h2>
-            <span className="text-[10.5px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
-              {appOpenRows.filter((account) => String(account.lastSeenAt || '').trim()).length} من{' '}
-              {accounts.length} فتحوا
-            </span>
-          </div>
-
-          <ul className="space-y-2">
-            {appOpenRows.map((account) => (
-              <li
-                key={account.id}
-                className="flex items-center justify-between gap-2 rounded-2xl border-2 border-[#EFEAE3] dark:border-[#2C2428] bg-[#FAF8F5] dark:bg-[#1A1618] px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-[13px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
-                    {account.name || 'بدون اسم'}
-                  </p>
-                  <p
-                    className="text-[10.5px] font-bold text-[#4A433E] dark:text-[#D0C7BF] font-mono-tabular"
-                    dir="ltr"
-                  >
-                    {account.phone}
-                  </p>
-                </div>
-                <span className="shrink-0 flex items-center gap-1.5">
-                  <span
-                    className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold border ${
-                      account.role === 'admin'
-                        ? 'bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border-[#E7A9BE] dark:border-[#881337]'
-                        : 'bg-[#F3EDE6] dark:bg-[#221B1E] text-[#4A433E] dark:text-[#D0C7BF] border-[#DDD4CA] dark:border-[#3A3035]'
-                    }`}
-                  >
-                    {account.role === 'admin' ? 'مشرف' : 'مندوب'}
-                  </span>
-                  <span
-                    className={`text-[11px] font-extrabold ${
-                      String(account.lastSeenAt || '').trim()
-                        ? 'text-[#6b102e] dark:text-amber-300'
-                        : 'text-[#8B8178] dark:text-[#7A7069]'
-                    }`}
-                  >
-                    {formatLastSeen(account.lastSeenAt)}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-
-          <p className="text-[10px] font-bold leading-relaxed text-[#4A433E] dark:text-[#D0C7BF]">
-            الوقت بيتسجل لما الحساب يفتح البرنامج أو يسجل دخول، وبحد أقصى كل ٥ دقايق. اللي مفتحش
-            بعد التحديث بيظهر «لسه مفتحش».
-          </p>
-        </section>
-      )}
 
       {/* Registered Accounts List */}
       <section className="bg-[#EDF2F7] dark:bg-[#0D0A0B] border-2 border-indigo-500 dark:border-indigo-400 rounded-2xl p-2.5 sm:p-5 space-y-4">
@@ -1106,6 +1193,249 @@ export function AdminView({
           </div>
         )}
       </section>
+
+      {/* «سجل الفتحات» as its own view */}
+      {showAppOpens && appLogOpen && (
+        <div className="fixed inset-0 z-[70] bg-[#FBF8F4] dark:bg-[#0D0A0B] overflow-y-auto">
+          <div className="max-w-3xl mx-auto px-3 pt-3 pb-28 space-y-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAppLogOpen(false)}
+                className="h-9 px-3 rounded-xl border-2 border-[#DDD4CA] dark:border-[#3A3035] bg-white dark:bg-[#161214] text-[#6b102e] dark:text-[#DFC484] text-[12px] font-extrabold inline-flex items-center gap-1"
+              >
+                <ArrowRight className="w-4 h-4" />
+                <span>رجوع</span>
+              </button>
+              <h2 className="text-[15px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                سجل الفتحات · 48 ساعة
+              </h2>
+            </div>
+
+            <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => setAppLogPerson('')}
+                className={`shrink-0 rounded-xl border-2 px-2.5 py-1.5 text-[11px] font-extrabold ${
+                  appLogPerson === ''
+                    ? 'bg-[#6b102e] text-white border-[#6b102e]'
+                    : 'bg-white dark:bg-[#1C1A1B] text-[#4A433E] dark:text-[#D0C7BF] border-[#DDD4CA] dark:border-[#3A3035]'
+                }`}
+              >
+                الكل ({appLogRows.length})
+              </button>
+              {appLogPerson && !appLogPeople.some((person) => person.phone === appLogPerson) && (
+                <button
+                  type="button"
+                  onClick={() => setAppLogPerson(appLogPerson)}
+                  className="shrink-0 rounded-xl border-2 px-2.5 py-1.5 text-[11px] font-extrabold bg-[#6b102e] text-white border-[#6b102e]"
+                >
+                  {appLogPersonName || appLogPerson} (0)
+                </button>
+              )}
+              {appLogPeople.map((person) => (
+                <button
+                  key={person.phone}
+                  type="button"
+                  onClick={() => setAppLogPerson(person.phone)}
+                  className={`shrink-0 rounded-xl border-2 px-2.5 py-1.5 text-[11px] font-extrabold ${
+                    appLogPerson === person.phone
+                      ? 'bg-[#6b102e] text-white border-[#6b102e]'
+                      : 'bg-white dark:bg-[#1C1A1B] text-[#4A433E] dark:text-[#D0C7BF] border-[#DDD4CA] dark:border-[#3A3035]'
+                  }`}
+                >
+                  {person.name} ({person.count})
+                </button>
+              ))}
+            </div>
+
+            {appLogError && (
+              <div className="rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2.5 text-[12px] font-extrabold text-rose-800 dark:text-rose-200">
+                {appLogError}
+              </div>
+            )}
+
+            {appLogLoading && appLogRows.length === 0 && !appLogError && (
+              <div className="flex items-center justify-center gap-2 py-8 text-[12px] font-extrabold text-[#4A433E] dark:text-[#D0C7BF]">
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                جاري تحميل سجل الفتحات...
+              </div>
+            )}
+
+            {!appLogLoading && !appLogError && appLogVisible.length === 0 && (
+              <div className="rounded-2xl border-2 border-dashed border-[#DDD4CA] dark:border-[#3A3035] px-4 py-8 text-center">
+                <p className="text-[12px] font-extrabold text-[#4A433E] dark:text-[#D0C7BF]">
+                  {appLogPerson
+                    ? `مفيش فتحات لـ ${appLogPersonName || appLogPerson} في آخر 48 ساعة.`
+                    : 'مفيش فتحات في آخر 48 ساعة.'}
+                </p>
+              </div>
+            )}
+
+            <ul className="space-y-2">
+              {appLogVisible.map((row) => (
+                <li
+                  key={row.id}
+                  className="rounded-2xl border-2 border-[#EFEAE3] dark:border-[#2C2428] bg-white dark:bg-[#161214] px-3 py-2 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                      {row.name || row.phone}
+                    </p>
+                    <p
+                      className="text-[10px] font-bold text-[#4A433E] dark:text-[#D0C7BF] font-mono-tabular"
+                      dir="ltr"
+                    >
+                      {row.phone}
+                    </p>
+                  </div>
+                  <span className="shrink-0 flex items-center gap-1.5">
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold border ${
+                        row.role === 'admin'
+                          ? 'bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border-[#E7A9BE] dark:border-[#881337]'
+                          : 'bg-[#F3EDE6] dark:bg-[#221B1E] text-[#4A433E] dark:text-[#D0C7BF] border-[#DDD4CA] dark:border-[#3A3035]'
+                      }`}
+                    >
+                      {row.role === 'admin' ? 'مشرف' : 'مندوب'}
+                    </span>
+                    <span className="text-[11px] font-extrabold text-[#6b102e] dark:text-amber-300">
+                      {formatLastSeen(row.at)}
+                    </span>
+                    {String(row.lat || '').trim() && String(row.lng || '').trim() ? (
+                      <a
+                        href={mapsHref(row.lat, row.lng)}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={`${row.lat}, ${row.lng}${row.acc ? ` · ±${row.acc}م` : ''}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#DDD4CA] dark:border-[#3A3035] bg-[#F3EDE6] dark:bg-[#221B1E] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#6b102e] dark:text-[#DFC484]"
+                      >
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        <span>الموقع</span>
+                      </a>
+                    ) : (
+                      <span className="text-[9.5px] font-bold text-[#8B8178] dark:text-[#7A7069]">
+                        من غير موقع
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            <p className="text-[10px] font-bold leading-relaxed text-[#4A433E] dark:text-[#D0C7BF]">
+              الفتحة بتتسجل أول ما الحساب يفتح البرنامج. لو الموقع مقفول أو مفيش قراءة، الفتحة تظهر
+              من غير مكان. الأقدم من 48 ساعة بيفضل محفوظ في الشيت ومش بيظهر هنا.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* «آخر ظهور في البرنامج» as its own view */}
+      {showAppOpens && appOpensOpen && (
+        <div className="fixed inset-0 z-[60] bg-[#FBF8F4] dark:bg-[#0D0A0B] overflow-y-auto">
+          <div className="max-w-3xl mx-auto px-3 pt-3 pb-28 space-y-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAppOpensOpen(false)}
+                className="h-9 px-3 rounded-xl border-2 border-[#DDD4CA] dark:border-[#3A3035] bg-white dark:bg-[#161214] text-[#6b102e] dark:text-[#DFC484] text-[12px] font-extrabold inline-flex items-center gap-1"
+              >
+                <ArrowRight className="w-4 h-4" />
+                <span>رجوع</span>
+              </button>
+              <h2 className="text-[15px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                آخر ظهور في البرنامج
+              </h2>
+            </div>
+
+            <div className="rounded-2xl border-2 border-[#EFEAE3] dark:border-[#2C2428] bg-white dark:bg-[#161214] px-3 py-2 flex items-center justify-between gap-2">
+              <span className="text-[11.5px] font-extrabold text-[#1E1A18] dark:text-[#F5F2F0]">
+                {appOpensCount} من {accounts.length} فتحوا
+              </span>
+              <span className="text-[10px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
+                الأحدث الأول
+              </span>
+            </div>
+
+            <ul className="grid grid-cols-2 gap-2">
+              {appOpenRows.map((account) => {
+                const place = openLocationOf(account);
+                const showPlace = Boolean(place) && isRecentOpen(account.lastSeenAt);
+                return (
+                <li
+                  key={account.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openAppLogFor(normalizePhone(account.phone), account.name || '')}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      openAppLogFor(normalizePhone(account.phone), account.name || '');
+                    }
+                  }}
+                  className="aspect-square min-w-0 rounded-2xl border-2 border-[#EFEAE3] dark:border-[#2C2428] bg-white dark:bg-[#161214] p-2.5 flex flex-col justify-between cursor-pointer"
+                >
+                  <span
+                    className={`self-start px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold border ${
+                      account.role === 'admin'
+                        ? 'bg-[#FDF2F6] dark:bg-[#2C141E] text-[#6b102e] dark:text-amber-300 border-[#E7A9BE] dark:border-[#881337]'
+                        : 'bg-[#F3EDE6] dark:bg-[#221B1E] text-[#4A433E] dark:text-[#D0C7BF] border-[#DDD4CA] dark:border-[#3A3035]'
+                    }`}
+                  >
+                    {account.role === 'admin' ? 'مشرف' : 'مندوب'}
+                  </span>
+
+                  <div className="mt-1.5 min-w-0">
+                    <p className="text-[12.5px] font-extrabold leading-tight text-[#1E1A18] dark:text-[#F5F2F0] line-clamp-2 break-words">
+                      {account.name || 'بدون اسم'}
+                    </p>
+                    <p
+                      className="mt-0.5 text-[10px] font-bold text-[#4A433E] dark:text-[#D0C7BF] font-mono-tabular truncate text-right"
+                      dir="ltr"
+                    >
+                      {account.phone}
+                    </p>
+                  </div>
+
+                  <div className="mt-auto pt-1 min-w-0">
+                    <span
+                      className={`block text-[11px] font-extrabold leading-tight ${
+                        String(account.lastSeenAt || '').trim()
+                          ? 'text-[#6b102e] dark:text-amber-300'
+                          : 'text-[#8B8178] dark:text-[#7A7069]'
+                      }`}
+                    >
+                      {formatLastSeen(account.lastSeenAt)}
+                    </span>
+                    {showPlace && place && (
+                      <a
+                        href={`https://www.google.com/maps?q=${place.lat},${place.lng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={`${place.lat}, ${place.lng}${place.acc ? ` · ±${place.acc}م` : ''}`}
+                        onClick={(event) => event.stopPropagation()}
+                        className="mt-1 max-w-full inline-flex items-center gap-1 rounded-md border border-[#DDD4CA] dark:border-[#3A3035] bg-[#F3EDE6] dark:bg-[#221B1E] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#6b102e] dark:text-[#DFC484]"
+                      >
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        <span className="truncate">
+                          الموقع{place.acc ? ` ±${place.acc}م` : ''}
+                        </span>
+                      </a>
+                    )}
+                  </div>
+                </li>
+                );
+              })}
+            </ul>
+
+            <p className="text-[10px] font-bold leading-relaxed text-[#4A433E] dark:text-[#D0C7BF]">
+              الوقت بيتسجل لما الحساب يفتح البرنامج أو يسجل دخول، وبحد أقصى كل ٥ دقايق. اللي مفتحش
+              بعد التحديث بيظهر «لسه مفتحش».
+            </p>
+          </div>
+        </div>
+      )}
 
       <ConfirmModal
         config={confirmModal}
