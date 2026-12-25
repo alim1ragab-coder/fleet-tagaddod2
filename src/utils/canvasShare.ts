@@ -19,6 +19,403 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+interface RaisedStyle {
+  radius: number;
+  top: string;
+  bottom: string;
+  shadowColor?: string;
+  shadowBlur?: number;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
+  highlight?: string;
+  highlightHeight?: number;
+  edge?: string;
+  edgeHeight?: number;
+  hairline?: string;
+}
+
+/**
+ * A surface that stands off the page: soft drop shadow, bright top edge,
+ * darker bottom edge. Shared by the analysis and the settlement share images
+ * so both speak the same depth language.
+ */
+function paintRaisedSurface(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  style: RaisedStyle
+): void {
+  ctx.save();
+  drawRoundedRect(ctx, x, y, w, h, style.radius);
+  if (style.shadowColor) {
+    ctx.shadowColor = style.shadowColor;
+    ctx.shadowBlur = style.shadowBlur ?? 0;
+    ctx.shadowOffsetX = style.shadowOffsetX ?? 0;
+    ctx.shadowOffsetY = style.shadowOffsetY ?? 0;
+  }
+  const body = ctx.createLinearGradient(0, y, 0, y + h);
+  body.addColorStop(0, style.top);
+  body.addColorStop(1, style.bottom);
+  ctx.fillStyle = body;
+  ctx.fill();
+  ctx.restore();
+
+  const lift = Math.min(style.highlightHeight ?? 26, h / 3);
+  const lip = Math.min(style.edgeHeight ?? 10, h / 3);
+
+  ctx.save();
+  drawRoundedRect(ctx, x, y, w, h, style.radius);
+  ctx.clip();
+  const highlight = ctx.createLinearGradient(0, y, 0, y + lift);
+  highlight.addColorStop(0, style.highlight ?? 'rgba(255,255,255,0.55)');
+  highlight.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = highlight;
+  ctx.fillRect(x, y, w, lift);
+
+  const edge = ctx.createLinearGradient(0, y + h - lip, 0, y + h);
+  edge.addColorStop(0, 'rgba(0,0,0,0)');
+  edge.addColorStop(1, style.edge ?? 'rgba(0,0,0,0.12)');
+  ctx.fillStyle = edge;
+  ctx.fillRect(x, y + h - lip, w, lip);
+  ctx.restore();
+
+  if (style.hairline) {
+    ctx.save();
+    drawRoundedRect(ctx, x + 0.75, y + 0.75, w - 1.5, h - 1.5, style.radius);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = style.hairline;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+interface TrayStyle {
+  top: string;
+  mid: string;
+  bottom: string;
+  inner: string;
+  lip: string;
+  hairline: string;
+}
+
+/** A sunken tray: body with a shadow along its top inside edge. */
+function paintRecessedTray(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+  style: TrayStyle
+): void {
+  ctx.save();
+  drawRoundedRect(ctx, x, y, w, h, radius);
+  const body = ctx.createLinearGradient(0, y, 0, y + h);
+  body.addColorStop(0, style.top);
+  body.addColorStop(0.4, style.mid);
+  body.addColorStop(1, style.bottom);
+  ctx.fillStyle = body;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRect(ctx, x, y, w, h, radius);
+  ctx.clip();
+  const inner = ctx.createLinearGradient(0, y, 0, y + 24);
+  inner.addColorStop(0, style.inner);
+  inner.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = inner;
+  ctx.fillRect(x, y, w, 24);
+  const lip = ctx.createLinearGradient(0, y + h - 8, 0, y + h);
+  lip.addColorStop(0, 'rgba(255,255,255,0)');
+  lip.addColorStop(1, style.lip);
+  ctx.fillStyle = lip;
+  ctx.fillRect(x, y + h - 8, w, 8);
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRect(ctx, x + 0.75, y + 0.75, w - 1.5, h - 1.5, radius);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = style.hairline;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Surface treatment for the analysis share image. The figures, labels and
+ * layout never change with it — only the page, the sheet and the depth cues.
+ */
+export type ShareSurface = 'cream' | 'night' | 'clean';
+
+interface SurfaceStyle {
+  page: {top: string; mid: string; bottom: string; glow: string};
+  sheet: RaisedStyle;
+  block: RaisedStyle;
+  blockGloss: string;
+  tray: TrayStyle;
+  tile: RaisedStyle;
+  /** The settlement sheet and its summary rows share the same surface. */
+  panel: RaisedStyle;
+  summary: RaisedStyle;
+}
+
+/** Ali's pick: the app's night surface. */
+const DEFAULT_SHARE_SURFACE: ShareSurface = 'night';
+
+const SURFACES: Record<ShareSurface, SurfaceStyle> = {
+  // Warm cream studio backdrop, white sheet, burgundy block.
+  cream: {
+    page: {
+      top: '#F4EDE4',
+      mid: '#EBE0D2',
+      bottom: '#DED0BE',
+      glow: 'rgba(255,255,255,0.55)',
+    },
+    sheet: {
+      radius: 44,
+      top: '#FFFFFF',
+      bottom: '#FBF6EF',
+      shadowColor: 'rgba(93,64,38,0.34)',
+      shadowBlur: 60,
+      shadowOffsetY: 26,
+      highlight: 'rgba(255,255,255,0.95)',
+      highlightHeight: 30,
+      edge: 'rgba(120,90,60,0.10)',
+      edgeHeight: 14,
+      hairline: 'rgba(255,255,255,0.85)',
+    },
+    block: {
+      radius: 44,
+      top: '#A6204C',
+      bottom: '#780E2D',
+      shadowColor: 'rgba(92,8,34,0.32)',
+      shadowBlur: 26,
+      shadowOffsetY: 12,
+      highlight: 'rgba(255,255,255,0.22)',
+      highlightHeight: 22,
+      edge: 'rgba(0,0,0,0.38)',
+      edgeHeight: 12,
+      hairline: 'rgba(255,255,255,0.16)',
+    },
+    blockGloss: 'rgba(255,255,255,0.14)',
+    tray: {
+      top: '#DCD3C7',
+      mid: '#E9E2D8',
+      bottom: '#F3EEE7',
+      inner: 'rgba(118,92,66,0.30)',
+      lip: 'rgba(255,255,255,0.75)',
+      hairline: 'rgba(255,255,255,0.55)',
+    },
+    tile: {
+      radius: 32,
+      top: '#FFFFFF',
+      bottom: '#F4EEE5',
+      shadowColor: 'rgba(74,50,28,0.26)',
+      shadowBlur: 18,
+      shadowOffsetY: 9,
+      highlight: 'rgba(255,255,255,0.95)',
+      highlightHeight: 20,
+      edge: 'rgba(90,65,40,0.12)',
+      edgeHeight: 10,
+      hairline: 'rgba(122,96,70,0.10)',
+    },
+    panel: {
+      radius: 28,
+      top: '#FFFFFF',
+      bottom: '#FBF6EF',
+      shadowColor: 'rgba(93,64,38,0.32)',
+      shadowBlur: 44,
+      shadowOffsetY: 20,
+      highlight: 'rgba(255,255,255,0.95)',
+      highlightHeight: 26,
+      edge: 'rgba(120,90,60,0.10)',
+      edgeHeight: 12,
+      hairline: 'rgba(255,255,255,0.85)',
+    },
+    summary: {
+      radius: 12,
+      top: '#FFFFFF',
+      bottom: '#F3EDE5',
+      shadowColor: 'rgba(74,50,28,0.18)',
+      shadowBlur: 9,
+      shadowOffsetY: 4,
+      highlight: 'rgba(255,255,255,0.95)',
+      highlightHeight: 14,
+      edge: 'rgba(90,65,40,0.12)',
+      edgeHeight: 8,
+      hairline: 'rgba(122,96,70,0.16)',
+    },
+  },
+  // The app's night surface: near-black teal page, the sheet as a lit object on it.
+  night: {
+    page: {
+      top: '#04191C',
+      mid: '#0A2429',
+      bottom: '#03100F',
+      glow: 'rgba(18,167,154,0.32)',
+    },
+    sheet: {
+      radius: 44,
+      top: '#FFFFFF',
+      bottom: '#EFF4F3',
+      shadowColor: 'rgba(0,0,0,0.62)',
+      shadowBlur: 74,
+      shadowOffsetY: 36,
+      highlight: 'rgba(255,255,255,1)',
+      highlightHeight: 34,
+      edge: 'rgba(0,20,22,0.22)',
+      edgeHeight: 16,
+      hairline: 'rgba(255,255,255,0.95)',
+    },
+    block: {
+      radius: 44,
+      top: '#AB2350',
+      bottom: '#6B0A26',
+      shadowColor: 'rgba(0,0,0,0.58)',
+      shadowBlur: 30,
+      shadowOffsetY: 14,
+      highlight: 'rgba(255,255,255,0.26)',
+      highlightHeight: 24,
+      edge: 'rgba(0,0,0,0.45)',
+      edgeHeight: 14,
+      hairline: 'rgba(255,255,255,0.18)',
+    },
+    blockGloss: 'rgba(255,255,255,0.16)',
+    tray: {
+      top: '#CDD9D8',
+      mid: '#DEE7E6',
+      bottom: '#EDF2F1',
+      inner: 'rgba(10,50,52,0.30)',
+      lip: 'rgba(255,255,255,0.80)',
+      hairline: 'rgba(255,255,255,0.50)',
+    },
+    tile: {
+      radius: 32,
+      top: '#FFFFFF',
+      bottom: '#F1F6F5',
+      shadowColor: 'rgba(4,28,30,0.34)',
+      shadowBlur: 22,
+      shadowOffsetY: 10,
+      highlight: 'rgba(255,255,255,1)',
+      highlightHeight: 22,
+      edge: 'rgba(8,40,42,0.14)',
+      edgeHeight: 10,
+      hairline: 'rgba(8,40,42,0.10)',
+    },
+    panel: {
+      radius: 28,
+      top: '#FFFFFF',
+      bottom: '#EFF4F3',
+      shadowColor: 'rgba(0,0,0,0.62)',
+      shadowBlur: 60,
+      shadowOffsetY: 28,
+      highlight: 'rgba(255,255,255,1)',
+      highlightHeight: 30,
+      edge: 'rgba(0,20,22,0.22)',
+      edgeHeight: 14,
+      hairline: 'rgba(255,255,255,0.95)',
+    },
+    summary: {
+      radius: 12,
+      top: '#FFFFFF',
+      bottom: '#F1F6F5',
+      shadowColor: 'rgba(4,28,30,0.36)',
+      shadowBlur: 14,
+      shadowOffsetY: 6,
+      highlight: 'rgba(255,255,255,1)',
+      highlightHeight: 14,
+      edge: 'rgba(8,40,42,0.16)',
+      edgeHeight: 8,
+      hairline: 'rgba(8,40,42,0.12)',
+    },
+  },
+  // Flat, crisp, near-shadowless: the version that stays sharp in a chat preview.
+  clean: {
+    page: {
+      top: '#F8F8F6',
+      mid: '#F8F8F6',
+      bottom: '#F4F4F1',
+      glow: 'rgba(255,255,255,0)',
+    },
+    sheet: {
+      radius: 40,
+      top: '#FFFFFF',
+      bottom: '#FFFFFF',
+      shadowColor: 'rgba(16,22,28,0.10)',
+      shadowBlur: 18,
+      shadowOffsetY: 6,
+      highlight: 'rgba(255,255,255,0)',
+      highlightHeight: 16,
+      edge: 'rgba(16,22,28,0.03)',
+      edgeHeight: 8,
+      hairline: 'rgba(16,22,28,0.08)',
+    },
+    block: {
+      radius: 36,
+      top: '#8C1235',
+      bottom: '#8C1235',
+      shadowColor: 'rgba(140,18,53,0.14)',
+      shadowBlur: 10,
+      shadowOffsetY: 3,
+      highlight: 'rgba(255,255,255,0)',
+      highlightHeight: 14,
+      edge: 'rgba(0,0,0,0)',
+      edgeHeight: 8,
+      hairline: 'rgba(255,255,255,0.12)',
+    },
+    blockGloss: 'rgba(255,255,255,0)',
+    tray: {
+      top: '#F0F0ED',
+      mid: '#F3F3F0',
+      bottom: '#F6F6F3',
+      inner: 'rgba(16,22,28,0.05)',
+      lip: 'rgba(255,255,255,0)',
+      hairline: 'rgba(16,22,28,0.04)',
+    },
+    tile: {
+      radius: 28,
+      top: '#FFFFFF',
+      bottom: '#FFFFFF',
+      shadowColor: 'rgba(16,22,28,0.07)',
+      shadowBlur: 8,
+      shadowOffsetY: 2,
+      highlight: 'rgba(255,255,255,0)',
+      highlightHeight: 14,
+      edge: 'rgba(16,22,28,0.02)',
+      edgeHeight: 8,
+      hairline: 'rgba(16,22,28,0.10)',
+    },
+    panel: {
+      radius: 24,
+      top: '#FFFFFF',
+      bottom: '#FFFFFF',
+      shadowColor: 'rgba(16,22,28,0.10)',
+      shadowBlur: 16,
+      shadowOffsetY: 5,
+      highlight: 'rgba(255,255,255,0)',
+      highlightHeight: 14,
+      edge: 'rgba(16,22,28,0.03)',
+      edgeHeight: 8,
+      hairline: 'rgba(16,22,28,0.08)',
+    },
+    summary: {
+      radius: 10,
+      top: '#FFFFFF',
+      bottom: '#FFFFFF',
+      shadowColor: 'rgba(16,22,28,0.06)',
+      shadowBlur: 6,
+      shadowOffsetY: 2,
+      highlight: 'rgba(255,255,255,0)',
+      highlightHeight: 10,
+      edge: 'rgba(16,22,28,0.02)',
+      edgeHeight: 6,
+      hairline: 'rgba(16,22,28,0.10)',
+    },
+  },
+};
+
 function fmtWeightDisplay(v: number): string {
   return Number.isInteger(v) ? String(v) : Number(v).toFixed(2).replace(/\.?0+$/, '');
 }
@@ -26,8 +423,10 @@ function fmtWeightDisplay(v: number): string {
 export async function generateAndShareAnalysisImage(
   res: LabSampleResult,
   hasClient: boolean,
-  repName: string
+  repName: string,
+  surface: ShareSurface = DEFAULT_SHARE_SURFACE
 ): Promise<'shared' | 'downloaded'> {
+  const skin = SURFACES[surface] || SURFACES.cream;
   const sharedAt = new Date();
   const sharedDate = `${String(sharedAt.getDate()).padStart(2, '0')}/${String(
     sharedAt.getMonth() + 1
@@ -61,15 +460,22 @@ export async function generateAndShareAnalysisImage(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  // Page + sheet: same frame the share image has always had.
-  ctx.fillStyle = '#e5e7eb';
+  // Page: the backdrop the sheet rests on, so it reads as a card on a surface.
+  const pageGrad = ctx.createLinearGradient(0, 0, W * 0.4, H);
+  pageGrad.addColorStop(0, skin.page.top);
+  pageGrad.addColorStop(0.55, skin.page.mid);
+  pageGrad.addColorStop(1, skin.page.bottom);
+  ctx.fillStyle = pageGrad;
   ctx.fillRect(0, 0, W, H);
-  drawRoundedRect(ctx, 18, 18, W - 36, H - 36, 36);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#881337';
-  ctx.stroke();
+
+  const glow = ctx.createRadialGradient(W * 0.5, H * 0.2, 0, W * 0.5, H * 0.35, H * 0.9);
+  glow.addColorStop(0, skin.page.glow);
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  // The sheet itself: raised off the page, bright top edge, soft grounded shadow.
+  paintRaisedSurface(ctx, 56, 48, W - 112, H - 104, skin.sheet);
 
   // Header
   ctx.direction = 'rtl';
@@ -102,9 +508,18 @@ export async function generateAndShareAnalysisImage(
   ctx.stroke();
 
   // Deduction first — the number the customer is looking for.
-  drawRoundedRect(ctx, 86, 419, 908, 303, 40);
-  ctx.fillStyle = '#891336';
-  ctx.fill();
+  paintRaisedSurface(ctx, 86, 419, 908, 303, skin.block);
+
+  // Gloss: a soft light pooling at the top of the block, so it reads as a moulded surface.
+  ctx.save();
+  drawRoundedRect(ctx, 86, 419, 908, 303, 44);
+  ctx.clip();
+  const deductionGloss = ctx.createRadialGradient(mid, 419, 10, mid, 419, 520);
+  deductionGloss.addColorStop(0, skin.blockGloss);
+  deductionGloss.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = deductionGloss;
+  ctx.fillRect(86, 419, 908, 303);
+  ctx.restore();
 
   ctx.direction = 'rtl';
   ctx.fillStyle = '#ffffff';
@@ -122,18 +537,11 @@ export async function generateAndShareAnalysisImage(
 
   // Results + weights, in the same card system the analysis screen uses.
   const drawTray = (x: number, y: number, w: number, h: number) => {
-    drawRoundedRect(ctx, x, y, w, h, 44);
-    ctx.fillStyle = 'rgba(209, 212, 219, 0.55)';
-    ctx.fill();
+    paintRecessedTray(ctx, x, y, w, h, 44, skin.tray);
   };
 
   const drawCard = (x: number, y: number, w: number, h: number) => {
-    drawRoundedRect(ctx, x, y, w, h, 36);
-    ctx.fillStyle = '#f9fafc';
-    ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = 'rgba(209, 212, 219, 0.95)';
-    ctx.stroke();
+    paintRaisedSurface(ctx, x, y, w, h, skin.tile);
   };
 
   // Ratios: three cards, read right to left — water, sediment, acids.
@@ -203,13 +611,17 @@ export async function generateAndShareAnalysisImage(
   return 'downloaded';
 }
 
-export async function generateAndShareSettlementImage(settlement: {
-  date: string;
-  repName: string;
-  receivedToday: number;
-  priorBalance: number;
-  expenses: SettlementExpense[];
-}): Promise<'shared' | 'downloaded' | 'aborted'> {
+export async function generateAndShareSettlementImage(
+  settlement: {
+    date: string;
+    repName: string;
+    receivedToday: number;
+    priorBalance: number;
+    expenses: SettlementExpense[];
+  },
+  surface: ShareSurface = DEFAULT_SHARE_SURFACE
+): Promise<'shared' | 'downloaded' | 'aborted'> {
+  const skin = SURFACES[surface] || SURFACES[DEFAULT_SHARE_SURFACE];
   const totalCash = settlement.receivedToday + settlement.priorBalance;
   const spent = settlement.expenses.reduce(
     (sum, expense) => sum + expense.amount + expense.gratuity,
@@ -259,17 +671,45 @@ export async function generateAndShareSettlementImage(settlement: {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('تعذر تجهيز صورة التسوية.');
 
-  context.fillStyle = '#ffffff';
+  // Warm backdrop + one raised sheet, the same surface language as the analysis image.
+  const settlementPage = context.createLinearGradient(0, 0, width * 0.4, height);
+  settlementPage.addColorStop(0, skin.page.top);
+  settlementPage.addColorStop(0.55, skin.page.mid);
+  settlementPage.addColorStop(1, skin.page.bottom);
+  context.fillStyle = settlementPage;
   context.fillRect(0, 0, width, height);
+
+  const settlementGlow = context.createRadialGradient(
+    width * 0.5,
+    height * 0.12,
+    0,
+    width * 0.5,
+    height * 0.25,
+    height * 0.85
+  );
+  settlementGlow.addColorStop(0, skin.page.glow);
+  settlementGlow.addColorStop(1, 'rgba(255,255,255,0)');
+  context.fillStyle = settlementGlow;
+  context.fillRect(0, 0, width, height);
+
+  paintRaisedSurface(context, 18, 10, width - 36, height - 16, skin.panel);
+
   context.direction = 'rtl';
 
   context.textAlign = 'center';
+  context.save();
+  context.shadowColor = 'rgba(120,12,20,0.28)';
+  context.shadowBlur = 8;
+  context.shadowOffsetY = 3;
   context.fillStyle = '#e11d21';
   context.font = "900 38px 'Plus Jakarta Sans', 'Segoe UI', Tahoma, sans-serif";
   context.fillText('TAGADDOD', width / 2, 46);
+  context.restore();
 
   const dateBoxTop = 62;
   const dateBoxHeight = 44;
+  context.fillStyle = '#FFFFFF';
+  context.fillRect(left, dateBoxTop, tableWidth, dateBoxHeight);
   context.strokeStyle = '#111827';
   context.lineWidth = 2.5;
   context.strokeRect(left, dateBoxTop, tableWidth, dateBoxHeight);
@@ -297,11 +737,25 @@ export async function generateAndShareSettlementImage(settlement: {
 
   let y = repBoxTop + repBoxHeight;
 
-  context.fillStyle = '#d1d5db';
+  const headerFill = context.createLinearGradient(0, y, 0, y + headerRowHeight);
+  headerFill.addColorStop(0, '#E7EAEF');
+  headerFill.addColorStop(1, '#C6CCD6');
+  context.fillStyle = headerFill;
   context.fillRect(left, y, tableWidth, headerRowHeight);
   context.strokeStyle = '#111827';
   context.lineWidth = 2.5;
   context.strokeRect(left, y, tableWidth, headerRowHeight);
+
+  context.save();
+  context.beginPath();
+  context.rect(left, y, tableWidth, headerRowHeight);
+  context.clip();
+  const headerGloss = context.createLinearGradient(0, y, 0, y + 12);
+  headerGloss.addColorStop(0, 'rgba(255,255,255,0.9)');
+  headerGloss.addColorStop(1, 'rgba(255,255,255,0)');
+  context.fillStyle = headerGloss;
+  context.fillRect(left, y, tableWidth, 12);
+  context.restore();
 
   context.lineWidth = 1.8;
   context.beginPath();
@@ -324,8 +778,29 @@ export async function generateAndShareSettlementImage(settlement: {
     const line = sheetLines[i] || null;
     const isFilled = Boolean(line);
 
-    context.fillStyle = isFilled ? '#b7e4c7' : '#ffffff';
+    const rowFill = context.createLinearGradient(0, y, 0, y + dataRowHeight);
+    if (isFilled) {
+      rowFill.addColorStop(0, '#C6EBd3');
+      rowFill.addColorStop(1, '#A9DCBB');
+    } else {
+      rowFill.addColorStop(0, '#FFFFFF');
+      rowFill.addColorStop(1, '#F7F4EF');
+    }
+    context.fillStyle = rowFill;
     context.fillRect(left, y, tableWidth, dataRowHeight);
+
+    if (isFilled) {
+      context.save();
+      context.beginPath();
+      context.rect(left, y, tableWidth, dataRowHeight);
+      context.clip();
+      const rowGloss = context.createLinearGradient(0, y, 0, y + 9);
+      rowGloss.addColorStop(0, 'rgba(255,255,255,0.75)');
+      rowGloss.addColorStop(1, 'rgba(255,255,255,0)');
+      context.fillStyle = rowGloss;
+      context.fillRect(left, y, tableWidth, 9);
+      context.restore();
+    }
 
     context.strokeStyle = '#111827';
     context.lineWidth = 1.5;
@@ -372,16 +847,13 @@ export async function generateAndShareSettlementImage(settlement: {
   ];
 
   summaryRows.forEach((row) => {
-    context.fillStyle = '#ffffff';
-    context.fillRect(left, y, tableWidth, summaryRowHeight);
-
-    context.strokeStyle = '#111827';
-    context.lineWidth = 2;
-    context.strokeRect(left, y, tableWidth, summaryRowHeight);
+    paintRaisedSurface(context, left, y + 2, tableWidth, summaryRowHeight - 4, skin.summary);
 
     context.beginPath();
-    context.moveTo(amtDivider, y);
-    context.lineTo(amtDivider, y + summaryRowHeight);
+    context.moveTo(amtDivider, y + 8);
+    context.lineTo(amtDivider, y + summaryRowHeight - 8);
+    context.strokeStyle = 'rgba(17,24,39,0.22)';
+    context.lineWidth = 1.5;
     context.stroke();
 
     context.fillStyle = '#111827';
