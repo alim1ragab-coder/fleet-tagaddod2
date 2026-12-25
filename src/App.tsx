@@ -3787,6 +3787,7 @@ function AppContent() {
                 <AdminView
                   user={state.user}
                   accounts={state.accounts}
+                  showAppOpens={isSupervisor}
                   allowance={state.allowance}
                   adminKpis={state.adminKpis}
                   monthlySummary={state.monthlySummary}
