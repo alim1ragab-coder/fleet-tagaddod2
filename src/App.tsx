@@ -3835,7 +3835,7 @@ function AppContent() {
         </main>
 
         <footer className="hidden lg:block text-center text-xs text-[#4F4742] dark:text-[#CBC3BC] py-4">
-          TAGADDOD Fleet Operations · Structured by ALI RAGAB
+          TAGADDOD Fleet Operations · Built By Ali Ragab
         </footer>
       </div>
 
