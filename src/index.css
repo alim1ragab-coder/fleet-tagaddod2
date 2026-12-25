@@ -1175,3 +1175,36 @@ html.dark main button[data-hero-cta="true"] {
 html.dark main button[data-hero-cta="true"]:hover {
   background-color: #FCD34D;
 }
+
+/* Day mode: warm cream canvas + raised depth on the inner screens.
+   Those screens still used the old cool greys (#EDF2F7 / #F9FAFC panels,
+   #E6E7EB blocks, #D1D4DB borders) on white cards with no shadow, which read
+   washed out next to the warm home screen. Light mode only: night untouched. */
+html:not(.dark) main [class*="bg-[#EDF2F7]"],
+html:not(.dark) main [class*="bg-[#F9FAFC]"] {
+  background-color: #fbf8f4 !important;
+}
+html:not(.dark) main [class*="bg-[#E6E7EB]"] {
+  background-color: #f3ede6 !important;
+}
+html:not(.dark) main [class*="border-[#D1D4DB]"],
+html:not(.dark) main [class*="border-[#D7DBE2]"] {
+  border-color: #e2d8cd !important;
+}
+html:not(.dark) main :is(div, section, article, li, form):is(
+  [class*="rounded-2xl"], [class*="rounded-3xl"],
+  [class*="rounded-[2"], [class*="rounded-[3"]
+):is(
+  [class*="bg-white"], [class*="bg-[#FAF8F5]"], [class*="bg-[#FBF8F4]"],
+  [class*="bg-[#F3EDE6]"], [class*="bg-[#EFEAE3]"], [class*="bg-[#EDF2F7]"],
+  [class*="bg-[#F9FAFC]"]
+) {
+  box-shadow: inset 0 1px 0 #fffdf9, inset 0 -2px 0 rgba(120, 90, 70, .08),
+    0 2px 4px rgba(120, 90, 70, .10), 0 12px 22px -14px rgba(120, 90, 70, .30) !important;
+}
+html:not(.dark) main :is(div, section, form):is(
+  [class*="bg-[#EDF2F7]"], [class*="bg-[#F9FAFC]"]
+) {
+  box-shadow: inset 0 1px 0 rgba(255, 253, 249, .9), inset 0 -1px 0 rgba(120, 90, 70, .10),
+    0 2px 5px rgba(120, 90, 70, .10), 0 10px 20px -14px rgba(120, 90, 70, .28) !important;
+}
