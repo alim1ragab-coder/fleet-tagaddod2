@@ -75,7 +75,7 @@ export function HomeLauncherView({
   return (
     <div className="space-y-6">
       {/* Seamless Integrated TAGADDOD Hero Canvas */}
-      <section className="relative rounded-[28px] overflow-hidden bg-gradient-to-bl from-[#162146] via-[#3A112D] to-[#6b102e] text-white shadow-lg">
+      <section data-hero-canvas="true" className="relative rounded-[28px] overflow-hidden bg-gradient-to-bl from-[#162146] via-[#3A112D] to-[#6b102e] text-white shadow-lg">
         {!heroError && (
           <div className="relative md:absolute md:inset-y-0 md:end-0 md:w-[60%] h-52 sm:h-60 md:h-full overflow-hidden pointer-events-none select-none">
             {!heroLoaded && (
