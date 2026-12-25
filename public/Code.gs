@@ -21,7 +21,7 @@ const CONFIG = {
   SETTINGS_SHEET: 'Settings'
 };
 
-const ACCOUNT_HEADERS = ['id','name','phone','role','passwordSalt','passwordHash','avatar','createdAt'];
+const ACCOUNT_HEADERS = ['id','name','phone','role','passwordSalt','passwordHash','avatar','createdAt','lastSeenAt'];
 const TRIP_HEADERS = ['id','ownerPhone','repName','timestamp','date','place','client','allowance','createdAt','status','reviewedBy','reviewedAt'];
 const EXTRA_HEADERS = ['id','ownerPhone','repName','timestamp','date','reason','proofUrl','createdAt','status','reviewedBy','reviewedAt'];
 const CLOSE_DAY_HEADERS = ['id','ownerPhone','repName','timestamp','date','client','receivedQty','orderQty','vehicle','createdAt','invoiceImagesJson'];
@@ -639,12 +639,15 @@ function login_(payload) {
   }
   const token = Utilities.getUuid().replace(/-/g,'') + Utilities.getUuid().replace(/-/g,'');
   PropertiesService.getScriptProperties().setProperty('SESSION_' + token,JSON.stringify({phone:account.phone,expiresAt:Date.now()+CONFIG.SESSION_DAYS*86400000}));
+  touchLastSeen_(account.phone);
   return {ok:true,sessionToken:token};
 }
 
 function getState_(phone,payload) {
   const user = findAccountByPhone_(phone);
   if (!user) throw new Error('الحساب غير موجود.');
+  // Every pull of the state is an app open, so the supervisor can see who is using it.
+  touchLastSeen_(user.phone);
   const admin = isAdmin_(user);
   const page = Math.max(1,Number(payload.tripPage)||1);
   const extraPage = Math.max(1,Number(payload.extraPage)||1);
@@ -764,10 +767,11 @@ function getState_(phone,payload) {
 
 function ensureSheets_() {
   const scriptCache = CacheService.getScriptCache();
-  if (scriptCache.get('sheets_ready_v7') === '1') return;
+  if (scriptCache.get('sheets_ready_v8') === '1') return;
 
   const ss = getSpreadsheet_();
   const accounts = getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS);
+  ensureAccountsLastSeenHeader_(accounts);
   const trips = getSheet_(CONFIG.TRIPS_SHEET,TRIP_HEADERS);
   const extraDays = getSheet_(CONFIG.EXTRA_DAYS_SHEET,EXTRA_HEADERS);
   const closeDays = getSheet_(CONFIG.CLOSE_DAYS_SHEET,CLOSE_DAY_HEADERS);
@@ -808,7 +812,7 @@ function ensureSheets_() {
     invalidateCache_('settings');
   }
   migrateJourneysSheet_(ss,trips);
-  scriptCache.put('sheets_ready_v7', '1', 21600);
+  scriptCache.put('sheets_ready_v8', '1', 21600);
 }
 
 function ensureCloseDayInvoiceHeader_(sheet) {
@@ -842,6 +846,54 @@ function ensureSettlementCategoryHeader_(sheet) {
       .setFontColor('#ffffff');
   } finally {
     lock.releaseLock();
+  }
+}
+
+/** How often one account's lastSeenAt cell may be rewritten, in seconds. */
+const LAST_SEEN_THROTTLE_SECONDS = 300;
+
+/**
+ * The Accounts sheet gained a lastSeenAt column after it was already in use, so an
+ * existing sheet gets the header the first time the new code runs.
+ */
+function ensureAccountsLastSeenHeader_(sheet) {
+  try {
+    const column = ACCOUNT_HEADERS.indexOf('lastSeenAt') + 1;
+    if (!column) return;
+    const headers = sheet.getRange(1,1,1,Math.max(sheet.getLastColumn(),column)).getValues()[0]
+      .map(value => String(value || '').trim());
+    if (headers[column - 1] === 'lastSeenAt') return;
+    sheet.getRange(1,column).setValue('lastSeenAt')
+      .setFontWeight('bold')
+      .setBackground('#991b1b')
+      .setFontColor('#ffffff');
+  } catch (err) {
+    // A header problem must not stop the sheet from loading.
+  }
+}
+
+/**
+ * Stamps the account's row when it opens the app (a login, or any state pull).
+ * Throttled through the script cache so a rep refreshing ten times writes once.
+ */
+function touchLastSeen_(phone) {
+  try {
+    const normalized = normalizePhone_(phone);
+    if (!normalized) return;
+    const cache = CacheService.getScriptCache();
+    const key = 'seen_' + normalized;
+    if (cache.get(key)) return;
+    const account = findAccountByPhone_(normalized);
+    if (!account || !account._row) return;
+    const column = ACCOUNT_HEADERS.indexOf('lastSeenAt') + 1;
+    if (!column) return;
+    const stamp = new Date().toISOString();
+    getSheet_(CONFIG.ACCOUNTS_SHEET,ACCOUNT_HEADERS).getRange(account._row,column).setValue(stamp);
+    // Keep this request's copy fresh so its own response already carries the time.
+    account.lastSeenAt = stamp;
+    cache.put(key,'1',LAST_SEEN_THROTTLE_SECONDS);
+  } catch (err) {
+    // Never block a login or a state pull because the stamp failed.
   }
 }
 
@@ -1013,7 +1065,7 @@ function getAccounts_() {
 }
 
 function accountFromRow_(row,rowNumber) {
-  return {id:String(row[0]),name:String(row[1]),phone:normalizePhone_(row[2]),role:isPrimaryAdmin_(row[2]) || String(row[3]||'').toLowerCase() === 'admin' ? 'admin' : 'rep',passwordSalt:String(row[4]||''),passwordHash:String(row[5]||''),avatar:String(row[6]||''),createdAt:String(row[7]||''),_row:rowNumber};
+  return {id:String(row[0]),name:String(row[1]),phone:normalizePhone_(row[2]),role:isPrimaryAdmin_(row[2]) || String(row[3]||'').toLowerCase() === 'admin' ? 'admin' : 'rep',passwordSalt:String(row[4]||''),passwordHash:String(row[5]||''),avatar:String(row[6]||''),createdAt:String(row[7]||''),lastSeenAt:String(row[8]||''),_row:rowNumber};
 }
 
 function findAccountByPhone_(phone) {
@@ -1697,7 +1749,7 @@ function formatDate_(value) {
 }
 
 function publicAccount_(account) {
-  return {id:account.id,name:account.name,phone:account.phone,role:isAdmin_(account)?'admin':'rep',avatar:account.avatar||'',firstLogin:!account.passwordHash};
+  return {id:account.id,name:account.name,phone:account.phone,role:isAdmin_(account)?'admin':'rep',avatar:account.avatar||'',firstLogin:!account.passwordHash,lastSeenAt:account.lastSeenAt||''};
 }
 
 function isAdmin_(account) { return Boolean(account && (String(account.role) === 'admin' || isPrimaryAdmin_(account.phone))); }
