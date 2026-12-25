@@ -390,7 +390,9 @@ export function AnalysesSupervisorView({
 
       {lastLoadedAt && (
         <p className="text-center text-[10px] font-bold text-[#4A433E] dark:text-[#D0C7BF]">
-          آخر تحديث {lastLoadedAt} · {formatDay(range.from)} إلى {formatDay(range.to)}
+          آخر تحديث {lastLoadedAt} ·{' '}
+          <span dir="ltr">{formatDay(range.from)}</span> إلى{' '}
+          <span dir="ltr">{formatDay(range.to)}</span>
         </p>
       )}
     </div>
