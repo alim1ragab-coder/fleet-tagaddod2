@@ -18,6 +18,7 @@ export type TabId =
   | 'recordsTab'
   | 'settlementTab'
   | 'dispatchTab'
+  | 'repExitDetailsTab'
   | 'analysesTab'
   | 'adminTab';
 

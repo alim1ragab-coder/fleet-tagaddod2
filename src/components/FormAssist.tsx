@@ -76,9 +76,10 @@ export function scrollFieldAboveKeyboard(el: HTMLElement | null) {
 }
 
 /**
- * Prevents Enter/Next key on mobile keyboards or desktop from submitting forms accidentally.
- * Moves focus smoothly to the next editable field in the form (skipping submit buttons)
- * and scrolls the newly focused field clearly above the keyboard.
+ * Enter on a form field moves focus to the next editable field (skipping submit buttons)
+ * and scrolls the newly focused field clearly above the keyboard. On the last field it
+ * submits the form exactly like tapping its save button, so Enter never ends in a silent
+ * blur with no message.
  */
 export function handleFormEnterAsNext(e: React.KeyboardEvent<HTMLFormElement>) {
   if (e.key !== 'Enter') return;
@@ -118,7 +119,18 @@ export function handleFormEnterAsNext(e: React.KeyboardEvent<HTMLFormElement>) {
     }
     scrollFieldAboveKeyboard(nextField);
   } else {
-    target.blur();
+    // Last field: Enter means "save", the same as tapping the submit button.
+    // A disabled submit button means a save is already running, so stay put.
+    const submitter = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (!submitter || submitter.disabled) {
+      target.blur();
+      return;
+    }
+    if (typeof form.requestSubmit === 'function') {
+      form.requestSubmit(submitter);
+    } else {
+      submitter.click();
+    }
   }
 }
 

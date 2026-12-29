@@ -21,6 +21,13 @@ import {Account, DispatchHistoryItem, DispatchVehicleMapping} from '../types';
 import {SharePayload, triggerUniversalShare} from '../utils/shareHelper';
 import {formatDateDMY, matchExistingCanonicalPlace} from '../utils/arabicNormalize';
 import {
+  DEVICE_STATE_UPDATED_EVENT,
+  enqueueDispatchDrivers,
+  enqueueDispatchReps,
+  enqueueDispatchRoutes,
+  enqueueDispatchVehicleTypes,
+} from '../utils/deviceState';
+import {
   dismissFieldSuggestion,
   normalizeSuggestionTerm,
   pruneForeignTermsFromBucket,
@@ -714,6 +721,21 @@ export function DispatchView({
   const autoFilledDriverByBlockRef = useRef<Map<string, string | null>>(new Map());
 
   useEffect(() => {
+    const onDeviceStateUpdated = (evt: Event) => {
+      const keys = (evt as CustomEvent<{keys?: string[]}>)?.detail?.keys;
+      if (!Array.isArray(keys)) return;
+      if (keys.includes('veh:drivers')) setSavedDrivers(loadSavedDrivers());
+      if (keys.includes('veh:reps')) setSavedReps(loadSavedReps());
+      if (keys.includes('veh:routes')) setSavedRoutes(loadSavedRoutes());
+      if (keys.includes('veh:types')) setCustomVehicleTypes(loadCustomVehicleTypes());
+    };
+    window.addEventListener(DEVICE_STATE_UPDATED_EVENT, onDeviceStateUpdated);
+    return () => {
+      window.removeEventListener(DEVICE_STATE_UPDATED_EVENT, onDeviceStateUpdated);
+    };
+  }, []);
+
+  useEffect(() => {
     try {
       localStorage.setItem(DISPATCH_BLOCKS_STORAGE_KEY, JSON.stringify(blocks));
     } catch {
@@ -794,6 +816,7 @@ export function DispatchView({
       } catch {
         // Ignore storage quota errors
       }
+      enqueueDispatchRoutes(next);
       return next;
     });
   }, [foreignPlacesToPrune, mergedHistory]);
@@ -1379,6 +1402,7 @@ export function DispatchView({
       } catch {
         // Ignore quota
       }
+      enqueueDispatchRoutes(next);
       return next;
     });
   };
@@ -1417,6 +1441,7 @@ export function DispatchView({
       } catch {
         // Ignore quota
       }
+      enqueueDispatchDrivers(next);
       return next;
     });
   };
@@ -1510,6 +1535,7 @@ export function DispatchView({
       } catch {
         // Ignore quota
       }
+      enqueueDispatchReps(next);
       return next;
     });
   };
@@ -1792,6 +1818,7 @@ export function DispatchView({
     } catch {
       // Ignore storage quota errors
     }
+    enqueueDispatchVehicleTypes(next);
   };
 
   const handleSaveCustomVehicleType = () => {
@@ -1950,6 +1977,7 @@ export function DispatchView({
       } catch {
         // Ignore quota
       }
+      enqueueDispatchDrivers(next);
       return next;
     });
 

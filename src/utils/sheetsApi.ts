@@ -959,6 +959,27 @@ export async function checkGeolocationPermission(): Promise<GpsPermissionStatus>
   return 'prompt';
 }
 
+/** One Arabic reason per geolocation failure code, so a failed save can say what went wrong. */
+export function gpsErrorMessage(err: {code?: number} | null | undefined): string {
+  if (err?.code === 1) {
+    return 'لم يتم السماح بإذن الموقع. افتح إعدادات الموقع الجغرافي من شريط الإشعارات أو امنح التطبيق إذن الموقع ثم أعد المحاولة.';
+  }
+  if (err?.code === 2) {
+    return 'الموقع الجغرافي مغلق حالياً. افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات ثم أعد المحاولة.';
+  }
+  if (err?.code === 3) {
+    return 'تعذر التقاط الموقع. تأكد من فتح الموقع الجغرافي (GPS) من شريط الإشعارات وحاول مرة أخرى.';
+  }
+  return 'افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات أو فعّل أذونات الموقع للتطبيق.';
+}
+
+export function isGpsPermissionDeniedError(err: unknown): boolean {
+  if ((err as {code?: number} | null | undefined)?.code === 1) return true;
+  return String((err as {message?: string} | null | undefined)?.message || '').includes(
+    'لم يتم السماح'
+  );
+}
+
 export function getCurrentGpsCoordinates(): Promise<{lat: number; lng: number}> {
   if (!navigator.geolocation) {
     return Promise.reject(
@@ -980,22 +1001,60 @@ export function getCurrentGpsCoordinates(): Promise<{lat: number; lng: number}> 
           lng: Number(position.coords.longitude.toFixed(6)),
         }),
       (err) => {
-        let message =
-          'افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات أو فعّل أذونات الموقع للتطبيق.';
-        if (err.code === 1) {
-          message =
-            'لم يتم السماح بإذن الموقع. افتح إعدادات الموقع الجغرافي من شريط الإشعارات أو امنح التطبيق إذن الموقع ثم أعد المحاولة.';
-        } else if (err.code === 2) {
-          message =
-            'الموقع الجغرافي مغلق حالياً. افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات ثم أعد المحاولة.';
-        } else if (err.code === 3) {
-          message =
-            'تعذر التقاط الموقع. تأكد من فتح الموقع الجغرافي (GPS) من شريط الإشعارات وحاول مرة أخرى.';
-        }
-        reject(new Error(message));
+        reject(new Error(gpsErrorMessage(err)));
       },
       {enableHighAccuracy: true, timeout: 20000, maximumAge: 0}
     );
+  });
+}
+
+/**
+ * One precise attempt, then a single relaxed retry with the same fallback settings
+ * getBackgroundGpsCoordinates uses. A slow fix must not turn into a failed save.
+ * Rejects with the Arabic reason that explains the failure to the rep.
+ */
+export async function getGpsCoordinatesWithFallback(): Promise<{lat: number; lng: number}> {
+  let firstError: unknown = null;
+  try {
+    return await getCurrentGpsCoordinates();
+  } catch (err) {
+    // A denied permission is the user's answer; asking again only annoys him.
+    if (isGpsPermissionDeniedError(err)) throw err;
+    firstError = err;
+  }
+  if (typeof navigator === 'undefined' || !navigator.geolocation || !window.isSecureContext) {
+    throw new Error(
+      'تحديد الموقع مش متاح على الجهاز أو المتصفح ده. افتح التطبيق برابط آمن HTTPS وفعّل إذن الموقع للتطبيق.'
+    );
+  }
+  return new Promise((resolve, reject) => {
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (position) =>
+          resolve({
+            lat: Number(position.coords.latitude.toFixed(6)),
+            lng: Number(position.coords.longitude.toFixed(6)),
+          }),
+        (retryErr) => {
+          // A denied permission or a switched-off GPS is a real answer. A timeout on the
+          // relaxed retry is not, so the original reason is the honest one to show.
+          if (retryErr && (retryErr.code === 1 || retryErr.code === 2)) {
+            reject(new Error(gpsErrorMessage(retryErr)));
+            return;
+          }
+          reject(
+            firstError instanceof Error
+              ? firstError
+              : new Error(gpsErrorMessage(retryErr))
+          );
+        },
+        {enableHighAccuracy: false, timeout: 15000, maximumAge: 60000}
+      );
+    } catch {
+      reject(
+        firstError instanceof Error ? firstError : new Error(gpsErrorMessage(null))
+      );
+    }
   });
 }
 

@@ -107,6 +107,13 @@ export const SCREEN_BANNERS: Record<string, ScreenBannerSpec> = {
     icon: <DispatchSendIcon className="w-6 h-6" />,
     focus: 'center 45%',
   },
+  repExitDetails: {
+    title: 'تفاصيل خروج المناديب',
+    description: 'سجل حركة المندوب بالصوت وتابع جدول خروج وعودة المناديب لكل يوم',
+    image: `${IMG}/telecom_dispatch_card_1796847735836.jpg`,
+    icon: <DispatchSendIcon className="w-6 h-6" />,
+    focus: 'center 45%',
+  },
   admin: {
     title: 'إدارة النظام',
     description: 'الحسابات والبدل والملخص الشهري والنسخ الاحتياطي',

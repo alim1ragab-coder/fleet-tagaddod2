@@ -93,7 +93,7 @@ interface DailyClosingViewProps {
 const SAVED_TRUCKS_KEY = 'tagaddod_saved_truck_owners_v1';
 
 // Order the messages are checked in, and where each one lives on screen.
-const FIELD_ORDER = ['date', 'quantity', 'clientName', 'truckOwner', 'orderedQuantity', 'invoicePhotos'];
+const FIELD_ORDER = ['date', 'clientName', 'quantity', 'truckOwner', 'orderedQuantity', 'invoicePhotos'];
 const FIELD_IDS: Record<string, string> = {
   date: 'closingDateInput',
   quantity: 'closingQtyInput',
@@ -104,7 +104,6 @@ const FIELD_IDS: Record<string, string> = {
 };
 
 interface ClosingDraftState {
-  date: string;
   clientName: string;
   quantity: string;
   orderedQuantity: string;
@@ -116,7 +115,6 @@ interface ClosingDraftState {
 
 function loadClosingDraft(): ClosingDraftState {
   const defaults: ClosingDraftState = {
-    date: getTodayDateString(),
     clientName: '',
     quantity: '',
     orderedQuantity: '',
@@ -131,7 +129,6 @@ function loadClosingDraft(): ClosingDraftState {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return defaults;
     return {
-      date: typeof parsed.date === 'string' && parsed.date ? parsed.date : defaults.date,
       clientName: typeof parsed.clientName === 'string' ? parsed.clientName : '',
       quantity: typeof parsed.quantity === 'string' ? parsed.quantity : '',
       orderedQuantity: typeof parsed.orderedQuantity === 'string' ? parsed.orderedQuantity : '',
@@ -314,7 +311,7 @@ export function DailyClosingView({
   onToast,
 }: DailyClosingViewProps) {
   const [initialDraft] = useState<ClosingDraftState>(loadClosingDraft);
-  const [date, setDate] = useState(initialDraft.date);
+  const [date, setDate] = useState('');
   const [clientName, setClientName] = useState(initialDraft.clientName);
   const [quantity, setQuantity] = useState(initialDraft.quantity);
   const [orderedQuantity, setOrderedQuantity] = useState(initialDraft.orderedQuantity);
@@ -362,7 +359,6 @@ export function DailyClosingView({
       return;
     }
     const baseDraft = {
-      date,
       clientName,
       quantity,
       orderedQuantity,
@@ -385,7 +381,7 @@ export function DailyClosingView({
         // Ignore storage quota errors
       }
     }
-  }, [date, clientName, quantity, orderedQuantity, truckOwner, invoicePhotos, analysisId, factoryAnalysis]);
+  }, [clientName, quantity, orderedQuantity, truckOwner, invoicePhotos, analysisId, factoryAnalysis]);
   const [busy, setBusy] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<LightboxImageState | null>(null);
   const [lightboxImgError, setLightboxImgError] = useState(false);
@@ -620,7 +616,7 @@ export function DailyClosingView({
     }
     const sameClient =
       normalizeClientKey(record.clientName) === normalizeClientKey(clientName);
-    if (!sameClient || record.date !== date) setAnalysisId(null);
+    if (!sameClient || (date && record.date !== date)) setAnalysisId(null);
   }, [analyses, analysisId, clientName, date]);
 
   const formatAnalysisClock = (iso: string): string => {
@@ -756,7 +752,7 @@ export function DailyClosingView({
 
   const validateCurrentForm = (): boolean => {
     const next: Record<string, string> = {};
-    if (!date) next.date = 'اختر تاريخ التقفيل.';
+    if (!date) next.date = 'اختر التاريخ أولاً';
     if (!clientName.trim()) next.clientName = 'اكتب اسم العميل.';
     const receivedNum = Number(quantity);
     if (!quantity.trim()) next.quantity = 'أدخل الكمية المستلمة.';
@@ -970,6 +966,7 @@ export function DailyClosingView({
       } catch {
         // Ignore storage errors
       }
+      setDate('');
       setClientName('');
       setQuantity('');
       setOrderedQuantity('');
@@ -1015,7 +1012,7 @@ export function DailyClosingView({
                 className="flex items-center gap-1.5 text-[12px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug"
               >
                 <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0" />
-                <span className="whitespace-normal break-words">1. التاريخ</span>
+                <span className="whitespace-normal break-words">1. التاريخ *</span>
               </label>
               <DateInputDMY
                 id="closingDateInput"
@@ -1031,42 +1028,14 @@ export function DailyClosingView({
               <FieldError message={errors.date} />
             </div>
 
-            {/* 2. الكمية المستلمة */}
-            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#191612] border border-[#DDD4CA] dark:border-[#3A3035] space-y-1.5 sm:space-y-2 shadow-xs">
-              <label
-                htmlFor="closingQtyInput"
-                className="flex items-center gap-1.5 text-[12px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug"
-              >
-                <Scale className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0" />
-                <span className="whitespace-normal break-words">2. الكمية المستلمة</span>
-              </label>
-              <input
-                id="closingQtyInput"
-                type="number"
-                required
-                min="0"
-                step="any"
-                inputMode="decimal"
-                dir="ltr"
-                value={quantity}
-                onChange={(e) => {
-                  setQuantity(e.target.value);
-                  clearError('quantity');
-                }}
-                placeholder="مثال: 735.30"
-                className={`w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]${invalidFieldClass(Boolean(errors.quantity))}`}
-              />
-              <FieldError message={errors.quantity} />
-            </div>
-
-            {/* 3. اسم العميل */}
+            {/* 2. اسم العميل */}
             <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#141918] border border-[#DDD4CA] dark:border-[#3A3035] space-y-1.5 sm:space-y-2 shadow-xs">
               <label
                 htmlFor="closingClientInput"
                 className="flex items-center gap-1.5 text-[12px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug"
               >
                 <Building2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0" />
-                <span className="whitespace-normal break-words">3. اسم العميل</span>
+                <span className="whitespace-normal break-words">2. اسم العميل</span>
               </label>
               <SmartSuggestionInput
                 id="closingClientInput"
@@ -1086,6 +1055,34 @@ export function DailyClosingView({
                 className={`w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 pe-8 sm:pe-10 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-semibold bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]${invalidFieldClass(Boolean(errors.clientName))}`}
               />
               <FieldError message={errors.clientName} />
+            </div>
+
+            {/* 3. الكمية المستلمة */}
+            <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#191612] border border-[#DDD4CA] dark:border-[#3A3035] space-y-1.5 sm:space-y-2 shadow-xs">
+              <label
+                htmlFor="closingQtyInput"
+                className="flex items-center gap-1.5 text-[12px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug"
+              >
+                <Scale className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0" />
+                <span className="whitespace-normal break-words">3. الكمية المستلمة</span>
+              </label>
+              <input
+                id="closingQtyInput"
+                type="number"
+                required
+                min="0"
+                step="any"
+                inputMode="decimal"
+                dir="ltr"
+                value={quantity}
+                onChange={(e) => {
+                  setQuantity(e.target.value);
+                  clearError('quantity');
+                }}
+                placeholder="مثال: 735.30"
+                className={`w-full min-w-0 px-2.5 sm:px-4 py-2.5 sm:py-3 min-h-[44px] sm:min-h-[48px] text-xs sm:text-base font-bold font-mono-tabular bg-[#FAF8F5] dark:bg-[#141012] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl focus:outline-none focus:border-[#6b102e]${invalidFieldClass(Boolean(errors.quantity))}`}
+              />
+              <FieldError message={errors.quantity} />
             </div>
 
             {/* 4. عربية مين */}

@@ -131,6 +131,15 @@ function persistAnalysisDraft(draft: AnalysisDraftState): void {
   }
 }
 
+/**
+ * What came of registering a client's location from the analysis gate.
+ * `reason` is the Arabic sentence the modal shows when the registration failed.
+ */
+export interface RegisterClientLocationResult {
+  ok: boolean;
+  reason?: string;
+}
+
 interface AnalysisViewProps {
   repName: string;
   repPhone?: string;
@@ -139,7 +148,7 @@ interface AnalysisViewProps {
   savedClients?: string[];
   onAddClient?: (clientName: string) => void;
   hasSavedClientLocation: (clientName: string) => boolean;
-  onRegisterClientLocation: (clientName: string) => Promise<boolean>;
+  onRegisterClientLocation: (clientName: string) => Promise<RegisterClientLocationResult>;
   onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error', duration?: number) => void;
 }
 
@@ -508,8 +517,8 @@ export function AnalysisView({
     }
   };
 
-  // The gate closes the moment he taps: the location keeps registering in the background,
-  // and the analysis it was holding is released straight away.
+  // The sheet closes the moment he taps: the location registers in the background through
+  // the offline queue, and the analysis it was holding is released straight away.
   const handleRegisterLocationFromModal = () => {
     const targetClient = missingLocationClient.trim();
     if (!targetClient) return;
@@ -521,21 +530,17 @@ export function AnalysisView({
       commitAnalysis(pending);
     }
 
+    // Never awaited on screen: a save that cannot go through right now waits in the
+    // queue (السجلات) and leaves on its own, so nothing holds him here.
     void onRegisterClientLocation(targetClient)
-      .then((registered) => {
-        if (registered || hasSavedClientLocation(targetClient)) {
+      .then((outcome) => {
+        if (outcome.ok || hasSavedClientLocation(targetClient)) {
           recordFieldSuggestion('analysis:client', targetClient);
           onToast('تم تسجيل موقع العميل ✓', 'success');
-          return;
         }
-        onToast(
-          'معرفناش نسجل موقع العميل. اتأكد إن إذن الموقع (GPS) مفتوح للتطبيق وإن النت شغال، وجرب تاني.',
-          'error',
-          6000
-        );
       })
       .catch(() => {
-        onToast('معرفناش نسجل موقع العميل. جرب تاني.', 'error', 6000);
+        // The queue and its panel carry the failure; the tap must never block on it.
       });
   };
 

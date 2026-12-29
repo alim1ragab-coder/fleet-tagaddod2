@@ -17,5 +17,20 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "إملاء صوتي",
+      "short_name": "إملاء صوتي",
+      "description": "فتح تفاصيل خروج المناديب وبدء التسجيل الصوتي فورًا",
+      "url": "/?view=rep-exits&autostart=1",
+      "icons": [
+        {
+          "src": "/assets/aistudio/logo_a5e4a73f.PNG",
+          "sizes": "1024x1024",
+          "type": "image/png"
+        }
+      ]
+    }
   ]
 }

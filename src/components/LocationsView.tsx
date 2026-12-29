@@ -14,6 +14,7 @@ import {
   checkGeolocationPermission,
   extractLatLngFromMapsUrl,
   getCurrentGpsCoordinates,
+  getGpsCoordinatesWithFallback,
   reverseGeocodePlace,
 } from '../utils/sheetsApi';
 import {recordFieldSuggestion} from '../utils/suggestionStore';
@@ -194,6 +195,8 @@ export function LocationsView({
   const [saveBusy, setSaveBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const [gpsWarning, setGpsWarning] = useState('');
+  // A failed save stays on screen with its reason until the rep retries or it succeeds.
+  const [saveError, setSaveError] = useState('');
   const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
 
   const duplicateGroups = useMemo(
@@ -344,6 +347,7 @@ export function LocationsView({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaveError('');
     const trimmedName = clientName.trim();
     if (!trimmedName) {
       onToast('أدخل اسم العميل أولًا.', 'warning');
@@ -362,7 +366,8 @@ export function LocationsView({
     setSaveBusy(true);
     try {
       if (!finalUrl && (!finalLat || !finalLng)) {
-        const coords = await getCurrentGpsCoordinates();
+        // Precise fix first, one relaxed retry after it: a slow fix is not a failure.
+        const coords = await getGpsCoordinatesWithFallback();
         setGpsWarning('');
         finalLat = String(coords.lat);
         finalLng = String(coords.lng);
@@ -404,6 +409,7 @@ export function LocationsView({
         notes: notes.trim(),
       });
       if (ok) {
+        setSaveError('');
         recordFieldSuggestion('location:client', trimmedName);
         if (finalPlace) {
           recordFieldSuggestion('location:place', finalPlace);
@@ -426,6 +432,7 @@ export function LocationsView({
         error?.message ||
         'افتح إعدادات الموقع الجغرافي (GPS) من شريط الإشعارات أو فعّل أذونات الموقع للتطبيق.';
       setGpsWarning(msg);
+      setSaveError(msg);
       onToast(msg, 'warning', 7000);
     } finally {
       setSaveBusy(false);
@@ -569,7 +576,28 @@ export function LocationsView({
             </div>
           </div>
 
-          <div className="pt-1">
+          <div className="pt-1 space-y-2.5">
+            {saveError && (
+              <div
+                role="alert"
+                className="rounded-2xl bg-[#FDF2F6] dark:bg-[#2C141E] border-2 border-[#7D0F2E]/60 dark:border-[#9B1D42] p-3.5 space-y-2.5"
+              >
+                <div className="flex items-start gap-2.5 text-xs font-bold text-[#6b102e] dark:text-amber-200 leading-relaxed">
+                  <AlertTriangle className="w-4 h-4 text-[#7D0F2E] dark:text-amber-300 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="font-extrabold">موقع العميل ماتحفظش. السبب:</p>
+                    <p className="mt-0.5 break-words">{saveError}</p>
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={saveBusy || gpsBusy}
+                  className="w-full min-h-[40px] rounded-xl bg-[#6b102e] hover:bg-[#881337] disabled:opacity-50 text-white text-xs font-extrabold"
+                >
+                  حاول تاني
+                </button>
+              </div>
+            )}
             <button
               type="submit"
               disabled={saveBusy || gpsBusy}

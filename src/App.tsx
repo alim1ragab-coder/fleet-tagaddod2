@@ -21,6 +21,7 @@ import {AdminView} from './components/AdminView';
 import {AnalysesSupervisorView} from './components/AnalysesSupervisorView';
 import {SCREEN_BANNERS, ScreenBanner} from './components/ScreenBanner';
 import {AnalysisView} from './components/AnalysisView';
+import type {RegisterClientLocationResult} from './components/AnalysisView';
 import {
   InAppUpdateState,
   LoginView,
@@ -31,6 +32,7 @@ import {BasculeTollsView} from './components/BasculeTollsView';
 import {ConfirmModal, ConfirmModalConfig} from './components/ConfirmModal';
 import {DailyClosingView} from './components/DailyClosingView';
 import {DispatchView} from './components/DispatchView';
+import {RepExitDetailsView} from './components/RepExitDetailsView';
 import {
   BasculeTollIcon,
   ClientGpsIcon,
@@ -67,6 +69,14 @@ import {
 } from './utils/pinGuard';
 import {QueueDetailsPanel, QueueDetailLine} from './components/QueueDetailsPanel';
 import {buildAnalysisClientSuggestions} from './utils/analysisClientSources';
+import {
+  DEVICE_STATE_UPDATED_EVENT,
+  enqueueLedgerEntry,
+  enqueueLedgerEntryDeleted,
+  enqueueLedgerFixed,
+  pullDeviceState,
+  pushDeviceStateQueue,
+} from './utils/deviceState';
 import {SettlementView} from './components/SettlementView';
 import {ExtraDayFormView, TripFormView} from './components/TripsAndExtraView';
 import {
@@ -114,9 +124,10 @@ import {
   apiPost,
   compareAppVersions,
   extractLatLngFromMapsUrl,
-  getBackgroundGpsCoordinates,
   getCurrentAppVersion,
+  getGpsCoordinatesWithFallback,
   getTodayDateString,
+  isGpsPermissionDeniedError,
   newRequestId,
   normalizePhone,
   reverseGeocodePlace,
@@ -247,6 +258,20 @@ function loadBasculeLedger(phone?: string): BasculeTollLedger {
 
 const NAV_STATE_STORAGE_KEY = 'tagaddod_last_nav_state_v1';
 
+function readLaunchShortcut(): {openRepExits: boolean; autostartVoice: boolean} {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const viewParam = params.get('view');
+    const autostartParam = params.get('autostart');
+    return {
+      openRepExits: viewParam === 'rep-exits',
+      autostartVoice: autostartParam === '1' || autostartParam === 'true',
+    };
+  } catch {
+    return {openRepExits: false, autostartVoice: false};
+  }
+}
+
 function loadSavedNavState(cachedUser: AppState['user']): {
   view: 'app' | 'profile';
   activeTab: TabId;
@@ -259,6 +284,14 @@ function loadSavedNavState(cachedUser: AppState['user']): {
   };
   try {
     const token = localStorage.getItem(APP_CONFIG.sessionKey);
+    const shortcut = readLaunchShortcut();
+    if (shortcut.openRepExits && cachedUser && token && cachedUser.role === 'admin') {
+      return {
+        view: 'app',
+        activeTab: 'repExitDetailsTab',
+        recordsSubView: 'home',
+      };
+    }
     if (!cachedUser || !token) return fallback;
     const raw = localStorage.getItem(NAV_STATE_STORAGE_KEY);
     if (!raw) return fallback;
@@ -356,6 +389,8 @@ function AppContent() {
   }, []);
 
   const [initialNav] = useState(() => loadSavedNavState(state.user));
+  const pendingShortcutRef = useRef(readLaunchShortcut());
+  const [autoStartVoice, setAutoStartVoice] = useState(false);
   const [view, setView] = useState<'app' | 'auth' | 'profile'>(initialNav.view);
   const [activeTab, setActiveTab] = useState<TabId>(initialNav.activeTab);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
@@ -607,6 +642,20 @@ function AppContent() {
     setBasculeLedger(loadBasculeLedger(state.user?.phone));
   }, [state.user?.phone]);
 
+  useEffect(() => {
+    const onDeviceStateUpdated = (evt: Event) => {
+      const keys = (evt as CustomEvent<{keys?: string[]}>)?.detail?.keys;
+      if (!Array.isArray(keys)) return;
+      if (keys.some((k) => k.startsWith('ledger:') || k.startsWith('ledgerFixed:'))) {
+        setBasculeLedger(loadBasculeLedger(stateRef.current.user?.phone));
+      }
+    };
+    window.addEventListener(DEVICE_STATE_UPDATED_EVENT, onDeviceStateUpdated);
+    return () => {
+      window.removeEventListener(DEVICE_STATE_UPDATED_EVENT, onDeviceStateUpdated);
+    };
+  }, []);
+
   const updateBasculeLedger = useCallback(
     (updater: (prev: BasculeTollLedger) => BasculeTollLedger) => {
       const storageKey = getBasculeLedgerKey(stateRef.current.user?.phone);
@@ -684,6 +733,45 @@ function AppContent() {
 
   const sessionToken = () => localStorage.getItem(APP_CONFIG.sessionKey) || '';
   const isAdmin = state.user?.role === 'admin';
+
+  useEffect(() => {
+    const shortcut = pendingShortcutRef.current;
+    if (!shortcut.openRepExits) return;
+
+    const token = sessionToken();
+    if (!state.user) {
+      if (!token) {
+        setView('auth');
+      }
+      return;
+    }
+
+    pendingShortcutRef.current = {openRepExits: false, autostartVoice: false};
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('view');
+      url.searchParams.delete('autostart');
+      window.history.replaceState(
+        window.history.state,
+        '',
+        url.pathname + url.search + url.hash
+      );
+    } catch {
+      // تجاهل أخطاء تحديث الرابط
+    }
+
+    if (!isAdmin) {
+      showToast('هذه الصفحة متاحة للمشرف فقط.', 'error');
+      return;
+    }
+
+    setView('app');
+    setActiveTab('repExitDetailsTab');
+    if (shortcut.autostartVoice) {
+      setAutoStartVoice(true);
+    }
+    void pullState(false);
+  }, [isAdmin, state.user]);
   // The analyses screen is for the supervisor account only.
   const isSupervisor =
     isAdmin && normalizePhone(state.user?.phone) === PRIMARY_ADMIN_PHONE;
@@ -855,6 +943,7 @@ function AppContent() {
           if (showMessage) {
             showToast('تم تحديث البيانات من Google Sheets.', 'success');
           }
+          void pullDeviceState();
           return true;
         } catch (error: any) {
           const msg = error?.message || 'تعذر تحميل بيانات الحساب من Google Sheets.';
@@ -1033,20 +1122,47 @@ function AppContent() {
                 }
               : item.payload;
 
-          if (
-            item.action === 'add_location' &&
-            !String(payloadToSend?.place || '').trim()
-          ) {
+          if (item.action === 'add_location') {
             const rawLat = Number(payloadToSend?.lat);
             const rawLng = Number(payloadToSend?.lng);
-            const coords =
+            let coords =
               Number.isFinite(rawLat) &&
               Number.isFinite(rawLng) &&
               payloadToSend?.lat !== '' &&
               payloadToSend?.lng !== ''
                 ? {lat: rawLat, lng: rawLng}
                 : extractLatLngFromMapsUrl(payloadToSend?.mapsUrl);
-            if (coords) {
+
+            // Queued with no fix (the rep's GPS or network was down when he tapped): read one
+            // now, so the entry leaves the moment a fix and the network are both available.
+            if (!coords) {
+              try {
+                coords = await getGpsCoordinatesWithFallback();
+              } catch (gpsError: any) {
+                const reason =
+                  gpsError?.message?.trim() ||
+                  'معرفناش نقرا موقع الجهاز. افتح الموقع الجغرافي (GPS) وحاول تاني.';
+                const failure: Error & {isBusinessError?: boolean} = new Error(reason);
+                // A refused permission or a switched-off GPS will not fix itself, so it lands
+                // in the queue panel with the reason instead of retrying forever.
+                failure.isBusinessError = isGpsPermissionDeniedError(gpsError);
+                throw failure;
+              }
+              const filledPayload = {
+                ...payloadToSend,
+                lat: String(coords.lat),
+                lng: String(coords.lng),
+                mapsUrl: `https://www.google.com/maps?q=${coords.lat},${coords.lng}`,
+              };
+              payloadToSend = filledPayload;
+              const filledQueue = queueRef.current.map((q) =>
+                q.requestId === item.requestId ? {...q, payload: filledPayload} : q
+              );
+              queueRef.current = filledQueue;
+              setMutationQueue(filledQueue);
+            }
+
+            if (!String(payloadToSend?.place || '').trim()) {
               const resolvedPlace = await reverseGeocodePlace(coords.lat, coords.lng).catch(
                 () => ''
               );
@@ -1329,9 +1445,11 @@ function AppContent() {
       pullState(false).then((ok) => {
         if (ok) syncMutationQueue();
       });
+      void pushDeviceStateQueue();
     }
     const onOnline = async () => {
       setOnline(true);
+      void pushDeviceStateQueue();
       await pullState(true);
       await syncMutationQueue();
     };
@@ -1679,33 +1797,30 @@ function AppContent() {
   );
 
   const handleRegisterCurrentClientLocation = useCallback(
-    async (clientName: string): Promise<boolean> => {
-      try {
-        const name = clientName.trim();
-        if (!name) return false;
-        if (!stateRef.current.user) return false;
-        if (hasSavedClientLocation(name)) return false;
-
-        const coords = await getBackgroundGpsCoordinates();
-        if (!coords) return false;
-
-        const {lat, lng} = coords;
-        const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
-        const resolvedPlace = await reverseGeocodePlace(lat, lng).catch(() => '');
-
-        if (hasSavedClientLocation(name)) return false;
-
-        return enqueueMutation('add_location', {
-          clientName: name,
-          place: resolvedPlace.slice(0, 150),
-          mapsUrl,
-          lat: String(lat),
-          lng: String(lng),
-          notes: '',
-        });
-      } catch {
-        return false;
+    async (clientName: string): Promise<RegisterClientLocationResult> => {
+      const name = clientName.trim();
+      if (!name) {
+        return {ok: false, reason: 'اكتب اسم العميل الأول.'};
       }
+      if (!stateRef.current.user) {
+        return {ok: false, reason: 'الجلسة انتهت. سجل دخول تاني وجرب.'};
+      }
+      // Already registered: the gate is satisfied, so there is nothing left to do.
+      if (hasSavedClientLocation(name)) return {ok: true};
+
+      // Never waits on the GPS. The entry goes into the offline queue straight away, so the
+      // rep's tap always ends at once, and the fix is read at send time: a rep with the GPS
+      // off or no network still gets his client recorded, and it leaves once both are back.
+      const queued = enqueueMutation('add_location', {
+        clientName: name,
+        place: '',
+        mapsUrl: '',
+        lat: '',
+        lng: '',
+        notes: '',
+      });
+      if (queued || hasSavedClientLocation(name)) return {ok: true};
+      return {ok: false, reason: 'مقدرناش نحفظ موقع العميل. جرب تاني بعد شوية.'};
     },
     [enqueueMutation, hasSavedClientLocation]
   );
@@ -2078,6 +2193,7 @@ function AppContent() {
       'recordsTab',
       'settlementTab',
       'dispatchTab',
+      'repExitDetailsTab',
       'adminTab',
       'analysesTab',
     ].includes(tab);
@@ -2103,7 +2219,10 @@ function AppContent() {
     }
 
     const activeIsAdmin = activeUser?.role === 'admin';
-    if ((tab === 'adminTab' || tab === 'dispatchTab') && !activeIsAdmin) {
+    if (
+      (tab === 'adminTab' || tab === 'dispatchTab' || tab === 'repExitDetailsTab') &&
+      !activeIsAdmin
+    ) {
       showToast('هذه الصفحة متاحة للمشرف فقط.', 'error');
       return;
     }
@@ -2123,6 +2242,7 @@ function AppContent() {
         'dailyClosingTab',
         'basculeTollsTab',
         'dispatchTab',
+        'repExitDetailsTab',
       ].includes(tab) &&
       activeUser
     ) {
@@ -2700,6 +2820,12 @@ function AppContent() {
       id: 'dispatchTab',
       label: 'تحرك سيارة',
       icon: <DispatchSendIcon className="w-4 h-4" />,
+      adminOnly: true,
+    },
+    {
+      id: 'repExitDetailsTab',
+      label: 'تفاصيل خروج المناديب',
+      icon: <RecordsLedgerIcon className="w-4 h-4" />,
       adminOnly: true,
     },
     ...(isSupervisor
@@ -3352,6 +3478,7 @@ function AppContent() {
                       fixedCustody: amount,
                       currentBalance: amount,
                     }));
+                    enqueueLedgerFixed(state.user?.phone, amount);
                     if (state.user) {
                       enqueueMutation('add_settlement', {
                         date: getTodayDateString(),
@@ -3370,6 +3497,7 @@ function AppContent() {
                       currentBalance: entry.balanceAfter,
                       entries: [entry, ...prev.entries],
                     }));
+                    enqueueLedgerEntry(state.user?.phone, entry);
                     if (state.user) {
                       const expenses = [
                         ...(entry.basculeItems || []).map((b) => ({
@@ -3416,6 +3544,7 @@ function AppContent() {
                         entries: prev.entries.filter((item) => item.id !== id),
                       };
                     });
+                    enqueueLedgerEntryDeleted(state.user?.phone, id);
                     showToast('تم حذف العملية محلياً وإرجاع قيمتها لرصيد العهدة.', 'warning');
                   }}
                   onToast={showToast}
@@ -3682,6 +3811,21 @@ function AppContent() {
                       enqueueMutation('delete_dispatch_vehicle', {vehicleNumber});
                     }
                   }}
+                  onToast={showToast}
+                />
+              )}
+
+              {activeTab === 'repExitDetailsTab' && state.user && isAdmin && (
+                <RepExitDetailsView
+                  accounts={state.accounts}
+                  serverDispatches={state.dispatches || []}
+                  serverVehicles={state.dispatchVehicles || []}
+                  closeDays={state.closeDays || []}
+                  dailyClosings={dailyClosings || []}
+                  savedClients={state.savedClients || []}
+                  savedPlaces={state.savedPlaces || []}
+                  autoStartVoice={autoStartVoice}
+                  onAutoStartConsumed={() => setAutoStartVoice(false)}
                   onToast={showToast}
                 />
               )}
