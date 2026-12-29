@@ -179,6 +179,8 @@ function handleAction_(request) {
     return {ok:true,...res};
   }
 
+  if (action === 'save_rep_movement') return saveRepMovement_(payload.row,session.phone);
+
   switch (action) {
     case 'add_trip': {
       const owner = admin ? findAccountByPhone_(payload.repPhone) : actor;
@@ -1982,3 +1984,83 @@ function output_(data,callback) {
   return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
 }
 
+
+
+/* ---------------------------------------------------------------------------
+ * حركات المناديب (rep movements)
+ * New action save_rep_movement + its own sheet. Nothing above is modified:
+ * no existing sheet, header, column, action, session or login logic is touched.
+ * ------------------------------------------------------------------------- */
+const REP_MOVEMENT_SHEET_TITLE = 'حركات المناديب';
+const REP_MOVEMENT_SHEET_NAMES = ['حركات المناديب','RepMovements'];
+const REP_MOVEMENT_HEADERS = ['المندوب','العربية','الوجهة','اتحرك الساعة كام','رجع الساعة كام','اسم العميل','الكمية نازلة بكام','الكمية اللي جابها كام','تم','id','day','createdAt','updatedAt','createdByPhone'];
+const REP_MOVEMENT_ID_COL = 10;
+const REP_MOVEMENT_DATA_FIRST_COL = 1;
+const REP_MOVEMENT_DATA_LAST_COL = 9;
+const REP_MOVEMENT_DAY_COL = 11;
+const REP_MOVEMENT_CREATED_COL = 12;
+const REP_MOVEMENT_UPDATED_COL = 13;
+const REP_MOVEMENT_PHONE_COL = 14;
+
+function getRepMovementsSheet_() {
+  const ss = getSpreadsheet_();
+  let sh = null;
+  for (let i = 0; i < REP_MOVEMENT_SHEET_NAMES.length && !sh; i++) {
+    sh = ss.getSheetByName(REP_MOVEMENT_SHEET_NAMES[i]);
+  }
+  if (!sh) {
+    sh = ss.insertSheet(REP_MOVEMENT_SHEET_TITLE);
+    sh.setRightToLeft(true);
+  }
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, REP_MOVEMENT_HEADERS.length).setValues([REP_MOVEMENT_HEADERS]);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, REP_MOVEMENT_HEADERS.length).setFontWeight('bold').setBackground('#991b1b').setFontColor('#ffffff');
+    sh.getRange(1, REP_MOVEMENT_PHONE_COL, sh.getMaxRows(), 1).setNumberFormat('@');
+    sh.setRightToLeft(true);
+  }
+  return sh;
+}
+
+function saveRepMovement_(row, phone) {
+  const input = row && typeof row === 'object' ? row : {};
+  const id = String(input.id || '').trim();
+  if (!id) throw new Error('معرّف الحركة (id) مطلوب.');
+  const sh = getRepMovementsSheet_();
+  const cell = value => (value === undefined || value === null ? '' : value);
+  const values = [
+    cell(input.repName),
+    cell(input.vehicle),
+    cell(input.destination),
+    cell(input.departTime),
+    cell(input.returnTime),
+    cell(input.client),
+    cell(input.orderedQty),
+    cell(input.receivedQty),
+    input.done === true || String(input.done).trim().toLowerCase() === 'true'
+  ];
+  const now = new Date().toISOString();
+  const lastRow = sh.getLastRow();
+  let targetRow = 0;
+  if (lastRow >= 2) {
+    const ids = sh.getRange(2, REP_MOVEMENT_ID_COL, lastRow - 1, 1).getValues();
+    for (let i = 0; i < ids.length; i++) {
+      if (String(ids[i][0] || '').trim() === id) { targetRow = i + 2; break; }
+    }
+  }
+  if (targetRow) {
+    const width = REP_MOVEMENT_DATA_LAST_COL - REP_MOVEMENT_DATA_FIRST_COL + 1;
+    sh.getRange(targetRow, REP_MOVEMENT_DATA_FIRST_COL, 1, width).setValues([values]);
+    sh.getRange(targetRow, REP_MOVEMENT_UPDATED_COL).setValue(now);
+    return {ok:true,data:{id:id,updated:true}};
+  }
+  const createdAt = String(input.createdAt || now);
+  const newRow = values.concat([id, String(input.day || ''), createdAt, '', '']);
+  sh.appendRow(newRow);
+  // The phone is stored as text on purpose: the leading 0 of an Egyptian number
+  // must survive, so the cell is formatted and written explicitly.
+  const phoneCell = sh.getRange(sh.getLastRow(), REP_MOVEMENT_PHONE_COL);
+  phoneCell.setNumberFormat('@');
+  phoneCell.setValue(String(phone || ''));
+  return {ok:true,data:{id:id,updated:false}};
+}
