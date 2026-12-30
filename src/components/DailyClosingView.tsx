@@ -185,6 +185,37 @@ function composeVehicleLine(truckOwner: string, analysisVehicle: string): string
   return `${own} · ${linked}`;
 }
 
+const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+
+/** 1 -> ١, so the second invoice image is «_٢». */
+function arabicIndicNumber(value: number): string {
+  return String(value)
+    .split('')
+    .map((digit) => ARABIC_INDIC_DIGITS[Number(digit)] ?? digit)
+    .join('');
+}
+
+/** dd-mm-yyyy: day first like every date he reads, with dashes a file name can hold. */
+function formatFileDate(isoDate?: string): string {
+  const match = String(isoDate || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!match) return String(isoDate || '').trim() || '-';
+  const [, year, month, day] = match;
+  return `${day.padStart(2, '0')}-${month.padStart(2, '0')}-${year}`;
+}
+
+/**
+ * Both quantities are kept to three decimals, the same rounding the sheet does,
+ * so what he types is what the row and the share text carry.
+ */
+function roundQuantity(raw: string): number {
+  const normalized = String(raw ?? '').replace(/[٠-٩]/g, (digit) =>
+    String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))
+  );
+  const value = Number(normalized.trim());
+  if (!Number.isFinite(value)) return NaN;
+  return Math.round((value + Number.EPSILON) * 1000) / 1000;
+}
+
 interface LightboxImageState {
   src: string;
   externalUrl?: string;
@@ -345,6 +376,8 @@ export function DailyClosingView({
   } | null>(null);
   const cropBoxRef = useRef<HTMLDivElement | null>(null);
   const cropDraggingRef = useRef<'nw' | 'ne' | 'sw' | 'se' | null>(null);
+  /** When the analysis sheet opened, so a tap that was already on its way cannot pick an option. */
+  const choiceOpenedAtRef = useRef(0);
   const [confirmModal, setConfirmModal] = useState<ConfirmModalConfig | null>(null);
   const isFirstDraftRenderRef = useRef(true);
   const skipNextDraftPersistRef = useRef(false);
@@ -479,6 +512,33 @@ export function DailyClosingView({
         .filter(Boolean),
     [mergedAdminRecords]
   );
+
+  // Every spelling of a client folds onto one key, and the key remembers the
+  // spelling that is actually registered (most used; the newest one breaks a
+  // tie). A near-identical name is the same client, so the row keeps the
+  // registered spelling instead of opening a second client.
+  const clientDirectory = useMemo(() => {
+    const map = new Map<string, {label: string; count: number}>();
+    clientSuggestions.forEach((raw) => {
+      const label = raw.replace(/\s+/g, ' ').trim();
+      const key = normalizeClientKey(label);
+      if (!key) return;
+      const entry = map.get(key);
+      if (entry) {
+        entry.count += 1;
+      } else {
+        map.set(key, {label, count: 1});
+      }
+    });
+    return map;
+  }, [clientSuggestions]);
+
+  const resolveClientName = (raw: string): string => {
+    const label = String(raw || '').replace(/\s+/g, ' ').trim();
+    const key = normalizeClientKey(label);
+    if (!key) return label;
+    return clientDirectory.get(key)?.label || label;
+  };
 
   const adminDayRecords = useMemo(() => {
     if (!isAdmin) return [];
@@ -754,15 +814,15 @@ export function DailyClosingView({
     const next: Record<string, string> = {};
     if (!date) next.date = 'اختر التاريخ أولاً';
     if (!clientName.trim()) next.clientName = 'اكتب اسم العميل.';
-    const receivedNum = Number(quantity);
+    const receivedNum = roundQuantity(quantity);
     if (!quantity.trim()) next.quantity = 'أدخل الكمية المستلمة.';
     else if (!Number.isFinite(receivedNum) || receivedNum <= 0)
       next.quantity = 'الكمية المستلمة يجب أن تكون رقماً أكبر من صفر (يقبل الكسور مثل 735.30).';
     if (!truckOwner.trim()) next.truckOwner = 'اكتب اسم صاحب العربية (عربية مين).';
-    const orderedNum = Number(orderedQuantity);
-    if (!orderedQuantity.trim()) next.orderedQuantity = 'أدخل الكمية المطلوبة في الأوردر.';
+    const orderedNum = roundQuantity(orderedQuantity);
+    if (!orderedQuantity.trim()) next.orderedQuantity = 'أدخل الكمية النازلة في الأوردر.';
     else if (!Number.isFinite(orderedNum) || orderedNum <= 0)
-      next.orderedQuantity = 'الكمية المطلوبة يجب أن تكون رقماً أكبر من صفر.';
+      next.orderedQuantity = 'الكمية النازلة في الأوردر يجب أن تكون رقماً أكبر من صفر.';
     if (invoicePhotos.length === 0) next.invoicePhotos = 'أضف صورة واحدة على الأقل للفاتورة.';
 
     setErrors(next);
@@ -784,7 +844,8 @@ export function DailyClosingView({
 
     const photos = getClosingPhotos(rec);
     const analysisRecord = rec.analysisId ? getAnalysisById(rec.analysisId) : undefined;
-    const safeClient = (rec.clientName?.trim() || rec.truckOwner || 'عميل').replace(/\s+/g, '_');
+    const fileDate = formatFileDate(rec.date);
+    const safeClient = (rec.clientName?.trim() || rec.truckOwner || 'عميل').replace(/\s+/g, '-');
     const attachments: ShareAttachment[] = [];
 
     if (photos.length > 0) {
@@ -813,13 +874,13 @@ export function DailyClosingView({
       }
       attachments.push({
         dataUrl: firstDataUrl,
-        filename: `تقفيل_${rec.date}_${safeClient}_1.jpg`,
+        filename: `تقفيل_${fileDate}_${safeClient}_${arabicIndicNumber(1)}.jpg`,
       });
       photos.slice(1).forEach((photo, index) => {
         if (!photo.dataUrl) return;
         attachments.push({
           dataUrl: photo.dataUrl,
-          filename: `تقفيل_${rec.date}_${safeClient}_${index + 2}.jpg`,
+          filename: `تقفيل_${fileDate}_${safeClient}_${arabicIndicNumber(index + 2)}.jpg`,
         });
       });
     } else if (analysisRecord) {
@@ -833,7 +894,10 @@ export function DailyClosingView({
           analysis: analysisToLabResult(analysisRecord),
           factoryAnalysis: Boolean(rec.factoryAnalysis),
         });
-        attachments.push({dataUrl: card, filename: `تقفيل_${rec.date}_${safeClient}.jpg`});
+        attachments.push({
+          dataUrl: card,
+          filename: `تقفيل_${fileDate}_${safeClient}_${arabicIndicNumber(1)}.jpg`,
+        });
       } catch {
         // Text-only share is still valid.
       }
@@ -926,12 +990,18 @@ export function DailyClosingView({
       const chosenAnalysis = choice.analysisId
         ? analyses.find((a) => a.id === choice.analysisId)
         : undefined;
+      // The registered spelling wins, and both quantities carry the three decimals.
+      const resolvedClientName = resolveClientName(clientName);
+      const receivedRounded = roundQuantity(quantity);
+      const orderedRounded = roundQuantity(orderedQuantity);
       const record: DailyClosingRecord = {
         id: `close_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         date,
-        clientName: clientName.trim(),
-        quantity: quantity.trim(),
-        orderedQuantity: orderedQuantity.trim(),
+        clientName: resolvedClientName,
+        quantity: Number.isFinite(receivedRounded) ? String(receivedRounded) : quantity.trim(),
+        orderedQuantity: Number.isFinite(orderedRounded)
+          ? String(orderedRounded)
+          : orderedQuantity.trim(),
         truckOwner: truckOwner.trim(),
         repName: user?.name?.trim() || truckOwner.trim(),
         repPhone: user?.phone || '',
@@ -989,6 +1059,7 @@ export function DailyClosingView({
     if (!validateCurrentForm()) return;
     setPendingChoiceId(null);
     setAnalysisChoiceStep('choice');
+    choiceOpenedAtRef.current = Date.now();
     setAnalysisChoiceOpen(true);
   };
 
@@ -1035,7 +1106,7 @@ export function DailyClosingView({
                 className="flex items-center gap-1.5 text-[12px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug"
               >
                 <Building2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0" />
-                <span className="whitespace-normal break-words">2. اسم العميل</span>
+                <span className="whitespace-normal break-words">2. اسم العميل *</span>
               </label>
               <SmartSuggestionInput
                 id="closingClientInput"
@@ -1064,7 +1135,7 @@ export function DailyClosingView({
                 className="flex items-center gap-1.5 text-[12px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug"
               >
                 <Scale className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0" />
-                <span className="whitespace-normal break-words">3. الكمية المستلمة</span>
+                <span className="whitespace-normal break-words">3. الكمية المستلمة *</span>
               </label>
               <input
                 id="closingQtyInput"
@@ -1092,7 +1163,7 @@ export function DailyClosingView({
                 className="flex items-center gap-1.5 text-[12px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug"
               >
                 <Truck className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0" />
-                <span className="whitespace-normal break-words">4. عربية مين</span>
+                <span className="whitespace-normal break-words">4. عربية مين *</span>
               </label>
               <SmartSuggestionInput
                 id="dailyClosingTruckOwner"
@@ -1130,7 +1201,7 @@ export function DailyClosingView({
               <FieldError message={errors.truckOwner} />
             </div>
 
-            {/* 5. الكمية المطلوبة في الأوردر */}
+            {/* 5. الكمية النازلة في الأوردر */}
             <div className="min-w-0 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white dark:bg-[#201116] border border-[#DDD4CA] dark:border-[#3A3035] space-y-1.5 sm:space-y-2 shadow-xs">
               <div className="flex items-start justify-between gap-1">
                 <label
@@ -1138,7 +1209,7 @@ export function DailyClosingView({
                   className="flex items-start gap-1 text-[11.5px] sm:text-[15px] font-extrabold text-[#6b102e] dark:text-[#EEF0E8] leading-snug min-w-0"
                 >
                   <ClipboardList className="w-4 h-4 sm:w-5 sm:h-5 text-[#6b102e] dark:text-[#DFC484] shrink-0 mt-0.5" />
-                  <span className="whitespace-normal break-words">5. الكمية المطلوبة بالأوردر *</span>
+                  <span className="whitespace-normal break-words">5. الكمية النازلة في الأوردر *</span>
                 </label>
                 <span className="hidden sm:inline text-xs font-extrabold text-[#6b102e] dark:text-[#DFC484] shrink-0">
                   للمشرف فقط
@@ -1484,7 +1555,18 @@ export function DailyClosingView({
             role="dialog"
             aria-modal="true"
           >
-            <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#161214] border-2 border-[#6b102e]/60 dark:border-[#881337] shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
+            <div
+              className="w-full max-w-md rounded-2xl bg-white dark:bg-[#161214] border-2 border-[#6b102e]/60 dark:border-[#881337] shadow-2xl overflow-hidden max-h-[85vh] flex flex-col"
+              onClickCapture={(e) => {
+                // The sheet opens under the finger that pressed «حفظ». The tail of that
+                // same tap must not pick an option: until the sheet has been on screen
+                // for a moment, taps on it are ignored.
+                if (Date.now() - choiceOpenedAtRef.current < 400) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }}
+            >
               <div className="relative px-4 py-3 border-b border-[#EFEAE3] dark:border-[#261F23] flex items-center justify-center shrink-0">
                 <h3 className="w-full px-11 text-center text-[13.5px] font-extrabold leading-snug text-[#1E1A18] dark:text-[#F5F2F0]">
                   {analysisChoiceStep === 'choice'
@@ -1606,7 +1688,7 @@ export function DailyClosingView({
                                     ) : (
                                       item.id === promotedAnalysisId && (
                                         <span className="whitespace-nowrap px-1 py-0.5 rounded-md bg-[#F3E3EA] dark:bg-[#3A2030] text-[#6b102e] dark:text-amber-300 text-[8px] font-extrabold leading-none">
-                                          الأنسب للرحلة
+                                          الأنسب
                                         </span>
                                       )
                                     )}
@@ -1708,7 +1790,7 @@ export function DailyClosingView({
                   متابعة المشرف للأوردرات المقفلة
                 </h3>
                 <p className="text-xs text-[#4A433E] dark:text-[#D0C7BF]">
-                  اختر يوماً معيناً لعرض المندوب، عربية مين، الكمية المستلمة، كمية الأوردر، وصور الفواتير
+                  اختر يوماً معيناً لعرض المندوب، عربية مين، الكمية المستلمة، الكمية النازلة في الأوردر، وصور الفواتير
                 </p>
               </div>
             </div>
@@ -1798,7 +1880,7 @@ export function DailyClosingView({
                           </strong>
                         </div>
                         <div>
-                          <span className="text-[#4A433E] dark:text-[#D0C7BF]">نازل بالأوردر: </span>
+                          <span className="text-[#4A433E] dark:text-[#D0C7BF]">النازلة في الأوردر: </span>
                           <strong className="font-mono-tabular text-amber-700 dark:text-amber-300">
                             {rec.orderedQuantity || '—'}
                           </strong>
@@ -1852,7 +1934,7 @@ export function DailyClosingView({
                       <th className="py-2.5 px-3 text-start">اسم المندوب</th>
                       <th className="py-2.5 px-3 text-start">اتحرك بعربية مين</th>
                       <th className="py-2.5 px-3 text-start">اسم العميل</th>
-                      <th className="py-2.5 px-3 text-start">الكمية المطلوبة في الأوردر</th>
+                      <th className="py-2.5 px-3 text-start">الكمية النازلة في الأوردر</th>
                       <th className="py-2.5 px-3 text-start">الكمية المستلمة</th>
                       <th className="py-2.5 px-3 text-start">الفواتير</th>
                     </tr>
