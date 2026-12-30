@@ -356,7 +356,7 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
             const prevActive = document.activeElement as HTMLElement | null;
             suppressClickRef.current = {
               button: pending.button,
-              until: Date.now() + 550,
+              until: Date.now() + 350,
             };
             syntheticClickRef.current = true;
             try {
@@ -408,11 +408,14 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
         return;
       }
       const target = ev.target as HTMLElement | null;
-      if (target && (target === sup.button || sup.button.contains(target))) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        suppressClickRef.current = null;
-      }
+      // The synthetic tap above already ran this button's action, and that action may
+      // have opened a dialog right under the finger. The browser's own click is the
+      // tail of the same tap, so it is swallowed whatever it now lands on — otherwise
+      // it would press a button in the dialog nobody meant to press.
+      void target;
+      ev.preventDefault();
+      ev.stopPropagation();
+      suppressClickRef.current = null;
     };
 
     const onFocusIn = (ev: FocusEvent) => {
