@@ -407,12 +407,10 @@ export function FormAssistProvider({children}: {children: React.ReactNode}) {
         suppressClickRef.current = null;
         return;
       }
-      const target = ev.target as HTMLElement | null;
       // The synthetic tap above already ran this button's action, and that action may
       // have opened a dialog right under the finger. The browser's own click is the
       // tail of the same tap, so it is swallowed whatever it now lands on — otherwise
       // it would press a button in the dialog nobody meant to press.
-      void target;
       ev.preventDefault();
       ev.stopPropagation();
       suppressClickRef.current = null;

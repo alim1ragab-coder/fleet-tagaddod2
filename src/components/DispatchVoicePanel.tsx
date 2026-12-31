@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import {Account, DispatchVehicleMapping} from '../types';
+import {normalizeArabicText} from '../utils/arabicNormalize';
 import {
   findMatchingOpenMovements,
   formatQuantityDisplay,
@@ -353,10 +354,14 @@ export function DispatchVoicePanel({
 
   const todayKey = getLocalDayKey();
 
-  const todayMovements = useMemo(
-    () => movements.filter((m) => m.day === todayKey),
-    [movements, todayKey]
-  );
+  const todayMovements = useMemo(() => {
+    const keyword = normalizeArabicText('مطاعم');
+    return movements.filter((m) => {
+      if (m.day !== todayKey) return false;
+      const destNorm = normalizeArabicText(String(m.destination || ''));
+      return !(destNorm && destNorm.includes(keyword));
+    });
+  }, [movements, todayKey]);
 
   const summary = useMemo(() => summarizeTodayMovements(todayMovements), [todayMovements]);
 

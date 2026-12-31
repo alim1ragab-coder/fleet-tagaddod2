@@ -12,6 +12,7 @@ import {
   Moon,
   RefreshCw,
   Sun,
+  Truck,
   Wifi,
   WifiOff,
   X,
@@ -32,6 +33,12 @@ import {BasculeTollsView} from './components/BasculeTollsView';
 import {ConfirmModal, ConfirmModalConfig} from './components/ConfirmModal';
 import {DailyClosingView} from './components/DailyClosingView';
 import {DispatchView} from './components/DispatchView';
+import {MovementReportView} from './components/MovementReportView';
+import {
+  hasSeenMovementUpdate,
+  markMovementUpdateSeen,
+  MovementUpdateModal,
+} from './components/MovementUpdateModal';
 import {RepExitDetailsView} from './components/RepExitDetailsView';
 import {
   BasculeTollIcon,
@@ -87,6 +94,7 @@ import {
   CloseDaySheetRecord,
   DailyClosingRecord,
   ExtraDay,
+  MovementReport,
   QueuedMutation,
   RecordsSubView,
   TabId,
@@ -161,6 +169,7 @@ const EMPTY_STATE: AppState = {
   dispatchesSupported: false,
   dispatchVehicles: [],
   dismissedDispatchVehicles: [],
+  movementReports: [],
   queueVersion: 0,
   allowance: 50,
 };
@@ -394,6 +403,7 @@ function AppContent() {
   const [view, setView] = useState<'app' | 'auth' | 'profile'>(initialNav.view);
   const [activeTab, setActiveTab] = useState<TabId>(initialNav.activeTab);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [movementUpdateSeenKey, setMovementUpdateSeenKey] = useState('');
   const [headerHidden, setHeaderHidden] = useState(false);
   const lastScrollYRef = useRef(0);
   const [recordsSubView, setRecordsSubView] = useState<RecordsSubView>(initialNav.recordsSubView);
@@ -891,6 +901,9 @@ function AppContent() {
               : [],
             dismissedDispatchVehicles: Array.isArray(data.dismissedDispatchVehicles)
               ? data.dismissedDispatchVehicles
+              : [],
+            movementReports: Array.isArray(data.movementReports)
+              ? data.movementReports
               : [],
             queueVersion: Number(data.queueVersion) || 0,
             allowance: Number.isFinite(Number(data.allowance)) ? Number(data.allowance) : 50,
@@ -2194,6 +2207,7 @@ function AppContent() {
       'settlementTab',
       'dispatchTab',
       'repExitDetailsTab',
+      'movementReportTab',
       'adminTab',
       'analysesTab',
     ].includes(tab);
@@ -2243,6 +2257,7 @@ function AppContent() {
         'basculeTollsTab',
         'dispatchTab',
         'repExitDetailsTab',
+        'movementReportTab',
       ].includes(tab) &&
       activeUser
     ) {
@@ -2810,6 +2825,11 @@ function AppContent() {
     {id: 'extraDayTab', label: 'يوم عمل إضافي', icon: <ExtraShiftIcon className="w-4 h-4" />},
     {id: 'locationsTab', label: 'مواقع العملاء', icon: <ClientGpsIcon className="w-4 h-4" />},
     {id: 'settlementTab', label: 'تسوية العهدة', icon: <SettlementWalletIcon className="w-4 h-4" />},
+    {
+      id: 'movementReportTab',
+      label: 'إبلاغ التحركات',
+      icon: <Truck className="w-4 h-4" />,
+    },
     {
       id: 'recordsTab',
       label: 'السجلات',
@@ -3820,12 +3840,38 @@ function AppContent() {
                   accounts={state.accounts}
                   serverDispatches={state.dispatches || []}
                   serverVehicles={state.dispatchVehicles || []}
+                  movementReports={state.movementReports || []}
                   closeDays={state.closeDays || []}
                   dailyClosings={dailyClosings || []}
                   savedClients={state.savedClients || []}
                   savedPlaces={state.savedPlaces || []}
                   autoStartVoice={autoStartVoice}
                   onAutoStartConsumed={() => setAutoStartVoice(false)}
+                  onToast={showToast}
+                />
+              )}
+
+              {activeTab === 'movementReportTab' && state.user && (
+                <MovementReportView
+                  user={state.user}
+                  serverReports={state.movementReports || []}
+                  savedPlaces={state.savedPlaces || []}
+                  savedClients={state.savedClients || []}
+                  clientLocations={state.clientLocations || []}
+                  sessionToken={sessionToken}
+                  onUpsertLocalReport={(report: MovementReport) => {
+                    setState((prev) => {
+                      const list = Array.isArray(prev.movementReports)
+                        ? [...prev.movementReports]
+                        : [];
+                      const idx = list.findIndex((item) => item.id === report.id);
+                      if (idx >= 0) list[idx] = {...list[idx], ...report};
+                      else list.unshift(report);
+                      const next = {...prev, movementReports: list};
+                      stateRef.current = next;
+                      return next;
+                    });
+                  }}
                   onToast={showToast}
                 />
               )}
@@ -4097,6 +4143,23 @@ function AppContent() {
       <ConfirmModal
         config={confirmModal}
         onClose={() => setConfirmModal(null)}
+      />
+
+      <MovementUpdateModal
+        open={Boolean(
+          view !== 'auth' &&
+            state.user &&
+            state.user.role === 'rep' &&
+            movementUpdateSeenKey !== (normalizePhone(state.user.phone) || state.user.id || '') &&
+            !hasSeenMovementUpdate(state.user.phone, state.user.id)
+        )}
+        onTryNow={() => {
+          if (!state.user) return;
+          const key = normalizePhone(state.user.phone) || state.user.id || '';
+          markMovementUpdateSeen(state.user.phone, state.user.id);
+          setMovementUpdateSeenKey(key);
+          void handleOpenTab('movementReportTab');
+        }}
       />
     </div>
     </AdminPinProvider>

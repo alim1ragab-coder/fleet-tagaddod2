@@ -1,11 +1,12 @@
 import {useEffect, useMemo, useState} from 'react';
-import {CalendarDays, Check, ChevronDown, X} from 'lucide-react';
+import {AlertTriangle, CalendarDays, Check, ExternalLink, X} from 'lucide-react';
 import {
   Account,
   CloseDaySheetRecord,
   DailyClosingRecord,
   DispatchHistoryItem,
   DispatchVehicleMapping,
+  MovementReport,
 } from '../types';
 import {formatDateDMY, normalizeArabicText} from '../utils/arabicNormalize';
 import {DEVICE_STATE_UPDATED_EVENT, enqueueLocalRepOverrides} from '../utils/deviceState';
@@ -50,6 +51,7 @@ export interface RepExitDetailsViewProps {
   accounts: Account[];
   serverDispatches?: DispatchHistoryItem[];
   serverVehicles?: DispatchVehicleMapping[];
+  movementReports?: MovementReport[];
   closeDays?: CloseDaySheetRecord[];
   dailyClosings?: DailyClosingRecord[];
   savedClients?: string[];
@@ -68,19 +70,34 @@ interface QuantityMatchResult {
   kind: 'matched' | 'warn' | 'muted';
 }
 
+interface TimedValue {
+  hhmm: string;
+  ms: number | null;
+  sourceLabel: string;
+}
+
 interface RepExitRow {
   id: string;
   voiceId?: string;
+  reportId?: string;
   repName: string;
   isLocalRep: boolean;
+  destination: string;
+  vehicleType: string;
   vehicle: string;
   client: string;
+  departed: TimedValue | null;
+  returned: TimedValue | null;
   departedAt: string;
   returnedAt: string;
+  notes: string[];
+  hasProblems: boolean;
+  photoUrls: string[];
   quantityMatch: QuantityMatchResult;
+  completeness: number;
   collapsed: boolean;
   sortKey: string;
-  source: 'dispatch' | 'voice' | 'merged';
+  source: 'dispatch' | 'voice' | 'report' | 'merged';
 }
 
 interface NormalizedClosing {
@@ -96,6 +113,13 @@ function normalizePart(raw?: string): string {
   return normalizeArabicText(String(raw || ''))
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+const RESTAURANTS_KEYWORD = normalizeArabicText('مطاعم');
+
+function isExcludedRestaurantsDestination(raw?: string): boolean {
+  const norm = normalizeArabicText(String(raw || ''));
+  return Boolean(norm && norm.includes(RESTAURANTS_KEYWORD));
 }
 
 function normalizeDigits(raw?: string): string {
@@ -259,6 +283,107 @@ function timeToMinutes(hhmm?: string): number | null {
     return null;
   }
   return h * 60 + m;
+}
+
+function parseTimestampMs(iso?: string): number | null {
+  const clean = String(iso || '').trim();
+  if (!clean) return null;
+  const ms = new Date(clean).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function shiftLocalDayKey(dayKey: string, deltaDays: number): string {
+  const m = String(dayKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays);
+  return getLocalDayKey(d);
+}
+
+function isAfterMidnightLocal(iso?: string): boolean {
+  const clean = String(iso || '').trim();
+  if (!clean) return false;
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return false;
+  const hour = d.getHours();
+  return hour >= 0 && hour < 6;
+}
+
+function getReportDayKey(report: MovementReport): string {
+  return extractDayKey(report.reportedAt) || extractDayKey(report.day);
+}
+
+function pickEarlierTime(candidates: (TimedValue | null | undefined)[]): TimedValue | null {
+  const valid = candidates.filter((c): c is TimedValue => Boolean(c && c.hhmm));
+  if (valid.length === 0) return null;
+  valid.sort((a, b) => {
+    if (a.ms !== null && b.ms !== null && a.ms !== b.ms) return a.ms - b.ms;
+    const aMin = timeToMinutes(a.hhmm);
+    const bMin = timeToMinutes(b.hhmm);
+    if (aMin !== null && bMin !== null && aMin !== bMin) return aMin - bMin;
+    if (a.ms !== null && b.ms === null) return -1;
+    if (a.ms === null && b.ms !== null) return 1;
+    return 0;
+  });
+  return valid[0];
+}
+
+function pickEarlierText(candidates: {value?: string; ms: number | null}[]): string {
+  const valid = candidates
+    .map((c) => ({value: String(c.value || '').trim(), ms: c.ms}))
+    .filter((c) => Boolean(c.value));
+  if (valid.length === 0) return '';
+  valid.sort((a, b) => {
+    if (a.ms !== null && b.ms !== null && a.ms !== b.ms) return a.ms - b.ms;
+    if (a.ms !== null && b.ms === null) return -1;
+    if (a.ms === null && b.ms !== null) return 1;
+    return 0;
+  });
+  return valid[0].value;
+}
+
+function isSafePhotoUrl(raw?: string): string {
+  const clean = String(raw || '').trim();
+  if (!clean) return '';
+  if (
+    clean.startsWith('https://') ||
+    clean.startsWith('http://') ||
+    clean.startsWith('data:image/')
+  ) {
+    return clean;
+  }
+  return '';
+}
+
+function pushUniqueText(list: string[], raw?: string): void {
+  const clean = String(raw || '').trim();
+  if (!clean) return;
+  const norm = normalizePart(clean);
+  if (!list.some((existing) => normalizePart(existing) === norm)) {
+    list.push(clean);
+  }
+}
+
+function computeCompleteness(row: {
+  destination: string;
+  vehicleType: string;
+  vehicle: string;
+  departedAt: string;
+  returnedAt: string;
+  quantityMatch: QuantityMatchResult;
+}): number {
+  let score = 0;
+  if (row.destination.trim()) score += 1;
+  if (row.vehicleType.trim() || row.vehicle.trim()) score += 1;
+  if (row.departedAt.trim()) score += 1;
+  if (row.returnedAt.trim()) score += 1;
+  if (row.quantityMatch.kind === 'matched') score += 1;
+  return score;
+}
+
+function formatBlockTitle(destination: string, vehicleType: string): string {
+  return [String(destination || '').trim(), String(vehicleType || '').trim()]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 function formatQtyText(rawQty: number | string | undefined, unit?: string): string {
@@ -426,6 +551,7 @@ export function RepExitDetailsView({
   accounts,
   serverDispatches = [],
   serverVehicles = [],
+  movementReports = [],
   closeDays = [],
   dailyClosings = [],
   savedClients = [],
@@ -534,7 +660,7 @@ export function RepExitDetailsView({
       setVoiceMovements(updated);
       setExternalMovementsVersion((v) => v + 1);
     }
-    if (row.source === 'dispatch' || row.source === 'merged') {
+    if (row.source === 'dispatch' || row.source === 'merged' || row.source === 'report') {
       setCollapsedDispatchIds((prev) => {
         const next = new Set(prev);
         if (nextVal) {
@@ -587,14 +713,68 @@ export function RepExitDetailsView({
 
   const rows = useMemo<RepExitRow[]>(() => {
     const activeDay = selectedDate || todayKey;
+    const nextDay = shiftLocalDayKey(activeDay, 1);
 
     const dayDispatches = mergedDispatches.filter(
-      (item) => extractDayKey(item.createdAt) === activeDay
+      (item) =>
+        extractDayKey(item.createdAt) === activeDay &&
+        !isExcludedRestaurantsDestination(item.routeTo)
     );
-    const dayVoice = voiceMovements.filter((m) => m.day === activeDay);
+    const dayVoice = voiceMovements.filter(
+      (m) => m.day === activeDay && !isExcludedRestaurantsDestination(m.destination)
+    );
+
+    // Only departure reports with moved === true create or merge into blocks
+    const dayDepartureReports = movementReports
+      .filter(
+        (r) =>
+          r &&
+          r.type === 'departure' &&
+          r.moved === true &&
+          getReportDayKey(r) === activeDay
+      )
+      .sort((a, b) => (parseTimestampMs(a.reportedAt) || 0) - (parseTimestampMs(b.reportedAt) || 0));
+
+    // Return reports on activeDay, plus overnight after-midnight returns from nextDay
+    const candidateReturnReports = movementReports
+      .filter((r) => {
+        if (!r || r.type !== 'return') return false;
+        const rDay = getReportDayKey(r);
+        if (rDay === activeDay) return true;
+        if (nextDay && rDay === nextDay && isAfterMidnightLocal(r.reportedAt)) return true;
+        return false;
+      })
+      .sort((a, b) => (parseTimestampMs(a.reportedAt) || 0) - (parseTimestampMs(b.reportedAt) || 0));
+
+    interface WorkingRow {
+      id: string;
+      voiceId?: string;
+      reportId?: string;
+      sourceRepName: string;
+      repName: string;
+      isLocalRep: boolean;
+      dispDestination: string;
+      dispDestMs: number | null;
+      dispVehicleType: string;
+      dispVehicleMs: number | null;
+      reportDestination: string;
+      reportDestMs: number | null;
+      reportVehicleType: string;
+      reportVehicleMs: number | null;
+      vehicle: string;
+      client: string;
+      departedCandidates: (TimedValue | null)[];
+      returnedCandidates: (TimedValue | null)[];
+      notes: string[];
+      hasProblems: boolean;
+      photoUrls: string[];
+      hasReturnReport: boolean;
+      collapsed: boolean;
+      source: 'dispatch' | 'voice' | 'report' | 'merged';
+    }
 
     const matchedVoiceIds = new Set<string>();
-    const out: RepExitRow[] = [];
+    const working: WorkingRow[] = [];
 
     for (const disp of dayDispatches) {
       const matchedVoice = dayVoice.find(
@@ -614,11 +794,10 @@ export function RepExitDetailsView({
             .filter(Boolean)
             .join(' + ')
         : '';
-      const vehicle = voiceVehicle || dispVehicle;
-      const departedAt =
-        extractLocalTimeHHMM(disp.createdAt) ||
-        (matchedVoice ? sanitizeTimeString(matchedVoice.departedAt) : '');
-      const returnedAt = matchedVoice
+      const dispMs = parseTimestampMs(disp.createdAt);
+      const dispHHMM = extractLocalTimeHHMM(disp.createdAt);
+      const voiceDepHHMM = matchedVoice ? sanitizeTimeString(matchedVoice.departedAt) : '';
+      const voiceRetHHMM = matchedVoice
         ? sanitizeTimeString(matchedVoice.returnedAt) || String(matchedVoice.returnedAt || '').trim()
         : '';
       const client = (matchedVoice?.client || '').trim();
@@ -630,18 +809,44 @@ export function RepExitDetailsView({
       const isLocalRep = !sourceRepName && Boolean(localRepName);
       const isCollapsed = Boolean(matchedVoice?.collapsed) || collapsedDispatchIds.has(rowId);
 
-      out.push({
+      working.push({
         id: rowId,
         voiceId: matchedVoice?.id,
+        sourceRepName,
         repName,
         isLocalRep,
-        vehicle,
+        dispDestination: String(disp.routeTo || '').trim(),
+        dispDestMs: dispMs,
+        dispVehicleType: String(disp.vehicleType || '').trim(),
+        dispVehicleMs: dispMs,
+        reportDestination: '',
+        reportDestMs: null,
+        reportVehicleType: '',
+        reportVehicleMs: null,
+        vehicle: voiceVehicle || dispVehicle,
         client,
-        departedAt,
-        returnedAt,
-        quantityMatch: matchClosingQuantity({repName, client, vehicle}, activeDay, allClosings),
+        departedCandidates: [
+          dispHHMM
+            ? {hhmm: dispHHMM, ms: dispMs, sourceLabel: 'من تسجيل العربية'}
+            : null,
+          voiceDepHHMM
+            ? {
+                hhmm: voiceDepHHMM,
+                ms: matchedVoice ? parseTimestampMs(matchedVoice.createdAt) : null,
+                sourceLabel: 'من تسجيل صوتي',
+              }
+            : null,
+        ],
+        returnedCandidates: [
+          voiceRetHHMM
+            ? {hhmm: voiceRetHHMM, ms: null, sourceLabel: 'من تسجيل صوتي'}
+            : null,
+        ],
+        notes: [],
+        hasProblems: false,
+        photoUrls: [],
+        hasReturnReport: false,
         collapsed: isCollapsed,
-        sortKey: departedAt || extractLocalTimeHHMM(disp.createdAt) || '',
         source: matchedVoice ? 'merged' : 'dispatch',
       });
     }
@@ -662,23 +867,254 @@ export function RepExitDetailsView({
       const isLocalRep = !sourceRepName && Boolean(localRepName);
       const client = String(vm.client || '').trim();
 
-      out.push({
+      working.push({
         id: rowId,
         voiceId: vm.id,
+        sourceRepName,
         repName,
         isLocalRep,
+        dispDestination: '',
+        dispDestMs: null,
+        dispVehicleType: '',
+        dispVehicleMs: null,
+        reportDestination: '',
+        reportDestMs: null,
+        reportVehicleType: '',
+        reportVehicleMs: null,
         vehicle,
         client,
-        departedAt,
-        returnedAt,
-        quantityMatch: matchClosingQuantity({repName, client, vehicle}, activeDay, allClosings),
+        departedCandidates: [
+          departedAt
+            ? {hhmm: departedAt, ms: parseTimestampMs(vm.createdAt), sourceLabel: 'من تسجيل صوتي'}
+            : null,
+        ],
+        returnedCandidates: [
+          returnedAt ? {hhmm: returnedAt, ms: null, sourceLabel: 'من تسجيل صوتي'} : null,
+        ],
+        notes: [],
+        hasProblems: false,
+        photoUrls: [],
+        hasReturnReport: false,
         collapsed: Boolean(vm.collapsed),
-        sortKey: departedAt || extractLocalTimeHHMM(vm.createdAt) || '',
         source: 'voice',
       });
     }
 
+    // Merge departure movementReports into matching rep blocks, or create a new block immediately
+    for (const rep of dayDepartureReports) {
+      const repNameNorm = normalizePart(rep.repName);
+      const repMs = parseTimestampMs(rep.reportedAt);
+      const repHHMM = extractLocalTimeHHMM(rep.reportedAt);
+
+      let matched: WorkingRow | undefined;
+      if (repNameNorm) {
+        const candidates = working.filter(
+          (w) => !w.reportId && normalizePart(w.repName) === repNameNorm
+        );
+        if (candidates.length === 1) {
+          matched = candidates[0];
+        } else if (candidates.length > 1) {
+          const repVehNorm = normalizePart(rep.vehicleType);
+          const vehMatch = repVehNorm
+            ? candidates.find((w) =>
+                normalizePart(w.dispVehicleType || w.vehicle).includes(repVehNorm)
+              )
+            : undefined;
+          if (vehMatch) {
+            matched = vehMatch;
+          } else {
+            matched = [...candidates].sort((a, b) => {
+              const aDep = pickEarlierTime(a.departedCandidates);
+              const bDep = pickEarlierTime(b.departedCandidates);
+              const aDiff =
+                aDep?.ms !== null && aDep?.ms !== undefined && repMs !== null
+                  ? Math.abs(aDep.ms - repMs)
+                  : Number.MAX_SAFE_INTEGER;
+              const bDiff =
+                bDep?.ms !== null && bDep?.ms !== undefined && repMs !== null
+                  ? Math.abs(bDep.ms - repMs)
+                  : Number.MAX_SAFE_INTEGER;
+              return aDiff - bDiff;
+            })[0];
+          }
+        }
+      }
+
+      const photoSafe = isSafePhotoUrl(rep.photoUrl) || isSafePhotoUrl(rep.photoDataUrl);
+      if (matched) {
+        matched.reportId = rep.id;
+        matched.source = 'merged';
+        if (rep.destinationTo) {
+          matched.reportDestination = String(rep.destinationTo).trim();
+          matched.reportDestMs = repMs;
+        }
+        if (rep.vehicleType) {
+          matched.reportVehicleType = String(rep.vehicleType).trim();
+          matched.reportVehicleMs = repMs;
+          if (!matched.vehicle) matched.vehicle = matched.reportVehicleType;
+        }
+        if (!matched.client && rep.orderClient) {
+          matched.client = String(rep.orderClient).trim();
+        }
+        if (repHHMM) {
+          matched.departedCandidates.push({
+            hhmm: repHHMM,
+            ms: repMs,
+            sourceLabel: 'من إبلاغ المندوب',
+          });
+        }
+        pushUniqueText(matched.notes, rep.notes);
+        if (rep.hasProblems === true) matched.hasProblems = true;
+        if (photoSafe && !matched.photoUrls.includes(photoSafe)) {
+          matched.photoUrls.push(photoSafe);
+        }
+      } else {
+        const rowId = `r_${rep.id}`;
+        const sourceRepName = String(rep.repName || '').trim();
+        const localRepName = sourceRepName ? '' : (localRepOverrides[rowId] || '').trim();
+        const repName = sourceRepName || localRepName;
+        const isLocalRep = !sourceRepName && Boolean(localRepName);
+        const notes: string[] = [];
+        pushUniqueText(notes, rep.notes);
+
+        working.push({
+          id: rowId,
+          reportId: rep.id,
+          sourceRepName,
+          repName,
+          isLocalRep,
+          dispDestination: '',
+          dispDestMs: null,
+          dispVehicleType: '',
+          dispVehicleMs: null,
+          reportDestination: String(rep.destinationTo || '').trim(),
+          reportDestMs: repMs,
+          reportVehicleType: String(rep.vehicleType || '').trim(),
+          reportVehicleMs: repMs,
+          vehicle: String(rep.vehicleType || '').trim(),
+          client: String(rep.orderClient || '').trim(),
+          departedCandidates: [
+            repHHMM
+              ? {hhmm: repHHMM, ms: repMs, sourceLabel: 'من إبلاغ المندوب'}
+              : null,
+          ],
+          returnedCandidates: [],
+          notes,
+          hasProblems: rep.hasProblems === true,
+          photoUrls: photoSafe ? [photoSafe] : [],
+          hasReturnReport: false,
+          collapsed: collapsedDispatchIds.has(rowId),
+          source: 'report',
+        });
+      }
+    }
+
+    // Attach return reports to the latest open departure of the same rep (never create standalone return blocks)
+    for (const ret of candidateReturnReports) {
+      const repNameNorm = normalizePart(ret.repName);
+      if (!repNameNorm) continue;
+      const retMs = parseTimestampMs(ret.reportedAt);
+      const retHHMM = extractLocalTimeHHMM(ret.reportedAt);
+      const retDay = getReportDayKey(ret);
+
+      const openCandidates = working.filter((w) => {
+        if (w.hasReturnReport) return false;
+        if (normalizePart(w.repName) !== repNameNorm) return false;
+        const dep = pickEarlierTime(w.departedCandidates);
+        // After-midnight return on activeDay belongs to previous day unless this activeDay departure already left earlier
+        if (retDay === activeDay && isAfterMidnightLocal(ret.reportedAt)) {
+          if (dep?.ms !== null && dep?.ms !== undefined && retMs !== null) {
+            return dep.ms <= retMs;
+          }
+          return false;
+        }
+        return true;
+      });
+
+      if (openCandidates.length === 0) continue;
+
+      // Latest open departure for the same rep
+      const target = [...openCandidates].sort((a, b) => {
+        const aDep = pickEarlierTime(a.departedCandidates);
+        const bDep = pickEarlierTime(b.departedCandidates);
+        const aMs = aDep?.ms ?? -1;
+        const bMs = bDep?.ms ?? -1;
+        if (aMs !== bMs) return bMs - aMs;
+        const aMin = timeToMinutes(aDep?.hhmm) ?? -1;
+        const bMin = timeToMinutes(bDep?.hhmm) ?? -1;
+        return bMin - aMin;
+      })[0];
+
+      target.hasReturnReport = true;
+      if (retHHMM) {
+        target.returnedCandidates.push({
+          hhmm: retHHMM,
+          ms: retMs,
+          sourceLabel: 'من إبلاغ المندوب',
+        });
+      }
+      pushUniqueText(target.notes, ret.notes);
+      if (ret.hasProblems === true) target.hasProblems = true;
+      const photoSafe = isSafePhotoUrl(ret.photoUrl) || isSafePhotoUrl(ret.photoDataUrl);
+      if (photoSafe && !target.photoUrls.includes(photoSafe)) {
+        target.photoUrls.push(photoSafe);
+      }
+    }
+
+    const out: RepExitRow[] = working.map((w) => {
+      const destination = pickEarlierText([
+        {value: w.reportDestination, ms: w.reportDestMs},
+        {value: w.dispDestination, ms: w.dispDestMs},
+      ]);
+      const vehicleType = pickEarlierText([
+        {value: w.reportVehicleType, ms: w.reportVehicleMs},
+        {value: w.dispVehicleType, ms: w.dispVehicleMs},
+      ]);
+      const departed = pickEarlierTime(w.departedCandidates);
+      const returned = pickEarlierTime(w.returnedCandidates);
+      const departedAt = departed?.hhmm || '';
+      const returnedAt = returned?.hhmm || '';
+      const quantityMatch = matchClosingQuantity(
+        {repName: w.repName, client: w.client, vehicle: w.vehicle || vehicleType},
+        activeDay,
+        allClosings
+      );
+      const completeness = computeCompleteness({
+        destination,
+        vehicleType,
+        vehicle: w.vehicle,
+        departedAt,
+        returnedAt,
+        quantityMatch,
+      });
+
+      return {
+        id: w.id,
+        voiceId: w.voiceId,
+        reportId: w.reportId,
+        repName: w.repName,
+        isLocalRep: w.isLocalRep,
+        destination,
+        vehicleType,
+        vehicle: w.vehicle,
+        client: w.client,
+        departed,
+        returned,
+        departedAt,
+        returnedAt,
+        notes: w.notes,
+        hasProblems: w.hasProblems,
+        photoUrls: w.photoUrls,
+        quantityMatch,
+        completeness,
+        collapsed: w.collapsed,
+        sortKey: departedAt,
+        source: w.source,
+      };
+    });
+
     return out.sort((a, b) => {
+      if (b.completeness !== a.completeness) return b.completeness - a.completeness;
       const aMin = timeToMinutes(a.sortKey);
       const bMin = timeToMinutes(b.sortKey);
       if (aMin !== null && bMin !== null && aMin !== bMin) return bMin - aMin;
@@ -691,6 +1127,7 @@ export function RepExitDetailsView({
     collapsedDispatchIds,
     localRepOverrides,
     mergedDispatches,
+    movementReports,
     selectedDate,
     todayKey,
     voiceMovements,
@@ -766,173 +1203,189 @@ export function RepExitDetailsView({
           </div>
         </div>
 
-        <div className="p-2 sm:p-4 bg-[#EDF2F7] dark:bg-[#0D0A0B]">
-          <div className="overflow-hidden rounded-2xl border-2 border-[#EFEAE3] dark:border-[#2C2428] bg-white dark:bg-[#161214]">
-            <table className="w-full table-fixed text-[9.5px] sm:text-[12px]">
-              <colgroup>
-                <col className="w-[16%]" />
-                <col className="w-[21%]" />
-                <col className="w-[15%]" />
-                <col className="w-[13%]" />
-                <col className="w-[13%]" />
-                <col className="w-[13%]" />
-                <col className="w-[9%]" />
-              </colgroup>
-              <thead>
-                <tr className="bg-[#EDF5F3] dark:bg-[#0F1A19] text-[#1E1A18] dark:text-[#EEF1F6]">
-                  <th className="px-1 py-2 sm:px-2 text-right font-extrabold leading-tight break-words">
-                    المندوب
-                  </th>
-                  <th className="px-1 py-2 sm:px-2 text-right font-extrabold leading-tight break-words">
-                    العربية
-                  </th>
-                  <th className="px-1 py-2 sm:px-2 text-right font-extrabold leading-tight break-words">
-                    العميل
-                  </th>
-                  <th className="px-1 py-2 sm:px-2 text-right font-extrabold leading-tight whitespace-nowrap">
-                    اتحرك
-                  </th>
-                  <th className="px-1 py-2 sm:px-2 text-right font-extrabold leading-tight whitespace-nowrap">
-                    رجع
-                  </th>
-                  <th className="px-1 py-2 sm:px-2 text-right font-extrabold leading-tight break-words">
-                    الكمية
-                  </th>
-                  <th className="px-0.5 py-2 sm:px-2 text-center font-extrabold leading-tight whitespace-nowrap">
-                    تم
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={7}
-                      className="px-3 py-8 text-center text-xs sm:text-sm font-bold text-[#4F4742] dark:text-[#A7EAE3]/75"
-                    >
-                      لا توجد حركات مسجلة في هذا اليوم.
-                    </td>
-                  </tr>
-                ) : (
-                  rows.map((row) => {
-                    if (row.collapsed) {
-                      return (
-                        <tr
-                          key={row.id}
-                          onClick={() => handleToggleRowCollapsed(row, false)}
-                          className="border-t border-[#EFEAE3] dark:border-[#2C2428] opacity-60 cursor-pointer hover:opacity-80 bg-[#FAF8F5] dark:bg-[#1C1618]"
-                        >
-                          <td colSpan={7} className="px-2 py-1.5 align-middle">
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5 min-w-0 font-bold text-[#1E1A18] dark:text-[#EEF1F6]">
-                                <Check className="w-3.5 h-3.5 shrink-0 text-teal-700 dark:text-[#A7EAE3]" />
-                                <span className="truncate">
-                                  {row.repName || 'محتاج اسم المندوب'}
-                                  {row.isLocalRep && (
-                                    <span className="ms-1 text-[10px] font-semibold text-[#0F766E] dark:text-[#A7EAE3]">
-                                      (محلي)
-                                    </span>
-                                  )}
-                                </span>
-                                {row.departedAt && (
-                                  <span
-                                    dir="rtl"
-                                    className="text-[10px] sm:text-[11px] font-bold text-[#4F4742] dark:text-[#A7EAE3]/80 whitespace-nowrap shrink-0"
-                                  >
-                                    {formatTime12Ar(row.departedAt)}
-                                  </span>
-                                )}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleRowCollapsed(row, false);
-                                }}
-                                className="btn-ghost-app text-[10px] sm:text-[11px] min-h-[28px] py-0.5 px-2 shrink-0"
-                              >
-                                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                                <span>فتح</span>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    }
+        <div className="p-2.5 sm:p-4 bg-[#EDF2F7] dark:bg-[#0D0A0B]">
+          {rows.length === 0 ? (
+            <div className="rounded-2xl border-2 border-[#EFEAE3] dark:border-[#2C2428] bg-white dark:bg-[#161214] px-3 py-8 text-center text-xs sm:text-sm font-bold text-[#4F4742] dark:text-[#A7EAE3]/75">
+              لا توجد حركات مسجلة في هذا اليوم.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {rows.map((row) => {
+                const blockTitle = formatBlockTitle(row.destination, row.vehicleType);
+                const qtyClass =
+                  row.quantityMatch.kind === 'matched'
+                    ? 'font-extrabold text-teal-800 dark:text-[#A7EAE3]'
+                    : row.quantityMatch.kind === 'warn'
+                    ? 'font-bold text-amber-800 dark:text-amber-300'
+                    : 'font-semibold text-[#4F4742]/80 dark:text-[#A7EAE3]/65';
 
-                    const qtyClass =
-                      row.quantityMatch.kind === 'matched'
-                        ? 'font-extrabold text-teal-800 dark:text-[#A7EAE3]'
-                        : row.quantityMatch.kind === 'warn'
-                        ? 'font-bold text-amber-800 dark:text-amber-300'
-                        : 'font-semibold text-[#4F4742]/80 dark:text-[#A7EAE3]/65';
-
-                    return (
-                      <tr
-                        key={row.id}
-                        className="border-t border-[#EFEAE3] dark:border-[#2C2428] hover:bg-[#FAF8F5] dark:hover:bg-[#1C1618]"
-                      >
-                        <td className="px-1 py-2 sm:px-2 align-top font-extrabold text-[#1E1A18] dark:text-[#EEF1F6] leading-tight break-words">
-                          {!row.repName ? (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenRepPicker(row)}
-                              className="text-right font-bold text-amber-800 dark:text-amber-300 underline decoration-dotted leading-tight cursor-pointer"
-                            >
-                              محتاج اسم المندوب
-                            </button>
-                          ) : row.isLocalRep ? (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenRepPicker(row)}
-                              className="text-right leading-tight cursor-pointer"
-                            >
-                              <span className="font-extrabold text-[#1E1A18] dark:text-[#EEF1F6]">
-                                {row.repName}
-                              </span>{' '}
-                              <span className="text-[8.5px] sm:text-[10px] font-semibold text-[#0F766E] dark:text-[#A7EAE3] whitespace-nowrap">
-                                (محلي)
-                              </span>
-                            </button>
-                          ) : (
-                            row.repName
+                return (
+                  <article
+                    key={row.id}
+                    className={`rounded-2xl border-2 p-3 sm:p-3.5 transition-all ${
+                      row.collapsed
+                        ? 'opacity-55 bg-[#EFEAE3]/75 dark:bg-[#1F191C] border-[#C9C0B7] dark:border-[#3A3035]'
+                        : 'bg-white dark:bg-[#161214] border-[#EFEAE3] dark:border-[#2C2428] shadow-xs'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {blockTitle && (
+                            <h3 className="text-sm sm:text-base font-extrabold text-[#1E1A18] dark:text-[#EEF1F6] leading-snug">
+                              {blockTitle}
+                            </h3>
                           )}
-                        </td>
-                        <td className="px-1 py-2 sm:px-2 align-top font-bold text-[#1E1A18] dark:text-[#EEF1F6] leading-snug break-words">
-                          {row.vehicle || '—'}
-                        </td>
-                        <td className="px-1 py-2 sm:px-2 align-top font-bold text-[#4F4742] dark:text-[#A7EAE3]/85 leading-snug break-words">
-                          {row.client || '—'}
-                        </td>
-                        <td className="px-0.5 py-2 sm:px-2 align-top text-[#1E1A18] dark:text-[#EEF1F6] leading-tight">
-                          <span dir="rtl" className="whitespace-nowrap font-bold text-[9px] sm:text-[12px]">
-                            {formatTime12Ar(row.departedAt) || '—'}
-                          </span>
-                        </td>
-                        <td className="px-0.5 py-2 sm:px-2 align-top text-[#1E1A18] dark:text-[#EEF1F6] leading-tight">
-                          <span dir="rtl" className="whitespace-nowrap font-bold text-[9px] sm:text-[12px]">
-                            {formatTime12Ar(row.returnedAt) || '—'}
-                          </span>
-                        </td>
-                        <td className={`px-1 py-2 sm:px-2 align-top leading-tight break-words text-[9px] sm:text-[11px] ${qtyClass}`}>
-                          {row.quantityMatch.text}
-                        </td>
-                        <td className="px-0.5 py-1.5 sm:px-1.5 align-top text-center">
+                          {row.hasProblems && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300 text-[10px] sm:text-xs font-extrabold">
+                              <AlertTriangle className="w-3 h-3 shrink-0" />
+                              مشاكل
+                            </span>
+                          )}
+                        </div>
+
+                        {row.notes.length > 0 && (
+                          <p className="text-[11px] sm:text-xs font-semibold text-[#594E47] dark:text-[#C7BBB3] leading-snug whitespace-pre-line">
+                            {row.notes.join('\n')}
+                          </p>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleRowCollapsed(row, !row.collapsed)}
+                        aria-pressed={row.collapsed}
+                        className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border text-xs font-extrabold px-2.5 py-1.5 min-h-[34px] shrink-0 transition-colors cursor-pointer ${
+                          row.collapsed
+                            ? 'bg-teal-700 border-teal-800 text-white dark:bg-teal-600 dark:border-teal-500'
+                            : 'bg-[#FAF8F5] border-[#DDD4CA] text-[#4F4742] hover:bg-[#EFEAE3] dark:bg-[#1E191B] dark:border-[#3A3035] dark:text-[#A7EAE3]'
+                        }`}
+                      >
+                        {row.collapsed && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        <span>تم</span>
+                      </button>
+                    </div>
+
+                    <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2 text-[11px] sm:text-xs">
+                      <div className="min-w-0">
+                        <span className="block text-[10px] font-bold text-[#6B5F58] dark:text-[#A7EAE3]/65">
+                          المندوب
+                        </span>
+                        {!row.repName ? (
                           <button
                             type="button"
-                            onClick={() => handleToggleRowCollapsed(row, true)}
-                            className="inline-flex items-center justify-center whitespace-nowrap rounded-lg bg-transparent border-0 text-[9.5px] sm:text-[12px] font-bold leading-tight px-1 py-0.5 sm:px-2 sm:py-1 min-h-[28px] text-[#5b626e] hover:text-[#1f2937] hover:bg-[#111827]/5 dark:text-[#a7eae3] dark:opacity-85 dark:hover:opacity-100 dark:hover:bg-[#a7eae3]/10 cursor-pointer"
+                            onClick={() => handleOpenRepPicker(row)}
+                            className="text-right font-bold text-amber-800 dark:text-amber-300 underline decoration-dotted leading-tight cursor-pointer"
                           >
-                            <span>تم</span>
+                            محتاج اسم المندوب
                           </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                        ) : row.isLocalRep ? (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenRepPicker(row)}
+                            className="text-right leading-tight cursor-pointer"
+                          >
+                            <span className="font-extrabold text-[#1E1A18] dark:text-[#EEF1F6]">
+                              {row.repName}
+                            </span>{' '}
+                            <span className="text-[10px] font-semibold text-[#0F766E] dark:text-[#A7EAE3] whitespace-nowrap">
+                              (محلي)
+                            </span>
+                          </button>
+                        ) : (
+                          <span className="font-extrabold text-[#1E1A18] dark:text-[#EEF1F6]">
+                            {row.repName}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        <span className="block text-[10px] font-bold text-[#6B5F58] dark:text-[#A7EAE3]/65">
+                          العميل
+                        </span>
+                        <span className="font-bold text-[#4F4742] dark:text-[#A7EAE3]/85 break-words">
+                          {row.client || '—'}
+                        </span>
+                      </div>
+
+                      <div className="min-w-0">
+                        <span className="block text-[10px] font-bold text-[#6B5F58] dark:text-[#A7EAE3]/65">
+                          العربية
+                        </span>
+                        <span className="font-bold text-[#1E1A18] dark:text-[#EEF1F6] break-words">
+                          {row.vehicle || '—'}
+                        </span>
+                      </div>
+
+                      <div className="min-w-0">
+                        <span className="block text-[10px] font-bold text-[#6B5F58] dark:text-[#A7EAE3]/65">
+                          اتحرك
+                        </span>
+                        {row.departed ? (
+                          <div className="leading-snug">
+                            <span dir="rtl" className="font-extrabold text-[#1E1A18] dark:text-[#EEF1F6]">
+                              {formatTime12Ar(row.departed.hhmm)}
+                            </span>
+                            <span className="ms-1 text-[10px] font-semibold text-[#6B5F58] dark:text-[#A7EAE3]/75">
+                              ({row.departed.sourceLabel})
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="font-bold text-[#4F4742]">—</span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        <span className="block text-[10px] font-bold text-[#6B5F58] dark:text-[#A7EAE3]/65">
+                          رجع
+                        </span>
+                        {row.returned ? (
+                          <div className="leading-snug">
+                            <span dir="rtl" className="font-extrabold text-[#1E1A18] dark:text-[#EEF1F6]">
+                              {formatTime12Ar(row.returned.hhmm)}
+                            </span>
+                            <span className="ms-1 text-[10px] font-semibold text-[#6B5F58] dark:text-[#A7EAE3]/75">
+                              ({row.returned.sourceLabel})
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="font-bold text-[#4F4742]">—</span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        <span className="block text-[10px] font-bold text-[#6B5F58] dark:text-[#A7EAE3]/65">
+                          الكمية
+                        </span>
+                        <span className={`break-words ${qtyClass}`}>{row.quantityMatch.text}</span>
+                      </div>
+                    </div>
+
+                    {row.photoUrls.length > 0 && (
+                      <div className="mt-2.5 pt-2 border-t border-[#EFEAE3] dark:border-[#2C2428] flex flex-wrap gap-2">
+                        {row.photoUrls.map((url, idx) => (
+                          <a
+                            key={`${row.id}_photo_${idx}`}
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-extrabold text-[#6b102e] dark:text-amber-300 underline decoration-dotted hover:opacity-80"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {row.photoUrls.length > 1
+                                ? `صورة الإبلاغ ${idx + 1}`
+                                : 'صورة الإبلاغ'}
+                            </span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
 

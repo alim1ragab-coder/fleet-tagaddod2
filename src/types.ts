@@ -19,6 +19,7 @@ export type TabId =
   | 'settlementTab'
   | 'dispatchTab'
   | 'repExitDetailsTab'
+  | 'movementReportTab'
   | 'analysesTab'
   | 'adminTab';
 
@@ -181,6 +182,7 @@ export interface AppState {
   dispatchesSupported?: boolean;
   dispatchVehicles?: DispatchVehicleMapping[];
   dismissedDispatchVehicles?: string[];
+  movementReports?: MovementReport[];
   monthlySummary: MonthlySummaryRow[];
   summaryMonth: string;
   adminKpis: AdminKpis | null;
@@ -329,3 +331,27 @@ export interface DispatchHistoryItem {
   message: string;
   createdAt: string;
 }
+
+export type MovementReportType = 'departure' | 'return';
+
+export interface MovementReport {
+  id: string;
+  type: MovementReportType;
+  repName: string;
+  ownerPhone?: string;
+  reportedAt: string;
+  moved: boolean | null;
+  destinationTo: string;
+  orderClient: string;
+  vehicleType: string;
+  papersOk: boolean | null;
+  licencesOk: boolean | null;
+  returned: boolean | null;
+  hasProblems: boolean | null;
+  notes: string;
+  photoDataUrl?: string;
+  photoUrl?: string;
+  source?: string;
+  day: string;
+}
+
