@@ -266,14 +266,14 @@ function TapSuggestionField({
       {open && visibleItems.length > 0 && (
         <div
           role="listbox"
-          className="grid grid-cols-2 gap-2.5 p-2.5 rounded-2xl bg-[#F5F1EC] dark:bg-[#141012] border border-[#E2D9CE] dark:border-[#3A3035]"
+          className="grid grid-cols-2 gap-1.5 p-2 rounded-xl bg-[#F5F1EC] dark:bg-[#141012] border border-[#E2D9CE] dark:border-[#3A3035]"
         >
           {visibleItems.map((item) => {
             const isSelected = queryNorm === item.norm;
             return (
               <div
                 key={item.norm}
-                className={`flex items-center justify-between gap-2 px-3 py-2.5 min-h-[52px] rounded-xl bg-white dark:bg-[#1E191C] border shadow-xs transition-all ${
+                className={`flex items-center justify-between gap-1.5 px-2.5 py-1.5 min-h-[40px] rounded-lg bg-white dark:bg-[#1E191C] border shadow-2xs transition-all ${
                   isSelected
                     ? 'border-[#0F5C4D] ring-2 ring-[#0F5C4D]/25 dark:border-emerald-400'
                     : 'border-[#DDD4CA] dark:border-[#3A3035] hover:border-[#0F5C4D]/60'
@@ -288,7 +288,7 @@ function TapSuggestionField({
                     onChangeValue(item.label);
                     setOpen(false);
                   }}
-                  className="flex-1 min-w-0 text-right text-sm sm:text-base font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] leading-snug break-words"
+                  className="flex-1 min-w-0 min-h-0 py-0.5 text-right text-sm font-extrabold text-[#1E1A18] dark:text-[#F5F2F0] leading-tight break-words"
                 >
                   {item.label}
                 </button>
@@ -304,9 +304,9 @@ function TapSuggestionField({
                   }}
                   aria-label={`إزالة ${item.label}`}
                   title="حذف من الاقتراحات"
-                  className="w-7 h-7 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 dark:bg-red-950/60 dark:hover:bg-red-900/70 dark:border-red-800 dark:text-red-300 flex items-center justify-center shrink-0 transition-colors"
+                  className="w-5 h-5 min-h-0 min-w-0 rounded-md bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 dark:bg-red-950/60 dark:hover:bg-red-900/70 dark:border-red-800 dark:text-red-300 flex items-center justify-center shrink-0 transition-colors"
                 >
-                  <X className="w-3.5 h-3.5" strokeWidth={2.5} />
+                  <X className="w-3 h-3" strokeWidth={2.5} />
                 </button>
               </div>
             );
@@ -455,6 +455,7 @@ export function MovementReportView({
   const [submitError, setSubmitError] = useState('');
   const [savedNoticeId, setSavedNoticeId] = useState('');
   const draftIdRef = useRef<string>(newMovementReportId());
+  const confirmedAtRef = useRef<string>('');
   const savedSignatureRef = useRef<string>('');
   const savedReportRef = useRef<MovementReport | null>(null);
 
@@ -591,6 +592,7 @@ export function MovementReportView({
     setSavedNoticeId('');
     setMicError('');
     draftIdRef.current = newMovementReportId();
+    confirmedAtRef.current = '';
     savedSignatureRef.current = '';
     savedReportRef.current = null;
   }, [stopDictation]);
@@ -769,7 +771,11 @@ export function MovementReportView({
 
     const reportId = draftIdRef.current || newMovementReportId();
     draftIdRef.current = reportId;
-    const reportedAt = new Date().toISOString();
+    const isConfirmedYes = selectedType === 'departure' ? moved === true : returned === true;
+    const reportedAt =
+      isConfirmedYes && confirmedAtRef.current
+        ? confirmedAtRef.current
+        : new Date().toISOString();
     const day = getTodayDateString();
 
     const localRecord: MovementReport = {
@@ -1086,6 +1092,9 @@ export function MovementReportView({
                 value={moved}
                 onChange={(val) => {
                   setMoved(val);
+                  if (val && !confirmedAtRef.current) {
+                    confirmedAtRef.current = new Date().toISOString();
+                  }
                   clearError('moved');
                   clearError('notes');
                   if (!val) clearError('destinationTo');
@@ -1187,6 +1196,9 @@ export function MovementReportView({
                 value={returned}
                 onChange={(val) => {
                   setReturned(val);
+                  if (val && !confirmedAtRef.current) {
+                    confirmedAtRef.current = new Date().toISOString();
+                  }
                   clearError('returned');
                 }}
                 error={errors.returned}
