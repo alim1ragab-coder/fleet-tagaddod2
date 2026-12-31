@@ -4149,7 +4149,6 @@ function AppContent() {
         open={Boolean(
           view !== 'auth' &&
             state.user &&
-            state.user.role === 'rep' &&
             movementUpdateSeenKey !== (normalizePhone(state.user.phone) || state.user.id || '') &&
             !hasSeenMovementUpdate(state.user.phone, state.user.id)
         )}
