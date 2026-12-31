@@ -181,6 +181,8 @@ function handleAction_(request) {
 
   if (action === 'save_rep_movement') return saveRepMovement_(payload.row,session.phone);
 
+  if (action === 'add_movement_report') return addMovementReport_(payload,session.phone);
+
   switch (action) {
     case 'add_trip': {
       const owner = admin ? findAccountByPhone_(payload.repPhone) : actor;
@@ -475,6 +477,7 @@ function handleAction_(request) {
       invalidateCache_('analyses');
       return {ok:true,analysisId:id,updated:targetRow > 0};
     }
+    case 'delete_settlement': { return deleteCustodySettlement_(payload, actor, admin); }
     case 'add_settlement': {
       const owner = admin ? findAccountByPhone_(payload.repPhone) : actor;
       if (!owner) throw new Error('المندوب المحدد غير موجود.');
@@ -732,6 +735,10 @@ function getState_(phone,payload) {
     ? getDispatches_().slice().sort((a,b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
     : [];
   const dispatches = allDispatches.slice(0,300);
+  const movementReports = getMovementReports_()
+    .filter(item => admin || normalizePhone_(item.ownerPhone) === user.phone)
+    .sort((a,b) => String(b.reportedAt || '').localeCompare(String(a.reportedAt || '')))
+    .slice(0,300);
   const dispatchVehicleState = admin
     ? buildAllDispatchVehicles_(allDispatches)
     : {vehicles:[],dismissed:[]};
@@ -775,6 +782,7 @@ function getState_(phone,payload) {
     custodySettlements,
     closeDays,
     dispatches,
+    movementReports,
     dispatchVehicles:dispatchVehicleState.vehicles,
     dismissedDispatchVehicles:dispatchVehicleState.dismissed,
     custodyBalances,
@@ -2063,4 +2071,146 @@ function saveRepMovement_(row, phone) {
   phoneCell.setNumberFormat('@');
   phoneCell.setValue(String(phone || ''));
   return {ok:true,data:{id:id,updated:false}};
+}
+
+
+/* ---------------------------------------------------------------------------
+ * إبلاغ تحركات المناديب والعودة (movement reports) — نسخة الويب والتطبيق
+ * إجراء جديد add_movement_report + شيت خاص به MovementReports.
+ * إضافة فقط: مفيش شيت أو عمود أو إجراء أو تسجيل دخول قديم اتغيّر.
+ * ------------------------------------------------------------------------- */
+const MOVEMENT_REPORT_SHEET = 'MovementReports';
+const MOVEMENT_REPORT_HEADERS = ['id','repName','type','reportedAt','moved','destinationTo','orderClient','vehicleType','papersOk','licencesOk','returned','hasProblems','notes','photoUrl','source','ownerPhone','createdAt','updatedAt'];
+
+function movementReportSheet_() {
+  const sh = getSheet_(MOVEMENT_REPORT_SHEET,MOVEMENT_REPORT_HEADERS);
+  if (!REQ_CACHE_.movementSheetReady) {
+    const lastRow = Math.max(sh.getMaxRows(),2);
+    // النص مش الأرقام: وقت الإبلاغ ورقم المندوب لازم يفضلوا زي ما هما (الصفر الأول ما يضيعش).
+    sh.getRange(1,MOVEMENT_REPORT_HEADERS.indexOf('reportedAt') + 1,lastRow,1).setNumberFormat('@');
+    sh.getRange(1,MOVEMENT_REPORT_HEADERS.indexOf('ownerPhone') + 1,lastRow,1).setNumberFormat('@');
+    REQ_CACHE_.movementSheetReady = true;
+  }
+  return sh;
+}
+
+function movementYes_(value) {
+  if (value === true) return true;
+  if (value === false) return false;
+  const text = String(value === undefined || value === null ? '' : value).trim().toLowerCase();
+  return text === 'نعم' || text === 'آه' || text === 'ايوة' || text === 'true' || text === 'yes' || text === '1';
+}
+
+function movementFlag_(value) {
+  return movementYes_(value) ? 'نعم' : 'لا';
+}
+
+function getMovementReports_() {
+  if (REQ_CACHE_.movementReports) return REQ_CACHE_.movementReports;
+  const sh = movementReportSheet_();
+  const values = sh.getLastRow() > 1 ? sh.getDataRange().getValues() : [];
+  const records = values.slice(1).filter(row => String(row[0] || '').trim()).map(row => {
+    const raw = {};
+    MOVEMENT_REPORT_HEADERS.forEach((key,idx) => { raw[key] = row[idx]; });
+    const reportedAt = raw.reportedAt instanceof Date
+      ? raw.reportedAt.toISOString()
+      : String(raw.reportedAt || '');
+    return {
+      id:String(raw.id || ''),
+      repName:String(raw.repName || ''),
+      type:String(raw.type || '') === 'return' ? 'return' : 'departure',
+      reportedAt,
+      moved:movementYes_(raw.moved),
+      destinationTo:String(raw.destinationTo || ''),
+      orderClient:String(raw.orderClient || ''),
+      vehicleType:String(raw.vehicleType || ''),
+      papersOk:movementYes_(raw.papersOk),
+      licencesOk:movementYes_(raw.licencesOk),
+      returned:movementYes_(raw.returned),
+      hasProblems:movementYes_(raw.hasProblems),
+      notes:String(raw.notes || ''),
+      photoUrl:String(raw.photoUrl || ''),
+      source:String(raw.source || ''),
+      ownerPhone:normalizePhone_(raw.ownerPhone),
+      createdAt:raw.createdAt instanceof Date ? raw.createdAt.toISOString() : String(raw.createdAt || ''),
+      updatedAt:raw.updatedAt instanceof Date ? raw.updatedAt.toISOString() : String(raw.updatedAt || '')
+    };
+  });
+  REQ_CACHE_.movementReports = records;
+  return records;
+}
+
+function addMovementReport_(payload,phone) {
+  const user = findAccountByPhone_(phone);
+  if (!user) throw new Error('الحساب غير موجود.');
+  const input = payload && typeof payload === 'object' ? payload : {};
+  const id = String(input.id || '').trim().slice(0,120);
+  if (!id) throw new Error('معرّف الإبلاغ (id) مطلوب.');
+  const type = String(input.type || '').trim() === 'return' ? 'return' : 'departure';
+  const rawReported = String(input.reportedAt || '').trim();
+  const reportedDate = rawReported ? new Date(rawReported) : new Date();
+  const reportedAt = Number.isNaN(reportedDate.getTime()) ? new Date().toISOString() : reportedDate.toISOString();
+  const destinationTo = String(input.destinationTo || '').trim().slice(0,150);
+  const orderClient = String(input.orderClient || '').trim().slice(0,150);
+  const vehicleType = String(input.vehicleType || '').trim().slice(0,60);
+  const notes = String(input.notes || '').trim().slice(0,1000);
+  const source = String(input.source || '').trim() === 'web' ? 'web' : 'app';
+  const repName = String(input.repName || user.name || '').trim().slice(0,120);
+  const moved = movementYes_(input.moved);
+  const returned = movementYes_(input.returned);
+  const papersOk = movementYes_(input.papersOk);
+  const licencesOk = movementYes_(input.licencesOk);
+  const hasProblems = movementYes_(input.hasProblems);
+  if (type === 'departure' && !moved && !notes) throw new Error('اكتب في الملاحظات سبب إنه ما اتحركش.');
+  if (type === 'departure' && moved && !destinationTo) throw new Error('اكتب الوجهة اللي اتحرك لها.');
+  if (type === 'departure' && moved && (!papersOk || !licencesOk) && !notes) throw new Error('اكتب في الملاحظات سبب إن الأوراق أو الرخص مش مظبوطة.');
+  if (type === 'return' && !returned && !notes) throw new Error('اكتب في الملاحظات سبب إنه ما رجعش.');
+
+  let photoUrl = String(input.photoUrl || '').trim();
+  const photoDataUrl = String(input.photoDataUrl || '').trim();
+  if (photoDataUrl) {
+    if (!/^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(photoDataUrl)) {
+      throw new Error('صيغة صورة الإبلاغ غير صحيحة.');
+    }
+    photoUrl = saveProofImage_(photoDataUrl,'movement_' + safeId_(id) + '.jpg','image/jpeg','TAGADDOD Movement Reports');
+  }
+
+  const sh = movementReportSheet_();
+  const rows = sh.getLastRow() > 1 ? sh.getDataRange().getValues() : [];
+  const idColumn = MOVEMENT_REPORT_HEADERS.indexOf('id');
+  let targetRow = -1;
+  for (let i = rows.length - 1; i >= 1; i--) {
+    if (String(rows[i][idColumn] || '').trim() === id) { targetRow = i + 1; break; }
+  }
+  const now = new Date().toISOString();
+  const existingRow = targetRow > 0 ? rows[targetRow - 1] : null;
+  if (existingRow && !photoUrl) photoUrl = String(existingRow[MOVEMENT_REPORT_HEADERS.indexOf('photoUrl')] || '');
+  const record = {
+    id,
+    repName,
+    type,
+    reportedAt,
+    moved:movementFlag_(moved),
+    destinationTo,
+    orderClient,
+    vehicleType,
+    papersOk:movementFlag_(papersOk),
+    licencesOk:movementFlag_(licencesOk),
+    returned:movementFlag_(returned),
+    hasProblems:movementFlag_(hasProblems),
+    notes,
+    photoUrl,
+    source,
+    ownerPhone:user.phone,
+    createdAt:existingRow ? (existingRow[MOVEMENT_REPORT_HEADERS.indexOf('createdAt')] || now) : now,
+    updatedAt:now
+  };
+  const values = MOVEMENT_REPORT_HEADERS.map(key => record[key] === undefined ? '' : record[key]);
+  if (targetRow > 0) sh.getRange(targetRow,1,1,values.length).setValues([values]);
+  else sh.appendRow(values);
+  const phoneCell = sh.getRange(targetRow > 0 ? targetRow : sh.getLastRow(),MOVEMENT_REPORT_HEADERS.indexOf('ownerPhone') + 1);
+  phoneCell.setNumberFormat('@');
+  phoneCell.setValue(String(user.phone || ''));
+  invalidateCache_('movementReports');
+  return {ok:true,id,photoUrl:record.photoUrl,updated:targetRow > 0};
 }
