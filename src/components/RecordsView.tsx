@@ -1222,7 +1222,9 @@ export function RecordsView({
             <div className="block md:hidden space-y-3.5">
               {visibleTrips.length === 0 ? (
                 <p className="py-8 text-center text-xs font-bold text-[#4A433E] bg-white dark:bg-[#161214] rounded-xl border-2 border-[#C8BFB6] dark:border-[#3A3035]">
-                  لا توجد رحلات في هذا العرض.
+                  {isFullTripFilterActive && (allTripsBusy || (!allTripsCache && !allTripsError))
+                    ? 'جاري تجميع البيانات'
+                    : 'لا توجد رحلات في هذا العرض.'}
                 </p>
               ) : (
                 visibleTrips.map((trip) => {
@@ -1350,7 +1352,9 @@ export function RecordsView({
                   {visibleTrips.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-8 text-center text-xs text-[#4A433E]">
-                        لا توجد رحلات في هذا العرض.
+                        {isFullTripFilterActive && (allTripsBusy || (!allTripsCache && !allTripsError))
+                          ? 'جاري تجميع البيانات'
+                          : 'لا توجد رحلات في هذا العرض.'}
                       </td>
                     </tr>
                   ) : (
