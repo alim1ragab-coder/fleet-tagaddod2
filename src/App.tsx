@@ -3317,23 +3317,25 @@ function AppContent() {
         {/* Top bar: four named keys (home, refresh, theme, profile) sharing the full
             width of the phone, then the connection + last-sync capsule centred
             underneath so the strip reads as one deliberate band. */}
-        <TopBar
-          online={online}
-          syncing={headerSyncing}
-          lastUpdate={recordsLastUpdate}
-          themeMode={themeMode}
-          user={state.user}
-          view={view}
-          isHome={activeTab === 'homeTab'}
-          hidden={headerHidden}
-          onHome={() => {
-            void handleOpenTab('homeTab');
-          }}
-          onRefresh={() => checkForUpdate(true)}
-          onToggleTheme={handleToggleTheme}
-          onProfile={() => setView('profile')}
-          onLogin={() => setView('auth')}
-        />
+        {!(view === 'app' && activeTab === 'movementReportTab' && state.user) && (
+          <TopBar
+            online={online}
+            syncing={headerSyncing}
+            lastUpdate={recordsLastUpdate}
+            themeMode={themeMode}
+            user={state.user}
+            view={view}
+            isHome={activeTab === 'homeTab'}
+            hidden={headerHidden}
+            onHome={() => {
+              void handleOpenTab('homeTab');
+            }}
+            onRefresh={() => checkForUpdate(true)}
+            onToggleTheme={handleToggleTheme}
+            onProfile={() => setView('profile')}
+            onLogin={() => setView('auth')}
+          />
+        )}
 
         {/* Main Viewport */}
         <main className="flex-1 px-1.5 py-3 sm:p-6 max-w-6xl w-full mx-auto">
@@ -3859,6 +3861,16 @@ function AppContent() {
                   savedClients={state.savedClients || []}
                   clientLocations={state.clientLocations || []}
                   sessionToken={sessionToken}
+                  online={online}
+                  syncing={headerSyncing}
+                  lastUpdate={recordsLastUpdate}
+                  themeMode={themeMode}
+                  onHome={() => {
+                    void handleOpenTab('homeTab');
+                  }}
+                  onRefresh={() => checkForUpdate(true)}
+                  onToggleTheme={handleToggleTheme}
+                  onProfile={() => setView('profile')}
                   onUpsertLocalReport={(report: MovementReport) => {
                     setState((prev) => {
                       const list = Array.isArray(prev.movementReports)

@@ -151,6 +151,10 @@ export function RecordsView({
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [tripSearch, setTripSearch] = useState('');
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
+  const [appliedTripSearch, setAppliedTripSearch] = useState('');
+  const [tripSearchSeq, setTripSearchSeq] = useState(0);
   const [allTripsCache, setAllTripsCache] = useState<Trip[] | null>(null);
   const [allTripsBusy, setAllTripsBusy] = useState(false);
   const [allTripsError, setAllTripsError] = useState('');
@@ -178,12 +182,38 @@ export function RecordsView({
   const currentPhone = normalizePhone(user.phone);
   const currentName = user.name.trim();
 
-  const isFullTripFilterActive = Boolean(
-    tripSearch.trim() || (isAdmin && (fromDate || toDate))
-  );
+  const hasBothTripDates = Boolean(fromDate.trim() && toDate.trim());
+  const isFullTripFilterActive = Boolean(appliedFromDate && appliedToDate);
   const isFullExtraFilterActive = Boolean(
     extraSearch.trim() || (isAdmin && (extraFromDate || extraToDate))
   );
+
+  const handleRunTripSearch = () => {
+    const from = fromDate.trim();
+    const to = toDate.trim();
+    if (!from || !to) return;
+    if (from > to) {
+      onToast('تاريخ «من تاريخ» يجب أن يكون قبل أو يساوي «إلى تاريخ».', 'warning');
+      return;
+    }
+    setAllTripsCache(null);
+    setAllTripsError('');
+    setAppliedFromDate(from);
+    setAppliedToDate(to);
+    setAppliedTripSearch(tripSearch);
+    setTripSearchSeq((seq) => seq + 1);
+  };
+
+  const handleClearTripSearch = () => {
+    setTripSearch('');
+    setFromDate('');
+    setToDate('');
+    setAppliedTripSearch('');
+    setAppliedFromDate('');
+    setAppliedToDate('');
+    setAllTripsCache(null);
+    setAllTripsError('');
+  };
 
   // Invalidate full-search caches when records sync completes
   useEffect(() => {
@@ -223,27 +253,32 @@ export function RecordsView({
     let cancelled = false;
     setAllTripsBusy(true);
     setAllTripsError('');
-    const timer = window.setTimeout(() => {
-      onFetchAllTrips(isAdmin ? fromDate : '', isAdmin ? toDate : '')
-        .then((rows) => {
-          if (!cancelled) {
-            setAllTripsCache(rows);
-          }
-        })
-        .catch((err: any) => {
-          if (!cancelled) {
-            setAllTripsError(err?.message || 'تعذر تحميل كافة الرحلات للبحث.');
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setAllTripsBusy(false);
-        });
-    }, 220);
+    onFetchAllTrips(appliedFromDate, appliedToDate)
+      .then((rows) => {
+        if (!cancelled) {
+          setAllTripsCache(rows);
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setAllTripsError(err?.message || 'تعذر تحميل كافة الرحلات للبحث.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAllTripsBusy(false);
+      });
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
     };
-  }, [subView, isFullTripFilterActive, isAdmin, fromDate, toDate, onFetchAllTrips]);
+  }, [
+    subView,
+    isFullTripFilterActive,
+    appliedFromDate,
+    appliedToDate,
+    tripSearchSeq,
+    recordsLastUpdate,
+    onFetchAllTrips,
+  ]);
 
   useEffect(() => {
     if (subView !== 'extra' || !isFullExtraFilterActive) return;
@@ -273,11 +308,17 @@ export function RecordsView({
   }, [subView, isFullExtraFilterActive, isAdmin, extraFromDate, extraToDate, onFetchAllExtraDays]);
 
   const visibleTrips = useMemo(() => {
-    const tokens = normalizeSearchText(tripSearch).split(' ').filter(Boolean);
+    const tokens = isFullTripFilterActive
+      ? normalizeSearchText(appliedTripSearch).split(' ').filter(Boolean)
+      : [];
     let merged: Trip[];
-    if (isFullTripFilterActive && allTripsCache) {
-      const seen = new Set(allTripsCache.map((t) => t.id));
-      merged = [...allTripsCache, ...queuedTrips.filter((t) => !seen.has(t.id))];
+    if (isFullTripFilterActive) {
+      if (allTripsCache) {
+        const seen = new Set(allTripsCache.map((t) => t.id));
+        merged = [...allTripsCache, ...queuedTrips.filter((t) => !seen.has(t.id))];
+      } else {
+        merged = [];
+      }
     } else {
       merged = currentPage === 1 ? [...trips, ...queuedTrips] : trips;
     }
@@ -288,8 +329,9 @@ export function RecordsView({
         const matchName = currentName && (trip.repName || '').trim() === currentName;
         if (!matchPhone && !matchOwner && !matchName) return false;
       }
-      if (isAdmin && fromDate && trip.date < fromDate) return false;
-      if (isAdmin && toDate && trip.date > toDate) return false;
+      if (!isFullTripFilterActive) return true;
+      if (appliedFromDate && trip.date < appliedFromDate) return false;
+      if (appliedToDate && trip.date > appliedToDate) return false;
       if (tokens.length === 0) return true;
       const text = normalizeSearchText(
         `${trip.repName || ''} ${trip.repPhone || ''} ${trip.place || ''} ${trip.client || ''} ${trip.date || ''}`
@@ -305,9 +347,9 @@ export function RecordsView({
     isAdmin,
     currentPhone,
     currentName,
-    fromDate,
-    toDate,
-    tripSearch,
+    appliedFromDate,
+    appliedToDate,
+    appliedTripSearch,
   ]);
 
   const matchedTripAllowanceTotal = useMemo(
@@ -1080,34 +1122,34 @@ export function RecordsView({
               </button>
             </div>
 
-            <div
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleRunTripSearch();
+              }}
               onFocusCapture={handleFormFocusCapture}
-              className={`grid grid-cols-1 ${isAdmin ? 'sm:grid-cols-4' : 'sm:grid-cols-1'} gap-3 items-end`}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-3 items-end"
             >
-              {isAdmin && (
-                <>
-                  <div className="block bg-white dark:bg-[#161214] border-2 border-indigo-500 dark:border-indigo-400 rounded-2xl p-3 text-sm sm:text-base font-extrabold space-y-1.5">
-                    <span className="text-indigo-800 dark:text-indigo-300">من تاريخ</span>
-                    <DateInputDMY
-                      value={fromDate}
-                      onChange={setFromDate}
-                      placeholder="DD/MM/YYYY"
-                      ariaLabel="من تاريخ"
-                      className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
-                    />
-                  </div>
-                  <div className="block bg-white dark:bg-[#161214] border-2 border-sky-600 dark:border-sky-400 rounded-2xl p-3 text-sm sm:text-base font-extrabold space-y-1.5">
-                    <span className="text-sky-800 dark:text-sky-300">إلى تاريخ</span>
-                    <DateInputDMY
-                      value={toDate}
-                      onChange={setToDate}
-                      placeholder="DD/MM/YYYY"
-                      ariaLabel="إلى تاريخ"
-                      className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
-                    />
-                  </div>
-                </>
-              )}
+              <div className="block bg-white dark:bg-[#161214] border-2 border-indigo-500 dark:border-indigo-400 rounded-2xl p-3 text-sm sm:text-base font-extrabold space-y-1.5">
+                <span className="text-indigo-800 dark:text-indigo-300">من تاريخ</span>
+                <DateInputDMY
+                  value={fromDate}
+                  onChange={setFromDate}
+                  placeholder="DD/MM/YYYY"
+                  ariaLabel="من تاريخ"
+                  className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                />
+              </div>
+              <div className="block bg-white dark:bg-[#161214] border-2 border-sky-600 dark:border-sky-400 rounded-2xl p-3 text-sm sm:text-base font-extrabold space-y-1.5">
+                <span className="text-sky-800 dark:text-sky-300">إلى تاريخ</span>
+                <DateInputDMY
+                  value={toDate}
+                  onChange={setToDate}
+                  placeholder="DD/MM/YYYY"
+                  ariaLabel="إلى تاريخ"
+                  className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono-tabular bg-[#FAF8F5] dark:bg-[#1E191B] border border-[#DDD4CA] dark:border-[#3A3035] rounded-xl"
+                />
+              </div>
               <label className="block bg-white dark:bg-[#161214] border-2 border-teal-600 dark:border-teal-400 rounded-2xl p-3 text-sm sm:text-base font-extrabold space-y-1.5">
                 <span className="text-teal-800 dark:text-teal-300">بحث شامل في كل الأيام</span>
                 <div className="relative">
@@ -1121,25 +1163,35 @@ export function RecordsView({
                   />
                 </div>
               </label>
-              {isAdmin && (
+              <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-1">
                 <button
-                  type="button"
-                  disabled={exportBusy}
-                  onClick={async () => {
-                    setExportBusy(true);
-                    try {
-                      await onExportTripsExcel(fromDate, toDate);
-                    } finally {
-                      setExportBusy(false);
-                    }
-                  }}
-                  className="btn-secondary-app px-4"
+                  type="submit"
+                  disabled={!hasBothTripDates}
+                  className="btn-primary-app px-5 min-h-[44px]"
                 >
-                  <Download className="w-4 h-4" />
-                  <span>{exportBusy ? 'جاري التصدير...' : 'تصدير Excel'}</span>
+                  <Search className="w-4 h-4" />
+                  <span>بحث</span>
                 </button>
-              )}
-            </div>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    disabled={exportBusy}
+                    onClick={async () => {
+                      setExportBusy(true);
+                      try {
+                        await onExportTripsExcel(fromDate, toDate);
+                      } finally {
+                        setExportBusy(false);
+                      }
+                    }}
+                    className="btn-secondary-app px-4 min-h-[44px]"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{exportBusy ? 'جاري التصدير...' : 'تصدير Excel'}</span>
+                  </button>
+                )}
+              </div>
+            </form>
 
             {isFullTripFilterActive && (
               <div className="p-3 rounded-xl bg-[#FDF2F6] dark:bg-[#2C141E] border border-[#6b102e]/25 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1152,17 +1204,13 @@ export function RecordsView({
                   <span className="text-red-600 dark:text-red-400 font-bold">{allTripsError}</span>
                 ) : (
                   <span className="font-extrabold text-[#6b102e] dark:text-amber-300 font-mono-tabular">
-                    نتائج البحث الشامل: {visibleTrips.length} رحلة · إجمالي البدل:{' '}
+                    نتائج البحث ({formatDateDMY(appliedFromDate)} إلى {formatDateDMY(appliedToDate)}): {visibleTrips.length} رحلة · إجمالي البدل:{' '}
                     {formatMoney(matchedTripAllowanceTotal)}
                   </span>
                 )}
                 <button
                   type="button"
-                  onClick={() => {
-                    setTripSearch('');
-                    setFromDate('');
-                    setToDate('');
-                  }}
+                  onClick={handleClearTripSearch}
                   className="btn-ghost-app"
                 >
                   مسح الفلتر
