@@ -76,10 +76,10 @@ export function MovementUpdateModal({open, onTryNow}: MovementUpdateModalProps) 
               id="movementUpdateModalTitle"
               className="text-2xl sm:text-3xl font-black text-[#6b102e] dark:text-amber-300 leading-tight"
             >
-              وصل تحديث جديد
+              فيه تحديث جديد
             </h2>
             <p className="text-sm sm:text-base font-semibold text-[#4A433E] dark:text-[#E5DDD5] leading-relaxed">
-              بقى تقدر تبلّغ عن التحرك والعودة مباشرة من شاشة «إبلاغ التحركات» الجديدة، وتشارك بلاغاتك في ثواني.
+              بقى فيه إبلاغ التحركات والعودة من على الويب. سجّل خروج العربية والأوراق والرخصة قبل ما تمشي، وأول ما ترجع سجّل العودة والمشاكل اللي قابلتك.
             </p>
           </div>
 
